@@ -9,9 +9,7 @@ export async function telegramRequest(env, method, payload = {}) {
     TELEGRAM_API + "/bot" + env.TELEGRAM_BOT_TOKEN + "/" + method,
     {
       method: "POST",
-      headers: {
-        "content-type": "application/json",
-      },
+      headers: { "content-type": "application/json" },
       body: JSON.stringify(payload),
     },
   );
@@ -24,20 +22,11 @@ export async function telegramRequest(env, method, payload = {}) {
   }
 
   if (!response.ok || result?.ok !== true) {
-    const description =
-      typeof result?.description === "string"
-        ? result.description
-        : "Unknown Telegram API error.";
-
+    const description = typeof result?.description === "string"
+      ? result.description
+      : "Unknown Telegram API error.";
     throw new Error("Telegram " + method + " failed: " + description);
   }
 
   return result.result;
-}
-
-export async function sendAdminMessage(env, text) {
-  return telegramRequest(env, "sendMessage", {
-    chat_id: env.ADMIN_ID,
-    text,
-  });
 }
