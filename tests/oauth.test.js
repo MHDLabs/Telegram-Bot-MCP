@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { sha256Base64url, verifyPkce } from "../src/oauth.js";
+import { sha256Base64url, verifyPkce, normalizeScopes } from "../src/oauth.js";
 
 function base64url(buffer) {
   return buffer.toString("base64url");
@@ -29,4 +29,21 @@ test("PKCE rejects malformed verifiers", async () => {
   assert.equal(await verifyPkce("short", "x"), false);
   assert.equal(await verifyPkce("a".repeat(129), "x"), false);
   assert.equal(await verifyPkce("a".repeat(42), "x"), false);
+});
+
+test("OAuth scopes include offline access when requested", () => {
+  assert.equal(
+    normalizeScopes("telegram:send offline_access"),
+    "telegram:send offline_access",
+  );
+  assert.equal(
+    normalizeScopes("offline_access telegram:send"),
+    "telegram:send offline_access",
+  );
+});
+
+test("OAuth rejects unknown scopes and requests without the send scope", () => {
+  assert.equal(normalizeScopes("telegram:admin"), null);
+  assert.equal(normalizeScopes("offline_access"), null);
+  assert.equal(normalizeScopes("telegram:send profile"), null);
 });
