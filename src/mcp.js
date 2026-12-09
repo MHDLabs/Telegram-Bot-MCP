@@ -3,10 +3,10 @@ import { z } from "zod";
 import { telegramRequest } from "./telegram.js";
 import { validateTelegramText } from "./validation.js";
 
-export function createMcpServer(env) {
+export function createMcpServer(env, authInfo, resourceMetadataUrl) {
   const server = new McpServer({
     name: "telegram-bot-mcp",
-    version: "1.0.0",
+    version: "1.1.0",
   });
 
   server.registerTool(
@@ -21,8 +21,32 @@ export function createMcpServer(env) {
         text: z.string().min(1),
         parse_mode: z.enum(["HTML"]).optional(),
       }),
+      _meta: {
+        securitySchemes: [
+          { type: "oauth2", scopes: ["telegram:send"] },
+        ],
+      },
     },
     async ({ text, parse_mode }) => {
+      if (!authInfo) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: "text",
+              text: "Authentication is required. Connect this MCP server with OAuth.",
+            },
+          ],
+          _meta: {
+            "mcp/www_authenticate": [
+              'Bearer resource_metadata="' +
+                resourceMetadataUrl +
+                '", error="invalid_token", error_description="OAuth authorization is required"',
+            ],
+          },
+        };
+      }
+
       const validationError = validateTelegramText(text);
       if (validationError) {
         return {
