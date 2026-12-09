@@ -1,6 +1,7 @@
 import { sendAdminMessage } from "./telegram.js";
 
 const SCOPE = "telegram:send";
+const OFFLINE_SCOPE = "offline_access";
 const APPROVAL_TTL_SECONDS = 300;
 const AUTH_CODE_TTL_SECONDS = 90;
 const ACCESS_TOKEN_TTL_SECONDS = 3600;
@@ -44,6 +45,20 @@ export async function verifyPkce(verifier, challenge) {
   }
 
   return (await sha256Base64url(verifier)) === challenge;
+}
+
+export function normalizeScopes(scope) {
+  const requested = [...new Set(scope.split(/\s+/u).filter(Boolean))];
+  if (
+    !requested.includes(SCOPE) ||
+    requested.some((item) => item !== SCOPE && item !== OFFLINE_SCOPE)
+  ) {
+    return null;
+  }
+
+  return requested.includes(OFFLINE_SCOPE)
+    ? SCOPE + " " + OFFLINE_SCOPE
+    : SCOPE;
 }
 
 function formBody(request) {
@@ -245,8 +260,12 @@ async function authorize(request, env, origin) {
     return fail("invalid_target", "The resource parameter must identify this MCP server.");
   }
 
-  if (scope.split(/\s+/u).filter(Boolean).join(" ") !== SCOPE) {
-    return fail("invalid_scope", "The only supported scope is " + SCOPE + ".");
+  const grantedScope = normalizeScopes(scope);
+  if (!grantedScope) {
+    return fail(
+      "invalid_scope",
+      "Supported scopes are " + SCOPE + " and optional " + OFFLINE_SCOPE + ".",
+    );
   }
 
   if (!env.DB) {
@@ -276,7 +295,7 @@ async function authorize(request, env, origin) {
       state,
       challenge,
       resource,
-      SCOPE,
+      grantedScope,
       await sha256Base64url(approvalCode),
       now + APPROVAL_TTL_SECONDS,
       now,
@@ -606,7 +625,7 @@ export async function handleOAuthRequest(request, env) {
       resource,
       authorization_servers: [origin],
       bearer_methods_supported: ["header"],
-      scopes_supported: [SCOPE],
+      scopes_supported: [SCOPE, OFFLINE_SCOPE],
     });
   }
 
