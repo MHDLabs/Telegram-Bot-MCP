@@ -1,7 +1,7 @@
 import { createMcpHandler } from "agents/mcp/server";
 import { createMcpServer } from "./mcp.js";
 import { handleTelegramWebhook } from "./bot.js";
-import { constantTimeEqual, deriveSecret } from "./security.js";
+import { handleOAuthRequest, validateAccessToken } from "./oauth.js";
 
 function jsonResponse(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -21,7 +21,10 @@ export default {
       return jsonResponse({
         ok: true,
         service: "telegram-bot-mcp",
-        configured: Boolean(env.TELEGRAM_BOT_TOKEN && env.ADMIN_ID),
+        configured: Boolean(
+          env.TELEGRAM_BOT_TOKEN && env.ADMIN_ID && env.DB,
+        ),
+        oauth: Boolean(env.DB),
       });
     }
 
@@ -29,31 +32,34 @@ export default {
       return handleTelegramWebhook(request, env);
     }
 
+    if (
+      url.pathname.startsWith("/.well-known/") ||
+      url.pathname === "/authorize" ||
+      url.pathname === "/oauth/approval-status" ||
+      url.pathname === "/token" ||
+      url.pathname === "/revoke"
+    ) {
+      return handleOAuthRequest(request, env);
+    }
+
     if (url.pathname === "/mcp") {
-      if (!env.TELEGRAM_BOT_TOKEN || !env.ADMIN_ID) {
+      if (!env.TELEGRAM_BOT_TOKEN || !env.ADMIN_ID || !env.DB) {
         return jsonResponse(
           { error: "The service has not been configured." },
           503,
         );
       }
 
-      const expectedToken = await deriveSecret(
-        env.TELEGRAM_BOT_TOKEN,
-        "mcp",
+      const resourceMetadataUrl =
+        url.origin + "/.well-known/oauth-protected-resource";
+      const authInfo = await validateAccessToken(
+        request,
+        env,
+        url.origin + "/mcp",
       );
-      const authorization = request.headers.get("Authorization") ?? "";
-      const match = authorization.match(/^Bearer\s+(.+)$/iu);
-      const suppliedToken = match?.[1] ?? "";
-
-      if (!constantTimeEqual(suppliedToken, expectedToken)) {
-        return jsonResponse(
-          { error: "A valid Bearer token is required." },
-          401,
-        );
-      }
 
       const handler = createMcpHandler(
-        () => createMcpServer(env),
+        () => createMcpServer(env, authInfo, resourceMetadataUrl),
         {
           route: "/mcp",
           corsOptions: false,
