@@ -56,6 +56,8 @@ If one or more deployment secrets are missing, checks still run but deployment i
 
 ## Connect ChatGPT
 
+**Plan availability:** OpenAI's current Help Center lists full custom MCP connections, including write actions, for ChatGPT Business and Enterprise/Edu. Free personal accounts are not listed as supported. This server exposes a write tool, so a Free account cannot connect and use it through ChatGPT even though the server itself is deployed and OAuth-ready. Check the current plan and workspace requirements before attempting the connection.
+
 1. In ChatGPT, open the custom MCP server/app connection flow.
 2. Enter the endpoint returned by /mcp: `https://<worker-subdomain>.workers.dev/mcp`.
 3. Choose **OAuth** authentication.
