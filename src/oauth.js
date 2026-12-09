@@ -133,7 +133,7 @@ code{display:block;padding:12px;border-radius:10px;background:#080d0a;color:#83f
 <p>Open your private Telegram chat with the bot and send this command:</p>
 <code id="approval">/approve …</code>
 <p id="status" role="status">Waiting for approval…</p>
-<p>You can close this page to cancel the connection.</p>
+<p>You can close this page. The pending request expires automatically after five minutes.</p>
 </main>
 <script>
 const requestId = ${safeId};
@@ -256,6 +256,12 @@ async function authorize(request, env, origin) {
   const requestId = randomToken(24);
   const approvalCode = randomToken(9);
   const now = Math.floor(Date.now() / 1000);
+
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM oauth_authorizations WHERE expires_at < ?").bind(now - 86400),
+    env.DB.prepare("DELETE FROM oauth_codes WHERE expires_at < ? OR used_at IS NOT NULL").bind(now - 86400),
+    env.DB.prepare("DELETE FROM oauth_tokens WHERE expires_at < ? OR revoked_at IS NOT NULL").bind(now - 86400),
+  ]);
 
   await env.DB.prepare(
     `INSERT INTO oauth_authorizations
