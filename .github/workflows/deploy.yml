@@ -17,159 +17,43 @@ jobs:
   deploy:
     name: Deploy to Cloudflare
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@v6
-
       - name: Set up Node.js
         uses: actions/setup-node@v6
         with:
           node-version: "22"
-
       - name: Install dependencies
         run: npm install --no-audit --no-fund
-
       - name: Run checks
         run: npm run check
-
       - name: Check deployment secrets
         id: setup
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          ADMIN_ID: ${{ secrets.ADMIN_ID }}
         run: |
           node --input-type=module <<'NODE'
           import fs from "node:fs";
-
-          const required = [
-            "CLOUDFLARE_API_TOKEN",
-            "CLOUDFLARE_ACCOUNT_ID",
-            "TELEGRAM_BOT_TOKEN",
-            "ADMIN_ID"
-          ];
-
+          const required = ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "TELEGRAM_BOT_TOKEN"];
           const missing = required.filter((name) => !process.env[name]);
-
-          if (missing.length > 0) {
-            console.log("Deployment is waiting for these repository secrets: " + missing.join(", "));
-            fs.appendFileSync(process.env.GITHUB_OUTPUT, "configured=false\n");
-          } else {
-            if (!/^[0-9]+$/.test(process.env.ADMIN_ID)) {
-              throw new Error("ADMIN_ID must be a numeric Telegram user ID.");
-            }
-
-            fs.appendFileSync(process.env.GITHUB_OUTPUT, "configured=true\n");
-          }
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, "configured=" + (missing.length ? "false" : "true") + "\n");
+          if (missing.length) console.log("Missing repository secrets: " + missing.join(", "));
           NODE
-
-      - name: Prepare Worker secrets
+      - name: Prepare Worker secret
         if: steps.setup.outputs.configured == 'true'
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          ADMIN_ID: ${{ secrets.ADMIN_ID }}
         run: |
           node --input-type=module <<'NODE'
           import fs from "node:fs";
-
-          fs.writeFileSync(
-            ".worker-secrets.json",
-            JSON.stringify({
-              TELEGRAM_BOT_TOKEN: process.env.TELEGRAM_BOT_TOKEN,
-              ADMIN_ID: process.env.ADMIN_ID
-            }),
-            { mode: 0o600 }
-          );
+          fs.writeFileSync(".worker-secrets.json", JSON.stringify({
+            TELEGRAM_BOT_TOKEN: process.env.TELEGRAM_BOT_TOKEN
+          }), { mode: 0o600 });
           NODE
-
-      - name: Provision OAuth D1 database
-        if: steps.setup.outputs.configured == 'true'
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          node --input-type=module <<'NODE'
-          import fs from "node:fs";
-
-          const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
-          const token = process.env.CLOUDFLARE_API_TOKEN;
-          const databaseName = "telegram-bot-mcp-auth";
-          const apiBase = "https://api.cloudflare.com/client/v4";
-
-          async function cloudflare(path, options = {}) {
-            const response = await fetch(apiBase + path, {
-              ...options,
-              headers: {
-                authorization: "Bearer " + token,
-                "content-type": "application/json",
-                ...(options.headers || {})
-              }
-            });
-
-            const payload = await response.json();
-
-            if (!response.ok || payload.success !== true) {
-              const errors = (payload.errors || [])
-                .map((item) => item.message)
-                .filter(Boolean)
-                .join("; ");
-              throw new Error("Cloudflare API request failed: " + (errors || response.statusText));
-            }
-
-            return payload.result;
-          }
-
-          const list = await cloudflare(
-            "/accounts/" + accountId + "/d1/database?name=" + encodeURIComponent(databaseName)
-          );
-
-          let database = Array.isArray(list)
-            ? list.find((item) => item.name === databaseName)
-            : null;
-
-          if (!database) {
-            database = await cloudflare(
-              "/accounts/" + accountId + "/d1/database",
-              {
-                method: "POST",
-                body: JSON.stringify({ name: databaseName })
-              }
-            );
-          }
-
-          if (!database?.uuid) {
-            throw new Error("Cloudflare did not return a D1 database UUID.");
-          }
-
-          const config = JSON.parse(fs.readFileSync("wrangler.jsonc", "utf8"));
-          config.d1_databases = [
-            {
-              binding: "DB",
-              database_name: databaseName,
-              database_id: database.uuid,
-              migrations_dir: "migrations"
-            }
-          ];
-
-          fs.writeFileSync(
-            ".wrangler.generated.jsonc",
-            JSON.stringify(config, null, 2) + "\n",
-            { mode: 0o600 }
-          );
-
-          console.log("D1 database is ready and Wrangler config was generated.");
-          NODE
-
-      - name: Apply D1 migrations
-        if: steps.setup.outputs.configured == 'true'
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx wrangler d1 migrations apply telegram-bot-mcp-auth --remote --config .wrangler.generated.jsonc
-
       - name: Deploy Worker
         id: deploy
         if: steps.setup.outputs.configured == 'true'
@@ -178,111 +62,39 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
-
-          output="$(npx wrangler deploy --config .wrangler.generated.jsonc --secrets-file .worker-secrets.json 2>&1)" || {
+          output="$(npx wrangler deploy --secrets-file .worker-secrets.json 2>&1)" || {
             printf '%s\n' "$output"
             exit 1
           }
-
           printf '%s\n' "$output"
-
           worker_url="$(printf '%s\n' "$output" | grep -Eo 'https://[A-Za-z0-9.-]+\.workers\.dev' | tail -n 1 || true)"
-
           if [ -z "$worker_url" ]; then
-            echo "Could not determine the deployed workers.dev URL from Wrangler output."
+            echo "Could not determine the deployed workers.dev URL."
             exit 1
           fi
-
           echo "worker_url=$worker_url" >> "$GITHUB_OUTPUT"
-
-      - name: Remove temporary deployment files
+      - name: Remove temporary deployment file
         if: always() && steps.setup.outputs.configured == 'true'
-        run: rm -f .worker-secrets.json .wrangler.generated.jsonc
-
-      - name: Configure Telegram webhook and commands
-        if: steps.setup.outputs.configured == 'true'
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          WORKER_URL: ${{ steps.deploy.outputs.worker_url }}
-        run: |
-          node --input-type=module <<'NODE'
-          import { createHmac } from "node:crypto";
-
-          const token = process.env.TELEGRAM_BOT_TOKEN;
-          const workerUrl = process.env.WORKER_URL;
-
-          if (!token || !workerUrl) {
-            throw new Error("Bot token or deployed Worker URL is missing.");
-          }
-
-          const webhookSecret = createHmac("sha256", token)
-            .update("MHDLabs/Telegram-Bot-MCP/webhook/v1")
-            .digest("base64url");
-
-          async function telegram(method, payload) {
-            const response = await fetch(
-              "https://api.telegram.org/bot" + token + "/" + method,
-              {
-                method: "POST",
-                headers: { "content-type": "application/json" },
-                body: JSON.stringify(payload)
-              }
-            );
-
-            const result = await response.json();
-
-            if (!response.ok || result.ok !== true) {
-              throw new Error(
-                method + " failed: " + (result.description || "Unknown Telegram API error.")
-              );
-            }
-
-            return result.result;
-          }
-
-          await telegram("setWebhook", {
-            url: workerUrl + "/telegram/webhook",
-            secret_token: webhookSecret,
-            allowed_updates: ["message"]
-          });
-
-          await telegram("setMyCommands", {
-            commands: [
-              { command: "start", description: "شروع و راهنمای ربات" },
-              { command: "help", description: "نمایش راهنما" },
-              { command: "status", description: "وضعیت ربات و وب‌هوک" },
-              { command: "mcp", description: "دریافت آدرس اتصال MCP" },
-              { command: "approve", description: "تأیید درخواست اتصال OAuth" },
-              { command: "deny", description: "رد درخواست اتصال OAuth" },
-              { command: "refresh", description: "تنظیم دوباره وب‌هوک" },
-              { command: "ping", description: "بررسی پاسخ‌گویی ربات" }
-            ]
-          });
-
-          console.log("Telegram webhook and bot commands configured.");
-          NODE
-
+        run: rm -f .worker-secrets.json
       - name: Deployment summary
         if: success() && steps.setup.outputs.configured == 'true'
         env:
           WORKER_URL: ${{ steps.deploy.outputs.worker_url }}
         run: |
           {
-            echo "## Telegram Bot MCP deployed"
+            echo "## Public Telegram Bot MCP deployed"
             echo
             echo "- Worker: $WORKER_URL"
             echo "- Health: $WORKER_URL/health"
             echo "- MCP: $WORKER_URL/mcp"
-            echo "- OAuth metadata: $WORKER_URL/.well-known/oauth-authorization-server"
             echo
-            echo "Add the MCP URL to ChatGPT and choose OAuth. Approve the connection in your Telegram private chat."
+            echo "No authentication is enabled. Protect this endpoint against abuse if needed."
           } >> "$GITHUB_STEP_SUMMARY"
-
       - name: Setup required
         if: steps.setup.outputs.configured != 'true'
         run: |
           {
             echo "## Checks passed, deployment not started"
             echo
-            echo "Add the four required repository secrets listed in README-fa.md, then run this workflow again or push to main."
+            echo "Add CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, and TELEGRAM_BOT_TOKEN repository secrets."
           } >> "$GITHUB_STEP_SUMMARY"
