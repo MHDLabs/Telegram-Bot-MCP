@@ -9,9 +9,6 @@
     "enabled": true
   },
   "secrets": {
-    "required": [
-      "TELEGRAM_BOT_TOKEN",
-      "ADMIN_ID"
-    ]
+    "required": ["TELEGRAM_BOT_TOKEN"]
   }
 }
