@@ -1,7 +1,5 @@
 import { createMcpHandler } from "agents/mcp/server";
 import { createMcpServer } from "./mcp.js";
-import { handleTelegramWebhook } from "./bot.js";
-import { handleOAuthRequest, validateAccessToken } from "./oauth.js";
 
 function jsonResponse(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -21,45 +19,21 @@ export default {
       return jsonResponse({
         ok: true,
         service: "telegram-bot-mcp",
-        configured: Boolean(
-          env.TELEGRAM_BOT_TOKEN && env.ADMIN_ID && env.DB,
-        ),
-        oauth: Boolean(env.DB),
+        configured: Boolean(env.TELEGRAM_BOT_TOKEN),
+        authentication: "none",
       });
     }
 
-    if (url.pathname === "/telegram/webhook") {
-      return handleTelegramWebhook(request, env);
-    }
-
-    if (
-      url.pathname.startsWith("/.well-known/") ||
-      url.pathname === "/authorize" ||
-      url.pathname === "/oauth/approval-status" ||
-      url.pathname === "/token" ||
-      url.pathname === "/revoke"
-    ) {
-      return handleOAuthRequest(request, env);
-    }
-
     if (url.pathname === "/mcp") {
-      if (!env.TELEGRAM_BOT_TOKEN || !env.ADMIN_ID || !env.DB) {
+      if (!env.TELEGRAM_BOT_TOKEN) {
         return jsonResponse(
           { error: "The service has not been configured." },
           503,
         );
       }
 
-      const resourceMetadataUrl =
-        url.origin + "/.well-known/oauth-protected-resource";
-      const authInfo = await validateAccessToken(
-        request,
-        env,
-        url.origin + "/mcp",
-      );
-
       const handler = createMcpHandler(
-        () => createMcpServer(env, authInfo, resourceMetadataUrl),
+        () => createMcpServer(env),
         {
           route: "/mcp",
           corsOptions: false,
