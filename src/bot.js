@@ -1,11 +1,14 @@
 import { deriveSecret, constantTimeEqual } from "./security.js";
+import { approveAuthorization } from "./oauth.js";
 import { sendAdminMessage, telegramRequest } from "./telegram.js";
 
 const BOT_COMMANDS = [
   { command: "start", description: "شروع و راهنمای ربات" },
   { command: "help", description: "نمایش راهنما" },
   { command: "status", description: "وضعیت ربات و وب‌هوک" },
-  { command: "mcp", description: "دریافت اطلاعات اتصال MCP" },
+  { command: "mcp", description: "دریافت آدرس اتصال MCP" },
+  { command: "approve", description: "تأیید درخواست اتصال OAuth" },
+  { command: "deny", description: "رد درخواست اتصال OAuth" },
   { command: "refresh", description: "تنظیم دوباره وب‌هوک" },
   { command: "ping", description: "بررسی پاسخ‌گویی ربات" },
 ];
@@ -13,6 +16,10 @@ const BOT_COMMANDS = [
 function getCommand(text) {
   const match = text.trim().match(/^\/([a-z0-9_]+)(?:@[a-z0-9_]+)?(?:\s|$)/iu);
   return match?.[1]?.toLowerCase() ?? null;
+}
+
+function getCommandArgument(text) {
+  return text.trim().split(/\s+/u)[1] ?? "";
 }
 
 async function registerTelegramWebhook(env, origin) {
@@ -44,11 +51,13 @@ async function handleCommand(message, request, env) {
         "سلام! ربات شخصی Telegram Bot MCP آماده است.\n\n" +
           "دستورات:\n" +
           "/status - وضعیت ربات و Webhook\n" +
-          "/mcp - دریافت آدرس و کلید اتصال MCP\n" +
+          "/mcp - دریافت آدرس اتصال MCP\n" +
+          "/approve CODE - تأیید اتصال ChatGPT\n" +
+          "/deny CODE - رد اتصال ChatGPT\n" +
           "/refresh - تنظیم دوباره Webhook\n" +
           "/ping - بررسی پاسخ‌گویی\n" +
           "/help - راهنما\n\n" +
-          "پیام‌های MCP به همین چت خصوصی ارسال می‌شوند.",
+          "برای اتصال، ChatGPT از OAuth استفاده می‌کند و هر درخواست اتصال باید در همین چت تأیید شود.",
       );
       return;
 
@@ -56,18 +65,47 @@ async function handleCommand(message, request, env) {
       await sendAdminMessage(env, "Pong! ربات در دسترس است. ✅");
       return;
 
-    case "mcp": {
-      const token = await deriveSecret(env.TELEGRAM_BOT_TOKEN, "mcp");
+    case "mcp":
       await sendAdminMessage(
         env,
-        "آدرس MCP:\n" +
+        "آدرس سرور MCP:\n" +
           origin +
           "/mcp\n\n" +
-          "هدر احراز هویت:\n" +
-          "Authorization: Bearer " +
-          token +
-          "\n\n" +
-          "این کلید محرمانه است. آن را در اختیار دیگران قرار نده.",
+          "در ChatGPT این آدرس را به‌عنوان Custom MCP Server اضافه کن و روش احراز هویت را روی OAuth قرار بده.\n" +
+          "بعد از شروع اتصال، درخواست تأیید به همین چت تلگرام می‌آید. دیگر نیازی به کپی‌کردن Bearer Token نیست.",
+      );
+      return;
+
+    case "approve":
+    case "deny": {
+      const code = getCommandArgument(message.text);
+      if (!code) {
+        await sendAdminMessage(
+          env,
+          "کد درخواست را هم وارد کن. نمونه:\n/" + command + " ABC123",
+        );
+        return;
+      }
+
+      const accepted = await approveAuthorization(
+        env,
+        code,
+        command === "approve" ? "approve" : "deny",
+      );
+
+      if (!accepted) {
+        await sendAdminMessage(
+          env,
+          "این کد معتبر نیست، منقضی شده یا قبلاً استفاده شده است.",
+        );
+        return;
+      }
+
+      await sendAdminMessage(
+        env,
+        command === "approve"
+          ? "درخواست اتصال OAuth تأیید شد. به صفحه اتصال ChatGPT برگرد. ✅"
+          : "درخواست اتصال OAuth رد شد.",
       );
       return;
     }
@@ -97,9 +135,9 @@ async function handleCommand(message, request, env) {
           pending +
           "\nآخرین خطای Webhook: " +
           lastError +
-          "\nMCP: " +
+          "\nMCP OAuth: " +
           origin +
-          "/mcp",
+          "/.well-known/oauth-protected-resource",
       );
       return;
     }
