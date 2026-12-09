@@ -85,6 +85,91 @@ jobs:
           );
           NODE
 
+      - name: Provision OAuth D1 database
+        if: steps.setup.outputs.configured == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+
+          const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
+          const token = process.env.CLOUDFLARE_API_TOKEN;
+          const databaseName = "telegram-bot-mcp-auth";
+          const apiBase = "https://api.cloudflare.com/client/v4";
+
+          async function cloudflare(path, options = {}) {
+            const response = await fetch(apiBase + path, {
+              ...options,
+              headers: {
+                authorization: "Bearer " + token,
+                "content-type": "application/json",
+                ...(options.headers || {})
+              }
+            });
+
+            const payload = await response.json();
+
+            if (!response.ok || payload.success !== true) {
+              const errors = (payload.errors || [])
+                .map((item) => item.message)
+                .filter(Boolean)
+                .join("; ");
+              throw new Error("Cloudflare API request failed: " + (errors || response.statusText));
+            }
+
+            return payload.result;
+          }
+
+          const list = await cloudflare(
+            "/accounts/" + accountId + "/d1/database?name=" + encodeURIComponent(databaseName)
+          );
+
+          let database = Array.isArray(list)
+            ? list.find((item) => item.name === databaseName)
+            : null;
+
+          if (!database) {
+            database = await cloudflare(
+              "/accounts/" + accountId + "/d1/database",
+              {
+                method: "POST",
+                body: JSON.stringify({ name: databaseName })
+              }
+            );
+          }
+
+          if (!database?.uuid) {
+            throw new Error("Cloudflare did not return a D1 database UUID.");
+          }
+
+          const config = JSON.parse(fs.readFileSync("wrangler.jsonc", "utf8"));
+          config.d1_databases = [
+            {
+              binding: "DB",
+              database_name: databaseName,
+              database_id: database.uuid,
+              migrations_dir: "migrations"
+            }
+          ];
+
+          fs.writeFileSync(
+            ".wrangler.generated.jsonc",
+            JSON.stringify(config, null, 2) + "\n",
+            { mode: 0o600 }
+          );
+
+          console.log("D1 database is ready and Wrangler config was generated.");
+          NODE
+
+      - name: Apply D1 migrations
+        if: steps.setup.outputs.configured == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler d1 migrations apply telegram-bot-mcp-auth --remote --config .wrangler.generated.jsonc
+
       - name: Deploy Worker
         id: deploy
         if: steps.setup.outputs.configured == 'true'
@@ -94,7 +179,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          output="$(npx wrangler deploy --secrets-file .worker-secrets.json 2>&1)" || {
+          output="$(npx wrangler deploy --config .wrangler.generated.jsonc --secrets-file .worker-secrets.json 2>&1)" || {
             printf '%s\n' "$output"
             exit 1
           }
@@ -110,9 +195,9 @@ jobs:
 
           echo "worker_url=$worker_url" >> "$GITHUB_OUTPUT"
 
-      - name: Remove temporary secrets file
+      - name: Remove temporary deployment files
         if: always() && steps.setup.outputs.configured == 'true'
-        run: rm -f .worker-secrets.json
+        run: rm -f .worker-secrets.json .wrangler.generated.jsonc
 
       - name: Configure Telegram webhook and commands
         if: steps.setup.outputs.configured == 'true'
@@ -166,7 +251,9 @@ jobs:
               { command: "start", description: "شروع و راهنمای ربات" },
               { command: "help", description: "نمایش راهنما" },
               { command: "status", description: "وضعیت ربات و وب‌هوک" },
-              { command: "mcp", description: "دریافت اطلاعات اتصال MCP" },
+              { command: "mcp", description: "دریافت آدرس اتصال MCP" },
+              { command: "approve", description: "تأیید درخواست اتصال OAuth" },
+              { command: "deny", description: "رد درخواست اتصال OAuth" },
               { command: "refresh", description: "تنظیم دوباره وب‌هوک" },
               { command: "ping", description: "بررسی پاسخ‌گویی ربات" }
             ]
@@ -186,8 +273,9 @@ jobs:
             echo "- Worker: $WORKER_URL"
             echo "- Health: $WORKER_URL/health"
             echo "- MCP: $WORKER_URL/mcp"
+            echo "- OAuth metadata: $WORKER_URL/.well-known/oauth-authorization-server"
             echo
-            echo "Open your bot, send /start, then send /mcp to receive the MCP Bearer credential."
+            echo "Add the MCP URL to ChatGPT and choose OAuth. Approve the connection in your Telegram private chat."
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Setup required
