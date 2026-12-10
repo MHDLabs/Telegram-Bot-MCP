@@ -6,7 +6,7 @@ import { validateTelegramText } from "./validation.js";
 export function createMcpServer(env) {
   const server = new McpServer({
     name: "telegram-bot-mcp",
-    version: "2.0.0",
+    version: "1.0.0",
   });
 
   server.registerTool(
@@ -17,9 +17,9 @@ export function createMcpServer(env) {
         "Before calling this tool, ask the user for the recipient's numeric Telegram user/chat ID " +
         "unless it was already explicitly provided in the conversation. Never guess or invent an ID. " +
         "The chat must have started a conversation with this bot (Telegram does not allow bots to " +
-        "start private chats). The service is public and has no authentication; only send messages " +
-        "the user explicitly requests. Omit parse_mode for plain text. If parse_mode is HTML, provide " +
-        "valid Telegram-supported HTML.",
+        "start private chats). SECURITY WARNING: this MCP endpoint is public and unauthenticated. " +
+        "Only send messages the user explicitly requests. Omit parse_mode for plain text. If parse_mode " +
+        "is HTML, provide valid Telegram-supported HTML.",
       inputSchema: z.object({
         chat_id: z.string()
           .regex(/^-?\d{1,20}$/u, "chat_id must be a numeric Telegram user or chat ID."),
