@@ -1,10 +1,19 @@
 # Telegram Bot API capability boundaries
 
-This document is a capability map, not a claim that every feature is already implemented in this MCP server.
+This document is a capability map, not a claim that every Bot API feature is implemented in this MCP server.
 
 ## Messaging
 
-Potential Bot API families include text, formatted text, media, media groups, documents, audio, voice, video, animation, stickers, locations, polls, quizzes, contact and venue messages, inline/reply keyboards, callbacks, message edits/deletions and supported forwarding/copy operations.
+The current MCP server implements:
+
+- `send_message` for plain text and Telegram's regular HTML parse mode.
+- `send_rich_message` for Telegram Rich Messages using the official `sendRichMessage` method and the `InputRichMessage.html` field.
+- Optional right-to-left layout through `is_rtl`.
+- Optional automatic entity-detection control through `skip_entity_detection`.
+
+Telegram Rich HTML supports structured headings, paragraphs, lists, tables, block quotations, collapsible details, code blocks, footers, dividers, links, date/time elements, formulas and supported rich buttons. The Rich Message text limit is 32768 Unicode code points. CSS and JavaScript are not supported. Rich HTML buttons do not imply that this MCP server receives callback updates.
+
+Other potential Bot API families include media, media groups, documents, audio, voice, video, animation, stickers, locations, polls, quizzes, contact and venue messages, inline/reply keyboards, callbacks, message edits/deletions and supported forwarding/copy operations. These are not exposed by the current MCP tools unless explicitly listed above.
 
 ## Bot and chat management
 

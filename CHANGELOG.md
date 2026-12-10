@@ -2,6 +2,13 @@
 
 All notable public changes to this project are documented here.
 
+## Unreleased
+
+- Add the `send_rich_message` MCP tool using Telegram's official `sendRichMessage` Bot API method.
+- Support Telegram Rich HTML, optional RTL layout and optional automatic entity-detection control.
+- Validate the Rich Message HTML length against Telegram's 32768 Unicode code-point limit.
+- Document Rich Message usage, supported formatting boundaries and current limitations.
+
 ## [1.0.0] - 2026-12-10
 
 First public release baseline.

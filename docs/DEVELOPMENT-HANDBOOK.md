@@ -2,7 +2,7 @@
 
 ## Current baseline
 
-The current v1.0.0 release provides one unauthenticated MCP tool, `send_message`, on Cloudflare Workers. It supports text and optional Telegram HTML. It does not include owner authentication, OAuth, a dashboard, a database, webhook ingestion or contact discovery.
+The repository's initial v1.0.0 release provides the unauthenticated Cloudflare Workers MCP endpoint and the `send_message` tool. The current source additionally implements `send_rich_message` for Telegram Rich HTML. The release version remains 1.0.0 until a new release is explicitly published. The project does not include owner authentication, OAuth, a dashboard, a database, webhook ingestion or contact discovery.
 
 ## Documentation language
 
