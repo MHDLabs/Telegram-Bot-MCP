@@ -1,6 +1,5 @@
 # Telegram Bot MCP
 
-<escape></escape>
 A minimal MCP server for sending Telegram messages through a Telegram bot, running on Cloudflare Workers.
 
 **Current version: 1.0.0 · License: MIT**
