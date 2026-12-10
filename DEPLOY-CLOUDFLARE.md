@@ -61,6 +61,8 @@ Use the MCP URL ending in **/mcp** and select no authentication. The current ser
 
 ## Important deployment-method warning
 
-The repository also contains a separate GitHub Actions workflow that deploys from **main** when the Cloudflare repository secrets are configured. If you choose Dashboard-only deployment, do not configure those Cloudflare deployment secrets in GitHub. Otherwise, a later push to main can deploy the repository version and overwrite the Dashboard-managed code.
+The repository also contains a separate GitHub Actions workflow that deploys from **main** when all three Cloudflare repository secrets are present. The current repository has already completed a successful Actions deployment, so those secrets are configured at the time this guide was written.
+
+If you want Dashboard-only deployment, remove **CLOUDFLARE_API_TOKEN** and **CLOUDFLARE_ACCOUNT_ID** from the repository's **Settings → Secrets and variables → Actions**, or disable the **Deploy Worker** workflow. Otherwise, a later push to main can deploy the repository version and overwrite the Dashboard-managed code. Keep the Cloudflare Worker secret **TELEGRAM_BOT_TOKEN** configured in Cloudflare.
 
 For source-based automated deployment, follow the main README instead of this manual bundle procedure.

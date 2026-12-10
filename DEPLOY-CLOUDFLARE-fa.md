@@ -1,6 +1,6 @@
 # راهنمای Deploy دستی از Cloudflare Dashboard
 
-این راهنما فایل آماده Worker را از GitHub Release دریافت و بدون تنظیم Secretهای Deploy کلادفلر در GitHub، مستقیماً از داشبورد Cloudflare منتشر می‌کند.
+این راهنما فایل آماده Worker را از GitHub Release دریافت و بدون استفاده از Workflow انتشار روی Cloudflare، مستقیماً از داشبورد Cloudflare منتشر می‌کند.
 
 > [!WARNING]
 > **هشدار امنیتی: Endpoint فعلی MCP عمومی و فاقد احراز هویت است. هر کسی که به آن دسترسی داشته باشد می‌تواند از طریق ربات شما send_message را اجرا کند. از توکنی که به گفتگوهای حساس دسترسی دارد استفاده نکن. این نسخه برای استفاده عمومی چندکاربره امن نیست.**
@@ -61,6 +61,8 @@ Endpoint سلامت فقط وجود توکن را بررسی می‌کند و م
 
 ## هشدار درباره دو روش Deploy
 
-مخزن یک Workflow جداگانه GitHub Actions نیز دارد که در صورت تنظیم بودن Secretهای کلادفلر، با هر Push روی شاخه **main** Worker را Deploy می‌کند. اگر فقط از داشبورد استفاده می‌کنی، Secretهای مربوط به Deploy کلادفلر را در GitHub تنظیم نکن. در غیر این صورت Push بعدی به main ممکن است کد مدیریت‌شده از داشبورد را با نسخه مخزن جایگزین کند.
+مخزن یک Workflow جداگانه GitHub Actions نیز دارد که در صورت وجود هر سه Secret مربوط به Cloudflare، با هر Push روی شاخه **main**، Worker را Deploy می‌کند. در زمان نوشتن این راهنما، اجرای Deploy از GitHub Actions با موفقیت انجام شده و Secretهای لازم در مخزن وجود دارند.
+
+اگر فقط می‌خواهی از Dashboard استفاده کنی، Secretهای **CLOUDFLARE_API_TOKEN** و **CLOUDFLARE_ACCOUNT_ID** را از مسیر **Settings → Secrets and variables → Actions** در مخزن GitHub حذف کن یا Workflow با نام **Deploy Worker** را غیرفعال کن. در غیر این صورت Push بعدی به main ممکن است کد مدیریت‌شده از داشبورد را با نسخه مخزن جایگزین کند. Secret مربوط به ربات یعنی **TELEGRAM_BOT_TOKEN** باید در خود Cloudflare باقی بماند.
 
 برای Deploy خودکار از روی سورس، به‌جای این روش دستی از راهنمای اصلی README استفاده کن.
