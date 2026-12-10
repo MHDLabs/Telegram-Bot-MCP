@@ -20,7 +20,7 @@ Telegram Bot MCP is a self-hosted control panel and MCP interface for one Telegr
 - Provide message composition for text, rich content, media and polls.
 - Give agents a concise message-formatting guide and strict input schemas.
 - Keep destructive and broadcast actions separate from read-only operations and require suitable authorization/confirmation.
-- Keep Persian and English documentation aligned.
+- Keep all repository documentation in English. Do not create translated or parallel-language documentation files.
 
 ## Out of scope
 

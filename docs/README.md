@@ -10,5 +10,3 @@ This documentation describes the intended single-owner product and its staged de
 - [Ponytail workflow](PONYTAIL-WORKFLOW.md)
 - [Telegram Bot API capability boundaries](TELEGRAM-CAPABILITIES.md)
 - [Development handbook](DEVELOPMENT-HANDBOOK.md)
-
-Persian index: [README-fa.md](README-fa.md).

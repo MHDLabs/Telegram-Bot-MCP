@@ -4,8 +4,6 @@ A minimal MCP server for sending Telegram messages through a Telegram bot, runni
 
 **Current version: 1.0.0 · License: MIT**
 
-[راهنمای فارسی](README-fa.md)
-
 > [!WARNING]
 > **SECURITY WARNING — NOT SAFE FOR PUBLIC OR SENSITIVE USE**
 >
@@ -58,7 +56,7 @@ Push a semantic version tag such as **v1.0.0**. The **Build Release** workflow:
 
 This workflow builds and attaches the artifact. It does **not** deploy to Cloudflare. Keep a draft release unpublished until the workflow has completed and the asset is visible.
 
-For manual deployment using the Cloudflare Dashboard, see [DEPLOY-CLOUDFLARE.md](DEPLOY-CLOUDFLARE.md). The Persian guide is [DEPLOY-CLOUDFLARE-fa.md](DEPLOY-CLOUDFLARE-fa.md).
+For manual deployment using the Cloudflare Dashboard, see [DEPLOY-CLOUDFLARE.md](DEPLOY-CLOUDFLARE.md).
 
 ## Connect an MCP client
 
@@ -83,13 +81,13 @@ The tool description instructs the agent to ask for the numeric recipient ID unl
 
 Requires Node.js 22 or newer.
 
-~~~~sh
+```sh
 npm install
 cp .dev.vars.example .dev.vars
 # Put a test bot token in .dev.vars.
 npm run dev
 npm run check
-~~~~
+```
 
 Never commit .dev.vars or a real bot token.
 

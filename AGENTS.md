@@ -34,8 +34,9 @@ Never cut validation at trust boundaries, error handling that prevents data loss
 ## Project-specific rules
 
 - Default Ponytail level: **full**.
+- **English is the only documentation language across all MHDLabs repositories.** Do not create, retain, or link translated documentation files or parallel language versions. Keep README files, guides, changelogs, release notes, comments intended as explanations, and agent instructions in English.
 - One deployment means one owner, one Cloudflare Worker installation and one Telegram bot token. This is not a multi-tenant SaaS product or a userbot.
-- Read the relevant documents under `docs/` before changing the related area. Keep Persian and English documentation aligned.
+- Read the relevant English documents under `docs/` before changing the related area.
 - Clearly separate shipped behavior from planned roadmap items.
 - ChatGPT is authorized to edit documentation only. **Muse owns application source-code implementation.** Do not modify source, tests, manifests, lockfiles, workflows or generated bundles unless the owner explicitly changes this boundary.
 - Muse implements only a separately scoped task with acceptance criteria and tests, following Ponytail's smallest-complete-change rules.
