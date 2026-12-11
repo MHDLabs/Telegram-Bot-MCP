@@ -1,14 +1,1 @@
-{
-  "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "telegram-bot-mcp",
-  "main": "src/index.js",
-  "compatibility_date": "2026-12-08",
-  "workers_dev": true,
-  "preview_urls": false,
-  "observability": {
-    "enabled": true
-  },
-  "secrets": {
-    "required": ["TELEGRAM_BOT_TOKEN"]
-  }
-}
+{"$schema":"node_modules/wrangler/config-schema.json","compatibility_date":"2026-12-08","d1_databases":[{"binding":"DB","database_id":"00000000-0000-0000-0000-000000000000","database_name":"telegram-bot-mcp","migrations_dir":"migrations"}],"main":"src/index.js","name":"telegram-bot-mcp","observability":{"enabled":true},"preview_urls":false,"secrets":{"required":["TELEGRAM_BOT_TOKEN"]},"workers_dev":true}

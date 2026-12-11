@@ -1,0 +1,152 @@
+-- 0001: Initial schema. D1 is the source of truth.
+-- Raw session, access, refresh, and authorization-code values are never
+-- stored here; only SHA-256 hashes are stored. The Telegram bot token,
+-- bootstrap secret, recovery secret, and webhook secret are Worker secrets
+-- and must never be stored in D1.
+-- Timestamps are integer UTC Unix seconds.
+
+CREATE TABLE IF NOT EXISTS _migrations (
+  version INTEGER PRIMARY KEY,
+  applied_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS owner (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  password_hash TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  setup_complete INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS owner_sessions (
+  token_hash TEXT PRIMARY KEY,
+  csrf_token TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  last_seen_at INTEGER NOT NULL,
+  idle_expires_at INTEGER NOT NULL,
+  absolute_expires_at INTEGER NOT NULL,
+  revoked_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_owner_sessions_expiry ON owner_sessions (idle_expires_at, absolute_expires_at);
+
+CREATE TABLE IF NOT EXISTS login_attempts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ip_hash TEXT NOT NULL,
+  attempted_at INTEGER NOT NULL,
+  succeeded INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_login_attempts_ip_time ON login_attempts (ip_hash, attempted_at);
+
+CREATE TABLE IF NOT EXISTS rate_limits (
+  key TEXT PRIMARY KEY,
+  window_start INTEGER NOT NULL,
+  count INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS oauth_clients (
+  client_id TEXT PRIMARY KEY,
+  display_name TEXT,
+  redirect_uris TEXT NOT NULL,
+  client_type TEXT NOT NULL DEFAULT 'public',
+  secret_hash TEXT,
+  cimd_url TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  last_used_at INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS oauth_grants (
+  id TEXT PRIMARY KEY,
+  client_id TEXT NOT NULL REFERENCES oauth_clients (client_id),
+  scopes TEXT NOT NULL,
+  resource TEXT NOT NULL,
+  consented_at INTEGER NOT NULL,
+  revoked_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_oauth_grants_client ON oauth_grants (client_id, revoked_at);
+
+CREATE TABLE IF NOT EXISTS oauth_authorization_codes (
+  code_hash TEXT PRIMARY KEY,
+  client_id TEXT NOT NULL REFERENCES oauth_clients (client_id),
+  grant_id TEXT REFERENCES oauth_grants (id),
+  redirect_uri TEXT NOT NULL,
+  code_challenge TEXT NOT NULL,
+  code_challenge_method TEXT NOT NULL,
+  resource TEXT NOT NULL,
+  scopes TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  consumed_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_oauth_codes_expiry ON oauth_authorization_codes (expires_at);
+
+CREATE TABLE IF NOT EXISTS oauth_access_tokens (
+  token_hash TEXT PRIMARY KEY,
+  grant_id TEXT NOT NULL REFERENCES oauth_grants (id),
+  client_id TEXT NOT NULL REFERENCES oauth_clients (client_id),
+  audience TEXT NOT NULL,
+  scopes TEXT NOT NULL,
+  issued_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  revoked_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_oauth_access_expiry ON oauth_access_tokens (expires_at);
+
+CREATE TABLE IF NOT EXISTS oauth_refresh_tokens (
+  token_hash TEXT PRIMARY KEY,
+  grant_id TEXT NOT NULL REFERENCES oauth_grants (id),
+  client_id TEXT NOT NULL REFERENCES oauth_clients (client_id),
+  family_id TEXT NOT NULL,
+  audience TEXT NOT NULL,
+  scopes TEXT NOT NULL,
+  issued_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  revoked_at INTEGER,
+  replaced_by_hash TEXT,
+  reused_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_oauth_refresh_family ON oauth_refresh_tokens (family_id);
+CREATE INDEX IF NOT EXISTS idx_oauth_refresh_expiry ON oauth_refresh_tokens (expires_at);
+
+CREATE TABLE IF NOT EXISTS telegram_updates (
+  update_id INTEGER PRIMARY KEY,
+  update_type TEXT NOT NULL,
+  received_at INTEGER NOT NULL,
+  processed_at INTEGER,
+  status TEXT NOT NULL,
+  chat_id TEXT,
+  user_id TEXT,
+  source TEXT NOT NULL DEFAULT 'webhook'
+);
+CREATE INDEX IF NOT EXISTS idx_telegram_updates_status ON telegram_updates (status, received_at);
+
+CREATE TABLE IF NOT EXISTS telegram_chats (
+  chat_id TEXT PRIMARY KEY,
+  type TEXT,
+  title TEXT,
+  username TEXT,
+  source TEXT NOT NULL,
+  first_seen_at INTEGER NOT NULL,
+  last_seen_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS telegram_contacts (
+  user_id TEXT PRIMARY KEY,
+  first_name TEXT,
+  last_name TEXT,
+  username TEXT,
+  source TEXT NOT NULL,
+  first_seen_at INTEGER NOT NULL,
+  last_seen_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS audit_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  event_type TEXT NOT NULL,
+  actor TEXT NOT NULL,
+  target TEXT,
+  outcome TEXT NOT NULL,
+  metadata TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_audit_events_time ON audit_events (created_at);
