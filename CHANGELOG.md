@@ -4,10 +4,15 @@ All notable public changes to this project are documented here.
 
 ## Unreleased
 
-- Add the `send_rich_message` MCP tool using Telegram's official `sendRichMessage` Bot API method.
-- Support Telegram Rich HTML, optional RTL layout and optional automatic entity-detection control.
-- Validate the Rich Message HTML length against Telegram's 32768 Unicode code-point limit.
-- Document Rich Message usage, supported formatting boundaries and current limitations.
+- Contain the legacy public MCP endpoint: unauthenticated requests return 401 with a `WWW-Authenticate` Bearer challenge before any tool handler runs.
+- Add D1 persistence with migration `0001_initial.sql`, a committed lockfile, and reproducible installs with `npm ci`.
+- Add one-time owner bootstrap gated by `OWNER_BOOTSTRAP_SECRET`, PBKDF2-SHA256 password hashing (210,000 iterations), hashed server-side sessions, CSRF tokens plus Origin checks, D1-backed login throttling, and recovery via `OWNER_RECOVERY_SECRET`.
+- Add a full OAuth authorization server: protected-resource and authorization-server metadata, Dynamic Client Registration, Client ID Metadata Document support, Authorization Code with mandatory PKCE S256 and state, explicit owner consent, refresh-token rotation with replay revocation, and RFC 7009 revocation.
+- Add a protected MCP server with 18 scoped tools (read, send, manage, admin) over allowlisted Telegram Bot API methods; destructive and admin tools require `confirm: true`.
+- Add a secret-validated Telegram webhook with 256 KB body limit, deduplication by `update_id`, and no message-text storage.
+- Add a server-rendered owner dashboard with revocation and maintenance actions backed by real data.
+- Add handler-level compatibility checks (`npm run compat`, 23 checks), operations/spec-notes/tool documentation, and an evidence record. Production deployment, live Telegram delivery, and third-party MCP client verification remain unverified (see `EVIDENCE.md`).
+- Deployment is free-tier-only: Cloudflare Workers + D1, no credit card and no paid feature required.
 
 ## [1.0.0] - 2026-12-10
 

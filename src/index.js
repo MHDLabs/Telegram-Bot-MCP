@@ -310,7 +310,7 @@ export default {
           }
           return htmlResponse(
             errorPage("Authorization error", validated.description ?? validated.error),
-            validated.error === "invalid_client" ? 400 : 400,
+            400,
           );
         }
         const session = await validateSession(db, request);

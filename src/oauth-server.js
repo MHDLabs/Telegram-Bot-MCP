@@ -15,6 +15,7 @@ import {
   isLoopbackOrPrivateLiteral,
   isValidRedirectUri,
   jsonResponse,
+  readBodyBytes,
 } from "./http.js";
 import {
   ACCESS_TOKEN_TTL_SECONDS,
@@ -66,9 +67,13 @@ export async function registerClient(db, request) {
   if (!(await checkRateLimit(db, "dcr:" + ipHash, 10, 3600, now))) {
     return oauthError("temporarily_unavailable", 429, "Registration rate limit exceeded.");
   }
+  const bytes = await readBodyBytes(request, 32768);
+  if (bytes === null) {
+    return oauthError("invalid_request", 413, "Request body is too large.");
+  }
   let body;
   try {
-    body = await request.json();
+    body = JSON.parse(new TextDecoder().decode(bytes));
   } catch {
     return oauthError("invalid_request", 400, "Request body must be valid JSON.");
   }
@@ -389,8 +394,12 @@ export async function handleTokenRequest(db, request) {
   const contentType = request.headers.get("content-type") ?? "";
   let body = {};
   if (contentType.includes("application/json")) {
+    const bytes = await readBodyBytes(request, 65536);
+    if (bytes === null) {
+      return oauthError("invalid_request", 413, "Request body is too large.");
+    }
     try {
-      body = await request.json();
+      body = JSON.parse(new TextDecoder().decode(bytes));
     } catch {
       return oauthError("invalid_request", 400, "Request body must be valid JSON.");
     }
@@ -572,8 +581,12 @@ export async function handleRevokeRequest(db, request) {
   const contentType = request.headers.get("content-type") ?? "";
   let body = {};
   if (contentType.includes("application/json")) {
+    const bytes = await readBodyBytes(request, 65536);
+    if (bytes === null) {
+      return oauthError("invalid_request", 413, "Request body is too large.");
+    }
     try {
-      body = await request.json();
+      body = JSON.parse(new TextDecoder().decode(bytes));
     } catch {
       return oauthError("invalid_request", 400, "Request body must be valid JSON.");
     }
