@@ -22,6 +22,7 @@ import {
   validateAuthorizeParams,
 } from "./oauth-server.js";
 import { consentPage, errorPage } from "./panel.js";
+import { handleWebhook } from "./webhook.js";
 import {
   SESSION_ABSOLUTE_SECONDS,
   authenticateOwner,
@@ -363,6 +364,13 @@ export default {
       if (!db) return errorResponse("server_error", 503, "Database is not configured.");
       await applyMigrations(db);
       return handleRevokeRequest(db, request);
+    }
+
+    if (pathname === "/webhook/telegram") {
+      const db = requireDb(env);
+      if (!db) return errorResponse("server_error", 503, "Database is not configured.");
+      await applyMigrations(db);
+      return handleWebhook(request, env);
     }
 
     if (pathname === "/mcp") {
