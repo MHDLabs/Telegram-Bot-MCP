@@ -1,12 +1,30 @@
 # Project documentation
 
-This documentation describes the intended single-owner product and its staged development. The current released implementation remains **v1.0.0**: an unauthenticated MCP endpoint with one `send_message` tool. Planned capabilities below are not shipped yet.
+This documentation defines the intended single-owner product, its architecture, security requirements and implementation acceptance criteria.
+
+The current released baseline is **v1.0.0**. It exposes unauthenticated Telegram messaging tools and is not safe for public or sensitive use. The roadmap describes planned work; it does not claim those features are shipped.
+
+## Product and engineering
 
 - [Product specification](PRODUCT-SPEC.md)
 - [Architecture](ARCHITECTURE.md)
-- [Security model](SECURITY-MODEL.md)
+- [Implementation plan](IMPLEMENTATION-PLAN.md)
 - [Roadmap](ROADMAP.md)
-- [Agent message guide](AGENT-MESSAGE-GUIDE.md)
-- [Ponytail workflow](PONYTAIL-WORKFLOW.md)
-- [Telegram Bot API capability boundaries](TELEGRAM-CAPABILITIES.md)
+- [Acceptance criteria](ACCEPTANCE-CRITERIA.md)
+
+## Security and protocols
+
+- [Security model](SECURITY-MODEL.md)
+- [Security requirements](SECURITY-REQUIREMENTS.md)
+- [Owner authentication](AUTHENTICATION.md)
+- [OAuth architecture](OAUTH-ARCHITECTURE.md)
+- [Database schema](DATABASE-SCHEMA.md)
+- [HTTP and MCP API contracts](API-CONTRACTS.md)
+- [Telegram webhook design](WEBHOOK-DESIGN.md)
+
+## Development and operations
+
 - [Development handbook](DEVELOPMENT-HANDBOOK.md)
+- [Ponytail workflow](PONYTAIL-WORKFLOW.md)
+- [Agent message guide](AGENT-MESSAGE-GUIDE.md)
+- [Telegram Bot API capability boundaries](TELEGRAM-CAPABILITIES.md)

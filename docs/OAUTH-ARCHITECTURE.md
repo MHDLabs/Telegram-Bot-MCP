@@ -1,0 +1,71 @@
+# OAuth architecture
+
+## Role
+
+The Worker hosts both the OAuth authorization server and the protected MCP resource server. OAuth client authorization is independent from owner-panel authentication. Each client receives its own grant and can be revoked without affecting other clients.
+
+Follow the current MCP authorization specification and applicable OAuth security best practices. Do not implement a home-grown token protocol.
+
+## Supported flow
+
+- Authorization Code grant with PKCE using **S256**.
+- Public clients are supported; do not rely on a client secret as proof for a public native or desktop client.
+- Exact redirect URI matching. No wildcard hosts, open redirects, URI prefix matching or unvalidated custom schemes.
+- State is required and bound to the initiating authorization transaction.
+- Authorization code is short-lived, single-use and bound to client, redirect URI, PKCE challenge, resource and approved scopes.
+- Access tokens are short-lived bearer tokens.
+- Refresh tokens rotate on every use. Reuse of an already rotated refresh token revokes the token family and raises an audit event.
+- Token revocation is supported.
+- TLS is required outside local development.
+
+## Client registration
+
+Use explicit client registration with a generated client identifier and a strict redirect URI allowlist. Registration must validate URI syntax and reject dangerous schemes, fragments, credentials, wildcard hosts and ambiguous normalization. Do not fetch arbitrary client metadata URLs from the Worker in the initial implementation.
+
+The owner panel lists registered clients, redirect URIs, creation time, last use, grants and revocation controls. A client cannot grant itself additional scopes or modify its redirect URIs without owner approval.
+
+## Resource and metadata
+
+- Publish authorization-server metadata at `/.well-known/oauth-authorization-server`.
+- Publish protected-resource metadata at `/.well-known/oauth-protected-resource`.
+- Advertise the actual issuer, authorization endpoint, token endpoint, revocation endpoint, supported response type, grant type, PKCE method and scopes.
+- Bind every access token to the exact MCP resource audience for this installation.
+- Validate issuer, audience, expiry, token status, client identity and scopes on every MCP request.
+- Return protocol-compliant authorization errors and the appropriate resource metadata challenge when authentication is missing or invalid.
+
+The exact issuer and resource identifiers must be derived from the canonical HTTPS origin, with strict host/origin validation. Do not trust arbitrary forwarded host headers.
+
+## Scope model
+
+Start with the smallest practical scope set:
+
+| Scope | Intended permission |
+| --- | --- |
+| `telegram:read` | Read bot identity, health, observed chats and permitted event summaries |
+| `telegram:send` | Send messages and supported media to explicit destinations |
+| `telegram:manage` | Edit/delete/pin messages and perform other non-broadcast management operations |
+| `telegram:admin` | Change bot/webhook settings and perform high-impact administrative actions |
+
+A tool must declare the scope it requires. A token must contain the required scope and the corresponding grant must still be active. `telegram:admin` must not implicitly bypass validation or confirmation requirements. Do not issue broad default scopes.
+
+## Token handling
+
+- Generate opaque tokens with a cryptographically secure random source.
+- Store only token hashes and metadata in D1.
+- Never log tokens, authorization headers, authorization codes, PKCE verifiers or consent payloads.
+- Use constant-time comparison where comparing secret-derived values.
+- Revoke grants and related refresh tokens on owner credential recovery.
+- Do not store access tokens in browser localStorage or expose them to the owner panel.
+- Do not place tokens in query strings.
+
+## Consent
+
+Show the client identity, redirect target, requested scopes and human-readable consequences. Default to deny. Require an explicit owner action to approve. Persist the grant before issuing tokens. A client must not be able to silently expand an existing grant.
+
+## Required tests
+
+Cover metadata correctness, PKCE S256, state mismatch, invalid or reused authorization code, redirect URI mismatch, client mismatch, wrong audience, wrong issuer, expired and revoked access tokens, insufficient scopes, refresh rotation, refresh-token replay, revocation and consent denial.
+
+## Compatibility gate
+
+Before implementation, compare this design with the current MCP authorization specification and the client interoperability targets. Record any deliberate deviation and its compatibility impact. Do not claim conformance solely because the endpoints exist.

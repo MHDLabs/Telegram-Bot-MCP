@@ -2,26 +2,51 @@
 
 ## Current baseline
 
-The repository's initial v1.0.0 release provides the unauthenticated Cloudflare Workers MCP endpoint and the `send_message` tool. The current source additionally implements `send_rich_message` for Telegram Rich HTML. The release version remains 1.0.0 until a new release is explicitly published. The project does not include owner authentication, OAuth, a dashboard, a database, webhook ingestion or contact discovery.
+The current public release is v1.0.0. The source currently exposes `send_message` and `send_rich_message` through a stateless Cloudflare Workers MCP endpoint. The endpoint has no authentication or authorization and must be treated as unsafe for public or sensitive use.
 
-## Documentation language
+The current implementation does not include owner authentication, OAuth, a dashboard, D1 persistence, webhook ingestion or contact discovery. Planned documents do not imply those features exist.
 
-All repository documentation, explanatory comments, changelogs, release notes and agent instructions must be written in English. Do not add translated copies or language-specific documentation variants.
+## Required reading
 
-## Local checks
+Before each task, read:
+- Root `AGENTS.md`.
+- The relevant product, architecture and security documents.
+- The milestone plan and acceptance criteria.
+- The source, callers, tests, configuration and workflows affected by the task.
 
-Use the repository's existing Node.js requirements and scripts. Never commit `.dev.vars`, bot tokens, OAuth secrets or generated local credentials.
+Use [Ponytail workflow](PONYTAIL-WORKFLOW.md) at the full level.
 
-## Change discipline
+## Runtime and dependencies
 
-- Keep changes scoped to one milestone.
-- Do not add dependencies or Cloudflare services without a demonstrated need.
-- Keep schemas explicit and validate at trust boundaries.
-- Keep read operations separate from write operations.
+- Preserve the existing Node.js and Cloudflare Workers runtime constraints unless a measured need requires a change.
+- Commit the package lockfile and use `npm ci` in CI.
+- Do not add dependencies or Cloudflare products speculatively.
+- Use Web Crypto and platform-native APIs where suitable.
+- Keep secrets in Worker secrets; never commit local credential files.
+
+## Database
+
+- Use D1 as the persistent source of truth.
+- Add numbered, append-only SQL migrations.
+- Test fresh installation and upgrades.
+- Use transactions for setup, authorization-code consumption, token rotation and revocation.
+- Do not add a messages archive or store message bodies by default.
+
+## Implementation discipline
+
+- Keep each change scoped to one milestone.
+- Define routes, schemas, permission mappings and failure behavior before implementing them.
+- Validate at trust boundaries.
+- Keep read tools separate from write tools.
+- Do not expose an unrestricted Telegram Bot API proxy.
 - Add focused tests for security, parsing, persistence, retry and state changes.
-- Update the English documentation when behavior changes.
-- Update changelog and release notes only for implemented behavior.
+- Update English documentation when behavior changes.
+- Clearly separate shipped behavior from planned roadmap items.
 
 ## Deployment and release
 
-The current release workflow produces the single-file `worker.js` artifact for a version tag. The future panel may require static assets, D1 migrations and additional bindings; update the artifact and Dashboard deployment guide before claiming the old single-file workflow remains sufficient.
+The current workflow deploys from `main`; this must be changed in M0 before substantial implementation is merged. Pull-request checks must not require production secrets. Production deployment must use an explicit protected approval.
+
+The existing release workflow creates a single-file Worker bundle. Reassess packaging when the owner panel, static assets and D1 migrations are implemented. Never claim the old artifact contains assets or migrations that it does not include.
+
+Do not create or publish tags or releases without explicit owner approval.
