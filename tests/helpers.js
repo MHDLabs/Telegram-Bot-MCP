@@ -73,6 +73,12 @@ export async function testEnv(overrides = {}) {
     OWNER_BOOTSTRAP_SECRET: "test-bootstrap-secret",
     OWNER_RECOVERY_SECRET: "test-recovery-secret",
     TELEGRAM_WEBHOOK_SECRET: "test-webhook-secret",
+    // Dashboard Telegram calls use this stub by default so tests never
+    // touch the real Telegram API. Override per test when live bot
+    // status is the subject under test.
+    __telegramFetch: async () => {
+      throw new Error("Telegram request failed: network error.");
+    },
     ...overrides,
   };
 }

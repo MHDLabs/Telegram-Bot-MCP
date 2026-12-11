@@ -23,6 +23,8 @@ import {
 } from "./oauth-server.js";
 import { consentPage, errorPage } from "./panel.js";
 import { handleWebhook } from "./webhook.js";
+import { dashboardPage } from "./dashboard.js";
+import { clearAuditEvents, deleteClientAndRevoke, deleteObservedData, revokeGrant } from "./store.js";
 import {
   SESSION_ABSOLUTE_SECONDS,
   authenticateOwner,
@@ -35,7 +37,7 @@ import {
   validateCsrf,
   validateSession,
 } from "./auth.js";
-import { loginPage, setupPage, statusPage } from "./panel.js";
+import { loginPage, setupPage } from "./panel.js";
 import { logAudit } from "./store.js";
 import { sha256Hex } from "./crypto.js";
 
@@ -207,12 +209,36 @@ export default {
       if (!session) {
         return Response.redirect(new URL("/login?next=/dashboard", request.url), 302);
       }
-      return htmlResponse(
-        statusPage({
-          csrfToken: session.csrf_token,
-          botConfigured: Boolean(env.TELEGRAM_BOT_TOKEN),
-        }),
-      );
+      return htmlResponse(await dashboardPage(db, env, session));
+    }
+
+    if (pathname === "/dashboard/action") {
+      if (request.method !== "POST") return methodNotAllowed(["POST"]);
+      const db = requireDb(env);
+      if (!db) return errorResponse("server_error", 503, "Database is not configured.");
+      await applyMigrations(db);
+      const session = await validateSession(db, request);
+      const form = await readForm(request);
+      if (form === null) return errorResponse("invalid_request", 413, "Request body is too large.");
+      if (!session || !validateCsrf(request, session, form)) {
+        return errorResponse("invalid_request", 403, "CSRF validation failed.");
+      }
+      const now = nowSeconds();
+      if (form.action === "revoke_grant" && typeof form.grant_id === "string") {
+        await revokeGrant(db, form.grant_id, now);
+        await logAudit(db, { eventType: "dashboard.grant_revoked", actor: "owner", target: form.grant_id, outcome: "success", createdAt: now });
+      } else if (form.action === "revoke_client" && typeof form.client_id === "string") {
+        await deleteClientAndRevoke(db, form.client_id, now);
+        await logAudit(db, { eventType: "dashboard.client_revoked", actor: "owner", target: form.client_id, outcome: "success", createdAt: now });
+      } else if (form.action === "delete_observed") {
+        await deleteObservedData(db);
+        await logAudit(db, { eventType: "dashboard.observed_deleted", actor: "owner", outcome: "success", createdAt: now });
+      } else if (form.action === "clear_audit") {
+        await clearAuditEvents(db);
+      } else {
+        return errorResponse("invalid_request", 400, "Unknown dashboard action.");
+      }
+      return Response.redirect(new URL("/dashboard", request.url), 302);
     }
 
     if (pathname === "/recover") {

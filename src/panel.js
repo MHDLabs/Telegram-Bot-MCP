@@ -72,17 +72,6 @@ export function consentPage({ client, scopes, redirectUri, state, codeChallenge,
   );
 }
 
-export function statusPage({ csrfToken, botConfigured }) {
-  return page(
-    "Dashboard",
-    "<p>Owner session is active.</p>" +
-      "<p>Telegram bot token configured: " + (botConfigured ? "yes" : "no") + "</p>" +
-      "<form method=\"post\" action=\"/logout\">" +
-      "<input type=\"hidden\" name=\"csrf_token\" value=\"" + escapeHtml(csrfToken) + "\">" +
-      "<button type=\"submit\">Log out</button></form>",
-  );
-}
-
 export function errorPage(title, message, statusNote = null) {
   return page(
     title,
