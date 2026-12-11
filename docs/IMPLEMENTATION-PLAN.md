@@ -23,6 +23,7 @@ Muse owns application implementation, tests, configuration and workflows. Docume
 
 ### M0 — Engineering and deployment foundation
 
+- Immediately disable public MCP writes or place the legacy endpoint behind Cloudflare Access until OAuth is implemented and verified.
 - Reconcile current source, package scripts, runtime compatibility and existing release behavior.
 - Add and commit the npm lockfile; switch CI installs to `npm ci`.
 - Split pull-request validation from production deployment.
@@ -31,7 +32,7 @@ Muse owns application implementation, tests, configuration and workflows. Docume
 - Add D1 migration conventions and local test setup without provisioning speculative services.
 - Confirm the deployed v1.0.0 endpoint is treated as an unsafe legacy baseline until authentication is live.
 
-Exit gate: clean reproducible install, all existing tests passing, PR checks working, and no automatic production deploy on ordinary pushes.
+Exit gate: the legacy public MCP endpoint is no longer anonymously writable; clean reproducible install, all existing tests passing, PR checks working, and no automatic production deploy on ordinary pushes.
 
 ### M1 — Owner bootstrap and authentication
 

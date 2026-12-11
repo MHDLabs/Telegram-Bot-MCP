@@ -38,7 +38,10 @@ Never cut validation at trust boundaries, error handling that prevents data loss
 - One deployment means one owner, one Cloudflare Worker installation and one Telegram bot token. This is not a multi-tenant SaaS product or a userbot.
 - Read the relevant English documents under `docs/` before changing the related area.
 - Clearly separate shipped behavior from planned roadmap items.
-- ChatGPT is authorized to edit documentation only. **Muse owns application source-code implementation.** Do not modify source, tests, manifests, lockfiles, workflows or generated bundles unless the owner explicitly changes this boundary.
+- ChatGPT is authorized to edit documentation only. **Muse owns application source-code implementation, tests, manifests, lockfiles, workflows and generated bundles.** Do not modify those files unless the owner explicitly changes this boundary.
+- Muse implements the full project according to [the implementation plan](docs/IMPLEMENTATION-PLAN.md), in milestone order, with the corresponding [acceptance criteria](docs/ACCEPTANCE-CRITERIA.md). Do not treat the plan as permission to skip tests or security gates.
+- The current v1.0.0 MCP endpoint is public and unauthenticated. **The first engineering milestone must disable public MCP access or protect it with Cloudflare Access until OAuth authorization is fully implemented and verified.** Do not leave the legacy endpoint publicly writable during development.
+- Muse owns application source implementation. ChatGPT may maintain documentation only unless the owner explicitly changes this instruction. No agent should infer permission to expand scope from a roadmap item.
 - Muse implements only a separately scoped task with acceptance criteria and tests, following Ponytail's smallest-complete-change rules.
 - Do not add roadmap features, abstractions, dependencies or Cloudflare services speculatively.
 - Enforce OAuth audience and scope checks, owner-session protections, webhook secret validation, input validation, safe file handling and secret non-disclosure on the server.

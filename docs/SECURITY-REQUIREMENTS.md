@@ -11,6 +11,7 @@ A public installation must not allow an unauthenticated visitor or an unapproved
 - OAuth authorization code with PKCE S256, exact redirect URI validation and explicit owner consent.
 - Access-token issuer, audience, expiry, revocation, client and scope validation on every MCP request.
 - Deny unauthenticated MCP access by default.
+- Until OAuth is live and verified, disable the legacy public MCP route or protect it with Cloudflare Access; do not leave anonymous write access enabled during development.
 - Keep Telegram bot token exclusively in Worker secrets.
 - Validate webhook secret before accepting updates.
 - Input validation and request-size limits at every trust boundary.
