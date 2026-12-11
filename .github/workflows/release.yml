@@ -53,7 +53,7 @@ jobs:
           NODE
 
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       - name: Run checks
         run: npm run check
@@ -107,7 +107,7 @@ jobs:
 
           The worker.js bundle and its SHA-256 checksum are attached by GitHub Actions.
 
-          SECURITY WARNING: This MCP endpoint is public and unauthenticated. It is not safe for public multi-user or sensitive use. Do not use a bot token with access to sensitive chats.
+          SECURITY: The MCP endpoint requires OAuth authorization. Apply the D1 migrations in migrations/ before deploying a release bundle, and complete owner setup at /setup.
 
           Review the project README and Cloudflare Dashboard deployment guide before publishing."
           fi
