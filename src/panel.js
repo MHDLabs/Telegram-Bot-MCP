@@ -59,6 +59,7 @@ export function consentPage({ client, scopes, redirectUri, state, codeChallenge,
       "<p>Approval creates a grant for this client only. You can revoke it at any time from the dashboard.</p>" +
       "<form method=\"post\" action=\"/oauth/authorize\">" +
       "<input type=\"hidden\" name=\"csrf_token\" value=\"" + escapeHtml(csrfToken) + "\">" +
+      "<input type=\"hidden\" name=\"response_type\" value=\"code\">" +
       "<input type=\"hidden\" name=\"client_id\" value=\"" + escapeHtml(client.client_id) + "\">" +
       "<input type=\"hidden\" name=\"redirect_uri\" value=\"" + escapeHtml(redirectUri) + "\">" +
       "<input type=\"hidden\" name=\"scope\" value=\"" + escapeHtml(scopes.join(" ")) + "\">" +

@@ -479,14 +479,14 @@ export async function clearAuditEvents(db) {
 // Bounded expiry cleanup. Returns the number of rows removed.
 export async function cleanupExpired(db, now) {
   let removed = 0;
-  const tables = [
-    ["oauth_authorization_codes", "expires_at"],
-    ["oauth_access_tokens", "expires_at"],
-    ["oauth_refresh_tokens", "expires_at"],
-  ];
-  for (const [table, column] of tables) {
+  const codes = await db
+    .prepare("DELETE FROM oauth_authorization_codes WHERE expires_at < ?")
+    .bind(now)
+    .run();
+  removed += codes.meta?.changes ?? 0;
+  for (const table of ["oauth_access_tokens", "oauth_refresh_tokens"]) {
     const result = await db
-      .prepare(`DELETE FROM ${table} WHERE ${column} < ? AND revoked_at IS NULL`)
+      .prepare(`DELETE FROM ${table} WHERE expires_at < ? AND revoked_at IS NULL`)
       .bind(now)
       .run();
     removed += result.meta?.changes ?? 0;

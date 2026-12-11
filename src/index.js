@@ -4,6 +4,7 @@ import { applyMigrations, nowSeconds, requireDb } from "./db.js";
 import {
   canonicalResource,
   clearSessionCookieHeader,
+  clientIp,
   errorResponse,
   htmlResponse,
   jsonResponse,
@@ -11,7 +12,16 @@ import {
   readBodyBytes,
   sessionCookieHeader,
 } from "./http.js";
-import { validateAccessToken, wwwAuthenticateChallenge } from "./oauth.js";
+import { validateAccessToken, wwwAuthenticateChallenge, authorizationServerMetadata, protectedResourceMetadata } from "./oauth.js";
+import {
+  authorizeErrorRedirect,
+  handleRevokeRequest,
+  handleTokenRequest,
+  issueAuthorizationCode,
+  registerClient,
+  validateAuthorizeParams,
+} from "./oauth-server.js";
+import { consentPage, errorPage } from "./panel.js";
 import {
   SESSION_ABSOLUTE_SECONDS,
   authenticateOwner,
@@ -27,7 +37,6 @@ import {
 import { loginPage, setupPage, statusPage } from "./panel.js";
 import { logAudit } from "./store.js";
 import { sha256Hex } from "./crypto.js";
-import { clientIp } from "./http.js";
 
 function methodNotAllowed(allowed) {
   return new Response("Method Not Allowed", {
@@ -229,6 +238,131 @@ export default {
         createdAt: nowSeconds(),
       });
       return jsonResponse({ ok: true, setup_complete: false });
+    }
+
+    if (
+      pathname === "/.well-known/oauth-authorization-server" ||
+      pathname === "/.well-known/oauth-authorization-server/mcp"
+    ) {
+      if (request.method !== "GET") return methodNotAllowed(["GET"]);
+      return jsonResponse(authorizationServerMetadata(new URL(request.url).origin));
+    }
+
+    if (
+      pathname === "/.well-known/oauth-protected-resource" ||
+      pathname === "/.well-known/oauth-protected-resource/mcp"
+    ) {
+      if (request.method !== "GET") return methodNotAllowed(["GET"]);
+      return jsonResponse(protectedResourceMetadata(new URL(request.url).origin));
+    }
+
+    if (pathname === "/oauth/register") {
+      if (request.method !== "POST") return methodNotAllowed(["POST"]);
+      const db = requireDb(env);
+      if (!db) return errorResponse("server_error", 503, "Database is not configured.");
+      await applyMigrations(db);
+      return registerClient(db, request);
+    }
+
+    if (pathname === "/oauth/authorize") {
+      const db = requireDb(env);
+      if (!db) return errorResponse("server_error", 503, "Database is not configured.");
+      await applyMigrations(db);
+      const origin = new URL(request.url).origin;
+      if (request.method === "GET") {
+        const params = Object.fromEntries(url.searchParams);
+        const validated = await validateAuthorizeParams(db, params, origin);
+        if (validated.error) {
+          if (validated.redirectable && validated.redirectUri) {
+            return authorizeErrorRedirect(
+              validated.redirectUri,
+              validated.error,
+              validated.state,
+              validated.description,
+            );
+          }
+          return htmlResponse(
+            errorPage("Authorization error", validated.description ?? validated.error),
+            validated.error === "invalid_client" ? 400 : 400,
+          );
+        }
+        const session = await validateSession(db, request);
+        if (!session) {
+          const loginUrl = new URL("/login", request.url);
+          loginUrl.searchParams.set("next", url.pathname + url.search);
+          return Response.redirect(loginUrl, 302);
+        }
+        return htmlResponse(
+          consentPage({
+            client: validated.client,
+            scopes: validated.scopes,
+            redirectUri: validated.redirectUri,
+            state: validated.state,
+            codeChallenge: validated.codeChallenge,
+            resource: validated.resource,
+            csrfToken: session.csrf_token,
+          }),
+        );
+      }
+      if (request.method !== "POST") return methodNotAllowed(["GET", "POST"]);
+      const form = await readForm(request);
+      if (form === null) return errorResponse("invalid_request", 413, "Request body is too large.");
+      const session = await validateSession(db, request);
+      if (!session) {
+        return Response.redirect(new URL("/login", request.url), 302);
+      }
+      if (!validateCsrf(request, session, form)) {
+        return htmlResponse(errorPage("Authorization error", "CSRF validation failed."), 403);
+      }
+      const validated = await validateAuthorizeParams(db, form, origin);
+      if (validated.error) {
+        if (validated.redirectable && validated.redirectUri) {
+          return authorizeErrorRedirect(
+            validated.redirectUri,
+            validated.error,
+            validated.state,
+            validated.description,
+          );
+        }
+        return htmlResponse(
+          errorPage("Authorization error", validated.description ?? validated.error),
+          400,
+        );
+      }
+      if (form.action === "deny") {
+        await logAudit(db, {
+          eventType: "oauth.consent",
+          actor: "owner",
+          target: validated.client.client_id,
+          outcome: "denied",
+          createdAt: nowSeconds(),
+        });
+        return authorizeErrorRedirect(validated.redirectUri, "access_denied", validated.state);
+      }
+      if (form.action !== "approve") {
+        return htmlResponse(errorPage("Authorization error", "Unknown consent action."), 400);
+      }
+      const issued = await issueAuthorizationCode(db, validated);
+      const redirect = new URL(validated.redirectUri);
+      redirect.searchParams.set("code", issued.code);
+      redirect.searchParams.set("state", validated.state);
+      return Response.redirect(redirect.toString(), 302);
+    }
+
+    if (pathname === "/oauth/token") {
+      if (request.method !== "POST") return methodNotAllowed(["POST"]);
+      const db = requireDb(env);
+      if (!db) return errorResponse("server_error", 503, "Database is not configured.");
+      await applyMigrations(db);
+      return handleTokenRequest(db, request);
+    }
+
+    if (pathname === "/oauth/revoke") {
+      if (request.method !== "POST") return methodNotAllowed(["POST"]);
+      const db = requireDb(env);
+      if (!db) return errorResponse("server_error", 503, "Database is not configured.");
+      await applyMigrations(db);
+      return handleRevokeRequest(db, request);
     }
 
     if (pathname === "/mcp") {
