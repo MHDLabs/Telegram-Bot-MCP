@@ -9,7 +9,7 @@
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "test": "node --test",
-    "check": "node --check src/index.js && node --check src/mcp.js && node --check src/telegram.js && node --check src/validation.js && node --check src/crypto.js && node --check src/db.js && node --check src/store.js && node --check src/http.js && node --check src/oauth.js && node --check src/oauth-server.js && node --check src/auth.js && node --check src/panel.js && node --check src/webhook.js && node --check src/dashboard.js && node --check src/migrations.js && node --check scripts/compat-test.mjs && npm test",
+    "check": "node --check src/index.js && node --check src/mcp.js && node --check src/telegram.js && node --check src/validation.js && node --check src/crypto.js && node --check src/db.js && node --check src/store.js && node --check src/http.js && node --check src/oauth.js && node --check src/oauth-server.js && node --check src/auth.js && node --check src/panel.js && node --check src/webhook.js && node --check src/dashboard.js && node --check src/migrations.js && node --check scripts/compat-test.mjs && node --check scripts/ensure-d1.mjs && npm test",
     "compat": "node scripts/compat-test.mjs"
   },
   "dependencies": {

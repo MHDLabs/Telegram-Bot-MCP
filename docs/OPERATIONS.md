@@ -49,12 +49,19 @@ full test suite; `npm run compat` runs 23 handler-level compatibility
 checks (see `EVIDENCE.md`). `npm run dev` serves the Worker locally
 through Wrangler.
 
-## Create the D1 database (owner-operated, once)
+## Create the D1 database (automatic in the deploy workflow)
 
 `wrangler.jsonc` ships with a placeholder `database_id`
-(`00000000-0000-0000-0000-000000000000`). The owner must create the
-real free-tier D1 database and replace the placeholder before the
-first deployment:
+(`00000000-0000-0000-0000-000000000000`). The deploy workflow
+creates the database automatically when it is missing: before
+applying migrations it runs `scripts/ensure-d1.mjs`, which lists the
+account's D1 databases, creates `telegram-bot-mcp` (free tier) only
+when no database with that name exists, and writes the real
+`database_id` into the workspace copy of `wrangler.jsonc` for that
+run. The repository copy keeps the placeholder; no manual database
+creation is needed for deployment. For local development, create the
+database once with the commands below and replace the placeholder in
+your own copy:
 
 ```sh
 npx wrangler d1 create telegram-bot-mcp
