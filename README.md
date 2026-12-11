@@ -72,3 +72,5 @@ Never commit `.dev.vars`, bot tokens, OAuth credentials, session secrets or webh
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+<!-- Write-access verification probe, 11 December 2026. -->
