@@ -78,12 +78,39 @@ export function clearSessionCookieHeader() {
   return "session=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0";
 }
 
-// Reads the request body as bytes with a hard limit, enforced before any
-// parsing. Returns null when the body exceeds the limit.
+// Consume a body stream incrementally and cancel once the byte cap is crossed.
+export async function readStreamBytes(stream, maxBytes) {
+  if (!stream) return new Uint8Array(0);
+  const reader = stream.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const output = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    output.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return output;
+}
+
 export async function readBodyBytes(request, maxBytes) {
-  const buffer = await request.arrayBuffer();
-  if (buffer.byteLength > maxBytes) return null;
-  return new Uint8Array(buffer);
+  const declared = request.headers.get("content-length");
+  if (declared && /^\d+$/u.test(declared) && Number(declared) > maxBytes) return null;
+  return readStreamBytes(request.body, maxBytes);
 }
 
 export function parseFormBody(text) {
@@ -130,20 +157,33 @@ export function isValidRedirectUri(value) {
 }
 
 export function isLoopbackOrPrivateLiteral(hostname) {
-  const host = String(hostname).toLowerCase().replace(/^\[|\]$/g, "");
-  if (host === "localhost" || host === "127.0.0.1" || host === "::1") return true;
-  // Literal IPv4 private / link-local / reserved ranges. DNS names are not
-  // resolved in Workers, so a hostile DNS name pointing at a private
-  // address cannot be detected here; see docs/SPEC-NOTES.md.
-  const m = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(host);
-  if (m) {
-    const [a, b] = [Number(m[1]), Number(m[2])];
-    if (a === 10) return true;
-    if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 192 && b === 168) return true;
-    if (a === 169 && b === 254) return true;
-    if (a === 0 || a === 100) return true;
+  const host = String(hostname).toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/u, "");
+  if (
+    host === "localhost" || host.endsWith(".localhost") ||
+    host.endsWith(".local") || host.endsWith(".internal") ||
+    host.endsWith(".lan") || host === "home.arpa" ||
+    host === "0.0.0.0" || host === "::" || host === "::1"
+  ) return true;
+
+  const ipv4 = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/u.exec(host);
+  if (ipv4) {
+    const [a,b,c] = ipv4.slice(1).map(Number);
+    if (
+      a === 0 || a === 10 || a === 127 || a >= 224 ||
+      (a === 100 && b >= 64 && b <= 127) ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 192 && b === 0 && (c === 0 || c === 2)) ||
+      (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) ||
+      (a === 203 && b === 0 && c === 113)
+    ) return true;
   }
-  if (/^(fc|fd)/i.test(host) || host.startsWith("fe80:")) return true;
+  if (
+    host.startsWith("fc") || host.startsWith("fd") ||
+    host.startsWith("fe8") || host.startsWith("fe9") ||
+    host.startsWith("fea") || host.startsWith("feb") ||
+    host.startsWith("2001:db8:") || host.startsWith("::ffff:")
+  ) return true;
   return false;
 }

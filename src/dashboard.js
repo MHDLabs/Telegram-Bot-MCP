@@ -27,30 +27,32 @@ export async function dashboardPage(db, env, session) {
   let botStatus = "<p>Bot identity is unavailable (Telegram request failed or the bot token is not configured).</p>";
   let webhookStatus = "<p>Webhook status is unavailable.</p>";
   if (env.TELEGRAM_BOT_TOKEN) {
-    try {
-      const me = await telegramRequest(env, "getMe", {}, fetchFn);
-      botStatus =
-        "<p>Bot: <strong>" + escapeHtml(me.first_name ?? "") + "</strong>" +
+    const [meResult, webhookResult] = await Promise.allSettled([
+      telegramRequest(env, "getMe", {}, fetchFn),
+      telegramRequest(env, "getWebhookInfo", {}, fetchFn),
+    ]);
+    if (meResult.status === "fulfilled") {
+      const me = meResult.value;
+      botStatus = "<p>Bot: <strong>" + escapeHtml(me.first_name ?? "") + "</strong>" +
         (me.username ? " (@" + escapeHtml(me.username) + ")" : "") +
         " — ID <code>" + escapeHtml(String(me.id)) + "</code></p>";
-    } catch {
+    } else {
       botStatus = "<p>Bot identity could not be read from the Telegram API.</p>";
     }
-    try {
-      const info = await telegramRequest(env, "getWebhookInfo", {}, fetchFn);
-      webhookStatus =
-        "<p>Webhook configured: " + (info.url ? "yes" : "no") +
+    if (webhookResult.status === "fulfilled") {
+      const info = webhookResult.value;
+      webhookStatus = "<p>Webhook configured: " + (info.url ? "yes" : "no") +
         " — pending updates: " + escapeHtml(String(info.pending_update_count ?? 0)) + "</p>" +
         (info.last_error_date
           ? "<p>Last webhook error: " + escapeHtml(new Date(info.last_error_date * 1000).toISOString()) + "</p>"
           : "");
-    } catch {
+    } else {
       webhookStatus = "<p>Webhook status could not be read from the Telegram API.</p>";
     }
   }
 
-  const clients = await listClients(db);
-  const grants = await listGrants(db);
+  const clients = await listClients(db, 100);
+  const grants = await listGrants(db, 100);
   const chats = await listChats(db, 50);
   const updates = await listUpdates(db, 50);
   const audit = await listAuditEvents(db, 50);
@@ -122,9 +124,8 @@ export async function dashboardPage(db, env, session) {
       "<p>Recovery: if the owner password is lost, run the documented recovery procedure " +
       "with OWNER_RECOVERY_SECRET (POST /recover). Recovery deletes the owner, all sessions, " +
       "and all OAuth grants and tokens, and reopens one-time setup.</p>" +
-      "<p>Deployment: production deployment is manual only (workflow_dispatch). " +
-      "Apply D1 migrations before deploying a new version: " +
-      "<code>wrangler d1 migrations apply telegram-bot-mcp --remote</code>.</p>") +
+      "<p>Deployment: every push to <code>main</code> runs checks, applies numbered D1 migrations, " +
+      "deploys the Worker and executes the post-deploy smoke test. Pull requests do not deploy.</p>") +
     "<form method=\"post\" action=\"/logout\">" +
     "<input type=\"hidden\" name=\"csrf_token\" value=\"" + escapeHtml(csrfToken) + "\">" +
     "<button type=\"submit\">Log out</button></form>",

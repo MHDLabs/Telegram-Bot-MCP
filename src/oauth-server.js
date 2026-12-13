@@ -16,6 +16,7 @@ import {
   isValidRedirectUri,
   jsonResponse,
   readBodyBytes,
+  readStreamBytes,
 } from "./http.js";
 import {
   ACCESS_TOKEN_TTL_SECONDS,
@@ -27,8 +28,11 @@ import {
 import {
   checkRateLimit,
   consumeAuthorizationCode,
+  getAuthorizationCode,
+  restoreAuthorizationCode,
   createAccessToken,
   createAuthorizationCode,
+  createTokenPair,
   createClient,
   createGrant,
   createRefreshToken,
@@ -39,7 +43,7 @@ import {
   getRefreshToken,
   logAudit,
   markRefreshTokenReused,
-  replaceRefreshToken,
+  rotateRefreshToken,
   revokeAccessToken,
   revokeGrant,
   revokeRefreshTokenFamily,
@@ -151,66 +155,77 @@ export async function registerClient(db, request) {
   return jsonResponse(response, 201);
 }
 
-// Fetches and validates a Client ID Metadata Document. Only literal-host
-// checks are possible in Workers (no DNS resolution), so a document hosted
-// behind a DNS name that resolves to a private address cannot be detected;
-// this limitation is documented in docs/SPEC-NOTES.md.
+// Fetch and validate CIMD without following redirects or buffering an unbounded body.
 export async function fetchClientMetadata(documentUrl, fetchFn = fetch) {
-  let url;
-  try {
-    url = new URL(documentUrl);
-  } catch {
+  if (typeof documentUrl !== "string" || documentUrl.length > 2048) {
     return { error: "Client ID must be a valid HTTPS URL." };
   }
-  if (url.protocol !== "https:") {
-    return { error: "Client ID metadata documents must use HTTPS." };
+  let url;
+  try { url = new URL(documentUrl); }
+  catch { return { error: "Client ID must be a valid HTTPS URL." }; }
+  const authorityStart = documentUrl.indexOf("://") + 3;
+  const suffixStart = documentUrl.slice(authorityStart).search(/[/?#]/u);
+  const authority = suffixStart < 0
+    ? documentUrl.slice(authorityStart)
+    : documentUrl.slice(authorityStart, authorityStart + suffixStart);
+  const rawSuffix = suffixStart < 0 ? "" : documentUrl.slice(authorityStart + suffixStart);
+  const rawPath = rawSuffix.split(/[?#]/u, 1)[0];
+  const rawSegments = rawPath.split("/").slice(1);
+  let hasDotSegment = false;
+  try {
+    hasDotSegment = rawSegments.some((segment) => {
+      const decoded = decodeURIComponent(segment);
+      return decoded === "." || decoded === "..";
+    });
+  } catch {
+    return { error: "Client ID metadata URL contains an invalid path encoding." };
   }
-  if (url.hash || url.username || url.password) {
-    return { error: "Client ID metadata documents must not contain a fragment or credentials." };
+  if (!/^https:\/\//iu.test(documentUrl) ||
+      url.protocol !== "https:" || url.pathname === "/" ||
+      documentUrl.includes("#") || authority.includes("@") ||
+      rawPath === "" || hasDotSegment || url.username || url.password ||
+      isLoopbackOrPrivateLiteral(url.hostname)) {
+    return { error: "Client ID metadata URL must be a public HTTPS URL with a document path." };
   }
-  if (isLoopbackOrPrivateLiteral(url.hostname)) {
-    return { error: "Client ID metadata documents must not use a private host." };
-  }
+
   let response;
   try {
     response = await fetchFn(documentUrl, {
-      method: "GET",
-      headers: { accept: "application/json" },
-      signal: AbortSignal.timeout(5000),
+      method: "GET", headers: { accept: "application/json" },
+      redirect: "error", signal: AbortSignal.timeout(5000),
     });
-  } catch {
-    return { error: "Could not fetch the client metadata document." };
+  } catch { return { error: "Could not fetch the client metadata document." }; }
+  if (!response.ok || response.redirected || (response.status >= 300 && response.status < 400)) {
+    return { error: "Client metadata redirects and unsuccessful responses are not accepted." };
   }
-  if (!response.ok) {
-    return { error: "Could not fetch the client metadata document." };
+  const contentType = response.headers.get("content-type") ?? "";
+  if (!/^application\/json(?:\s*;|$)/iu.test(contentType)) {
+    return { error: "Client metadata document must use application/json." };
   }
-  const text = await response.text();
-  if (text.length > MAX_CIMD_BYTES) {
-    return { error: "Client metadata document is too large." };
-  }
+  let bytes;
+  try { bytes = await readStreamBytes(response.body, MAX_CIMD_BYTES); }
+  catch { return { error: "Could not read the client metadata document." }; }
+  if (bytes === null) return { error: "Client metadata document is too large." };
+
   let doc;
-  try {
-    doc = JSON.parse(text);
-  } catch {
-    return { error: "Client metadata document is not valid JSON." };
-  }
-  if (!doc || typeof doc !== "object" || doc.client_id !== documentUrl) {
+  try { doc = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); }
+  catch { return { error: "Client metadata document is not valid UTF-8 JSON." }; }
+  if (!doc || typeof doc !== "object" || Array.isArray(doc) || doc.client_id !== documentUrl) {
     return { error: "Client metadata document client_id must match its URL." };
   }
-  if (
-    !Array.isArray(doc.redirect_uris) || doc.redirect_uris.length === 0 ||
-    !doc.redirect_uris.every((u) => typeof u === "string" && isValidRedirectUri(u))
-  ) {
+  if (typeof doc.client_name !== "string" || !doc.client_name.trim() || doc.client_name.length > 100) {
+    return { error: "Client metadata document must include a client_name of at most 100 characters." };
+  }
+  if (!Array.isArray(doc.redirect_uris) || doc.redirect_uris.length === 0 ||
+      doc.redirect_uris.length > 10 ||
+      !doc.redirect_uris.every((u) => typeof u === "string" && isValidRedirectUri(u))) {
     return { error: "Client metadata document has no valid redirect_uris." };
   }
   if (doc.grant_types !== undefined) {
     const grants = doc.grant_types;
-    if (
-      !Array.isArray(grants) ||
-      !grants.includes("authorization_code") ||
-      !grants.every((g) => g === "authorization_code" || g === "refresh_token")
-    ) {
-      return { error: "Client metadata document must support only authorization_code and refresh_token grants." };
+    if (!Array.isArray(grants) || !grants.includes("authorization_code") ||
+        !grants.every((g) => g === "authorization_code" || g === "refresh_token")) {
+      return { error: "Client metadata document must support authorization_code and optional refresh_token grants." };
     }
   }
   if (doc.response_types !== undefined) {
@@ -220,14 +235,15 @@ export async function fetchClientMetadata(documentUrl, fetchFn = fetch) {
     }
   }
   const authMethod = doc.token_endpoint_auth_method ?? "none";
-  if (!["none", "client_secret_basic", "client_secret_post"].includes(authMethod)) {
-    return { error: "Unsupported token endpoint authentication method in metadata document." };
+  const methods = doc.token_endpoint_auth_methods_supported;
+  if (authMethod !== "none" || (methods !== undefined &&
+      (!Array.isArray(methods) || !methods.includes("none") ||
+       methods.some((method) => typeof method !== "string")))) {
+    return { error: "CIMD clients must select token_endpoint_auth_method 'none'." };
   }
   return {
-    clientId: documentUrl,
-    displayName: typeof doc.client_name === "string" ? doc.client_name.slice(0, 100) : null,
-    redirectUris: [...new Set(doc.redirect_uris)],
-    authMethod,
+    clientId: documentUrl, displayName: doc.client_name.trim(),
+    redirectUris: [...new Set(doc.redirect_uris)], authMethod: "none",
   };
 }
 
@@ -237,19 +253,21 @@ export async function resolveClient(db, clientId, fetchFn = fetch) {
   if (typeof clientId !== "string" || !clientId) return null;
   const existing = await getClient(db, clientId);
   if (existing) return existing;
-  if (!clientId.startsWith("https://")) return null;
+  if (!/^https:\/\//iu.test(clientId)) return null;
   const doc = await fetchClientMetadata(clientId, fetchFn);
   if (doc.error) return null;
   const now = nowSeconds();
-  await createClient(db, {
-    clientId: doc.clientId,
-    displayName: doc.displayName,
-    redirectUris: doc.redirectUris,
-    clientType: "cimd",
-    secretHash: null,
-    cimdUrl: clientId,
-    createdAt: now,
-  });
+  try {
+    await createClient(db, {
+      clientId: doc.clientId, displayName: doc.displayName,
+      redirectUris: doc.redirectUris, clientType: "cimd",
+      secretHash: null, cimdUrl: clientId, createdAt: now,
+    });
+  } catch {
+    const raced = await getClient(db, clientId);
+    if (raced) return raced;
+    throw new Error("CIMD client could not be stored.");
+  }
   return getClient(db, clientId);
 }
 
@@ -270,13 +288,22 @@ export function redirectUriMatches(client, redirectUri) {
 // or an error descriptor. `redirectable` means the error may be returned
 // through the redirect URI; otherwise the error must be shown in-page
 // (the redirect URI itself is untrusted).
-export async function validateAuthorizeParams(db, params, origin, fetchFn = fetch) {
+export async function validateAuthorizeParams(db, params, origin, fetchFn = fetch, request = null) {
   const resource = params.resource ?? origin + "/mcp";
   const clientId = params.client_id;
   if (typeof clientId !== "string" || !clientId) {
     return { error: "invalid_request", description: "client_id is required." };
   }
-  const client = await resolveClient(db, clientId, fetchFn);
+  let client = await getClient(db, clientId);
+  if (!client && /^https:\/\//iu.test(clientId)) {
+    if (request) {
+      const ipHash = await ipHashFor(request);
+      if (!(await checkRateLimit(db, "cimd:" + ipHash, 10, 3600, nowSeconds()))) {
+        return { error: "temporarily_unavailable", description: "CIMD lookup rate limit exceeded." };
+      }
+    }
+    client = await resolveClient(db, clientId, fetchFn);
+  }
   if (!client) {
     return { error: "invalid_client", description: "Unknown client." };
   }
@@ -334,11 +361,12 @@ export async function validateAuthorizeParams(db, params, origin, fetchFn = fetc
   };
 }
 
-export function authorizeErrorRedirect(redirectUri, error, state, description) {
+export function authorizeErrorRedirect(redirectUri, error, state, description, issuer) {
   const url = new URL(redirectUri);
   url.searchParams.set("error", error);
   if (description) url.searchParams.set("error_description", description);
   if (state) url.searchParams.set("state", state);
+  if (issuer) url.searchParams.set("iss", issuer);
   return Response.redirect(url.toString(), 302);
 }
 
@@ -375,27 +403,16 @@ async function authenticateClient(db, request, body) {
 }
 
 async function issueTokens(db, { grantId, clientId, audience, scopes, now }) {
-  const accessToken = randomToken(32);
-  const refreshToken = randomToken(32);
-  const familyId = randomToken(16);
-  await createAccessToken(db, {
-    tokenHash: await sha256Hex(accessToken),
-    grantId,
-    clientId,
-    audience,
-    scopes: scopesToString(scopes),
-    issuedAt: now,
-    expiresAt: now + ACCESS_TOKEN_TTL_SECONDS,
-  });
-  await createRefreshToken(db, {
-    tokenHash: await sha256Hex(refreshToken),
-    grantId,
-    clientId,
-    familyId,
-    audience,
-    scopes: scopesToString(scopes),
-    issuedAt: now,
-    expiresAt: now + REFRESH_TOKEN_TTL_SECONDS,
+  const accessToken = randomToken(32), refreshToken = randomToken(32), familyId = randomToken(16);
+  await createTokenPair(db, {
+    tokenHash: await sha256Hex(accessToken), grantId, clientId, audience,
+    scopes: scopesToString(scopes), issuedAt: now, expiresAt: now + ACCESS_TOKEN_TTL_SECONDS,
+  }, {
+    tokenHash: await sha256Hex(refreshToken), grantId, clientId, familyId, audience,
+    scopes: scopesToString(scopes), issuedAt: now, expiresAt: now + REFRESH_TOKEN_TTL_SECONDS,
+  }, {
+    eventType: "oauth.token_issued", actor: "client:" + clientId,
+    target: grantId, outcome: "success", createdAt: now,
   });
   return { accessToken, refreshToken, familyId };
 }
@@ -404,26 +421,17 @@ export async function handleTokenRequest(db, request) {
   const now = nowSeconds();
   await cleanupExpired(db, now);
   const contentType = request.headers.get("content-type") ?? "";
+  const bytes = await readBodyBytes(request, 65536);
+  if (bytes === null) return oauthError("invalid_request", 413, "Request body is too large.");
   let body = {};
   if (contentType.includes("application/json")) {
-    const bytes = await readBodyBytes(request, 65536);
-    if (bytes === null) {
-      return oauthError("invalid_request", 413, "Request body is too large.");
-    }
-    try {
-      body = JSON.parse(new TextDecoder().decode(bytes));
-    } catch {
-      return oauthError("invalid_request", 400, "Request body must be valid JSON.");
-    }
+    try { body = JSON.parse(new TextDecoder().decode(bytes)); }
+    catch { return oauthError("invalid_request", 400, "Request body must be valid JSON."); }
   } else {
-    const text = await request.text();
-    if (text.length > 65536) {
-      return oauthError("invalid_request", 413, "Request body is too large.");
-    }
-    body = Object.fromEntries(new URLSearchParams(text));
+    body = Object.fromEntries(new URLSearchParams(new TextDecoder().decode(bytes)));
   }
-  if (!body || typeof body !== "object") {
-    return oauthError("invalid_request", 400, "Request body is required.");
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return oauthError("invalid_request", 400, "Request body must be a JSON object or form.");
   }
 
   const grantType = body.grant_type;
@@ -443,8 +451,9 @@ export async function handleTokenRequest(db, request) {
     if (typeof code !== "string" || !code || typeof redirectUri !== "string" || !redirectUri) {
       return oauthError("invalid_request", 400, "code and redirect_uri are required.");
     }
-    const record = await consumeAuthorizationCode(db, await sha256Hex(code), now);
-    if (!record) {
+    const codeHash = await sha256Hex(code);
+    const record = await getAuthorizationCode(db, codeHash);
+    if (!record || (record.consumed_at !== null && record.consumed_at !== undefined) || record.expires_at <= now) {
       return oauthError("invalid_grant", 400, "The authorization code is invalid, expired, or already used.");
     }
     if (record.client_id !== client.client_id) {
@@ -460,24 +469,22 @@ export async function handleTokenRequest(db, request) {
       return oauthError("invalid_grant", 400, "PKCE verification failed.");
     }
     const grant = await getGrant(db, record.grant_id);
-    if (!grant || grant.revoked_at !== null && grant.revoked_at !== undefined) {
+    if (!grant || (grant.revoked_at !== null && grant.revoked_at !== undefined)) {
       return oauthError("invalid_grant", 400, "The grant is no longer active.");
     }
+    const consumed = await consumeAuthorizationCode(db, codeHash, now);
+    if (!consumed) return oauthError("invalid_grant", 400, "The authorization code was already used.");
     const scopes = normalizeScopes(record.scopes);
-    const issued = await issueTokens(db, {
-      grantId: grant.id,
-      clientId: client.client_id,
-      audience: record.resource,
-      scopes,
-      now,
-    });
-    await logAudit(db, {
-      eventType: "oauth.token_issued",
-      actor: "client:" + client.client_id,
-      target: grant.id,
-      outcome: "success",
-      createdAt: now,
-    });
+    let issued;
+    try {
+      issued = await issueTokens(db, {
+        grantId: grant.id, clientId: client.client_id,
+        audience: record.resource, scopes, now,
+      });
+    } catch (error) {
+      await restoreAuthorizationCode(db, codeHash, now).catch(() => {});
+      throw error;
+    }
     return jsonResponse({
       access_token: issued.accessToken,
       token_type: "Bearer",
@@ -548,37 +555,40 @@ export async function handleTokenRequest(db, request) {
   }
   const newAccessToken = randomToken(32);
   const newRefreshToken = randomToken(32);
+  const oldHash = await sha256Hex(presented);
   const newRefreshHash = await sha256Hex(newRefreshToken);
-  const rotated = await replaceRefreshToken(
-    db,
-    await sha256Hex(presented),
-    newRefreshHash,
-    now,
-  );
+  const rotated = await rotateRefreshToken(db, {
+    oldHash, newHash: newRefreshHash, now,
+    access: {
+      tokenHash: await sha256Hex(newAccessToken), grantId: record.grant_id,
+      clientId: client.client_id, audience: record.audience,
+      scopes: scopesToString(scopes), issuedAt: now,
+      expiresAt: now + ACCESS_TOKEN_TTL_SECONDS,
+    },
+    refresh: {
+      tokenHash: newRefreshHash, grantId: record.grant_id,
+      clientId: client.client_id, familyId: record.family_id,
+      audience: record.audience, scopes: scopesToString(scopes),
+      issuedAt: now, expiresAt: now + REFRESH_TOKEN_TTL_SECONDS,
+    },
+    audit: {
+      eventType: "oauth.token_refreshed", actor: "client:" + client.client_id,
+      target: record.grant_id, outcome: "success", createdAt: now,
+    },
+  });
   if (!rotated) {
-    await revokeRefreshTokenFamily(db, record.family_id, now);
-    await revokeGrant(db, record.grant_id, now);
-    return oauthError("invalid_grant", 400, "The refresh token was already used.");
+    const latest = await getRefreshToken(db, oldHash);
+    if (latest?.replaced_by_hash) {
+      await markRefreshTokenReused(db, oldHash, now);
+      await revokeRefreshTokenFamily(db, record.family_id, now);
+      await revokeGrant(db, record.grant_id, now);
+      await logAudit(db, {
+        eventType: "oauth.refresh_replay", actor: "client:" + client.client_id,
+        target: record.grant_id, outcome: "failure", createdAt: now,
+      });
+    }
+    return oauthError("invalid_grant", 400, "The refresh token was already used or is no longer valid.");
   }
-  await createAccessToken(db, {
-    tokenHash: await sha256Hex(newAccessToken),
-    grantId: record.grant_id,
-    clientId: client.client_id,
-    audience: record.audience,
-    scopes: scopesToString(scopes),
-    issuedAt: now,
-    expiresAt: now + ACCESS_TOKEN_TTL_SECONDS,
-  });
-  await createRefreshToken(db, {
-    tokenHash: newRefreshHash,
-    grantId: record.grant_id,
-    clientId: client.client_id,
-    familyId: record.family_id,
-    audience: record.audience,
-    scopes: scopesToString(scopes),
-    issuedAt: now,
-    expiresAt: now + REFRESH_TOKEN_TTL_SECONDS,
-  });
   return jsonResponse({
     access_token: newAccessToken,
     token_type: "Bearer",
@@ -591,23 +601,17 @@ export async function handleTokenRequest(db, request) {
 export async function handleRevokeRequest(db, request) {
   const now = nowSeconds();
   const contentType = request.headers.get("content-type") ?? "";
+  const bytes = await readBodyBytes(request, 65536);
+  if (bytes === null) return oauthError("invalid_request", 413, "Request body is too large.");
   let body = {};
   if (contentType.includes("application/json")) {
-    const bytes = await readBodyBytes(request, 65536);
-    if (bytes === null) {
-      return oauthError("invalid_request", 413, "Request body is too large.");
-    }
-    try {
-      body = JSON.parse(new TextDecoder().decode(bytes));
-    } catch {
-      return oauthError("invalid_request", 400, "Request body must be valid JSON.");
-    }
+    try { body = JSON.parse(new TextDecoder().decode(bytes)); }
+    catch { return oauthError("invalid_request", 400, "Request body must be valid JSON."); }
   } else {
-    const text = await request.text();
-    if (text.length > 65536) {
-      return oauthError("invalid_request", 413, "Request body is too large.");
-    }
-    body = Object.fromEntries(new URLSearchParams(text));
+    body = Object.fromEntries(new URLSearchParams(new TextDecoder().decode(bytes)));
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return oauthError("invalid_request", 400, "Request body must be a JSON object or form.");
   }
   const token = body.token;
   if (typeof token !== "string" || !token) {

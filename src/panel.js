@@ -39,8 +39,7 @@ export function loginPage({ error = null, next = "/dashboard" } = {}) {
       "<form method=\"post\" action=\"/login\">" +
       "<input type=\"hidden\" name=\"next\" value=\"" + escapeHtml(next) + "\">" +
       "<label>Password <input type=\"password\" name=\"password\" autocomplete=\"current-password\" required></label>" +
-      "<button type=\"submit\">Log in</button></form>" +
-      "<p><a href=\"/setup\">First-time setup</a></p>",
+      "<button type=\"submit\">Log in</button></form>",
   );
 }
 

@@ -86,7 +86,7 @@ After deployment:
 4. Log in at `/login` and inspect the owner dashboard at `/dashboard`.
 5. Connect an MCP client using the OAuth authorization flow.
 
-A successful CI run or Wrangler dry run is not proof of a live production deployment. The post-deploy smoke test verifies the basic live routes, not a third-party MCP client or real Telegram delivery.
+The `/health` version field reports the deployed source commit SHA (local development reports `development`). A successful CI run or Wrangler dry run is not proof of a live production deployment. The post-deploy smoke test verifies the basic live routes, not a third-party MCP client or real Telegram delivery.
 
 ## Telegram webhook
 
@@ -98,7 +98,7 @@ curl -X POST "https://api.telegram.org/bot<TOKEN>/setWebhook" \
   -d "secret_token=<TELEGRAM_WEBHOOK_SECRET>"
 ```
 
-The Worker validates the secret header before parsing the body, enforces a 256 KB body limit and deduplicates by `update_id`. Message text is not stored; only chat/contact metadata and update provenance are persisted.
+The Worker validates the secret header before parsing the body, enforces a streamed 256 KB body limit and deduplicates by `update_id`. Updates use a processing lease: failed side effects mark the row retryable and Telegram receives HTTP 503 rather than a false success. Webhook audit records are idempotent. Message text is not stored; only update type, chat/contact metadata and update provenance are persisted. Configure `allowed_updates` in Telegram to receive update families excluded by default, including `chat_member` and reaction updates.
 
 ## Owner recovery
 
@@ -117,12 +117,12 @@ Dashboard actions require an owner session, CSRF token and matching Origin:
 
 - **Backup:** export the D1 database before upgrades with `npx wrangler d1 export telegram-bot-mcp`. There is no automated backup.
 - **Restore:** restore procedures have not been verified end-to-end; test recovery on a non-production database before relying on it.
-- **Upgrade:** push the changes to `main`; the deployment workflow runs checks, applies numbered migrations and deploys automatically.
+- **Upgrade:** push changes to `main`; the workflow runs checks, applies numbered migrations and deploys automatically. Migration `0002_webhook_reliability.sql` adds webhook processing leases and a unique webhook-audit key.
 - **Rollback:** revert the offending commit and push the revert to `main` to deploy the previous source state. D1 schema changes are not rolled back automatically; restore or forward-fix decisions are owner-operated.
 
 ## Troubleshooting
 
-- **1101 Worker threw exception:** check the deployment version and `wrangler tail`. The current project requires `nodejs_compat` for the Agents SDK; verify that the deployed version includes this flag. The deploy workflow captures Worker runtime exceptions before smoke tests to include diagnostic stack traces in failed runs.
+- **1101 Worker threw exception:** check the deployment version and `wrangler tail`. The current project requires `nodejs_compat` for the Agents SDK; verify that the deployed version includes this flag. The deploy workflow captures sanitized exception names before smoke tests; raw request headers, cookies, bearer tokens and webhook secrets are never copied into public Actions logs.
 - **D1 migration returns `incomplete input`:** runtime migrations execute each parsed SQL statement separately with `prepare().run()`. Do not pass comment-prefixed, multi-line migration scripts directly to `D1Database.exec()`.
 - **401 on `/mcp`:** the token is missing, expired, revoked or has the wrong audience/scope. Repeat OAuth authorization in the MCP client.
 - **503 on `/webhook/telegram`:** `TELEGRAM_WEBHOOK_SECRET` is not set on the Worker.

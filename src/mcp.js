@@ -7,7 +7,8 @@ import { z } from "zod";
 import { telegramRequest, validateFileId } from "./telegram.js";
 import { validateRichMessageHtml, validateTelegramText } from "./validation.js";
 import { hasScope } from "./oauth.js";
-import { listChats } from "./store.js";
+import { nowSeconds } from "./db.js";
+import { checkRateLimit, listChats } from "./store.js";
 
 const chatIdSchema = z.string().regex(
   /^-?\d{1,20}$/u,
@@ -29,27 +30,8 @@ function requireConfirm(args) {
   return null;
 }
 
-// Per-isolate, per-grant, per-tool rate limits. Documented limitation:
-// limits reset per Worker isolate; see docs/SPEC-NOTES.md.
-const RATE_LIMITS = new Map();
-const RATE_WINDOW_MS = 60000;
-
-export function clearRateLimits() {
-  RATE_LIMITS.clear();
-}
-
-function checkToolRateLimit(auth, toolName, limit) {
-  const key = auth.grantId + ":" + toolName;
-  const now = Date.now();
-  const entry = RATE_LIMITS.get(key);
-  if (!entry || entry.windowStart + RATE_WINDOW_MS <= now) {
-    RATE_LIMITS.set(key, { windowStart: now, count: 1 });
-    return true;
-  }
-  if (entry.count >= limit) return false;
-  entry.count += 1;
-  return true;
-}
+// Compatibility helper retained for tests; rate limits now live in D1.
+export function clearRateLimits() {}
 
 async function sendMedia(env, auth, args, method, mediaField, fetchFn) {
   const fileError = validateFileId(args[mediaField]);
@@ -404,10 +386,10 @@ export const TOOL_DEFS = [
     description: "Set the Telegram webhook URL (setWebhook). Requires confirm: true. The URL must be HTTPS and must point at this Worker's /webhook/telegram route. The webhook secret is configured as a Worker secret and is never returned by any tool.",
     inputSchema: z.object({
       url: z.string().url().max(1024),
-      allowed_updates: z.array(z.string()).max(20).optional(),
+      allowed_updates: z.array(z.string()).max(30).optional(),
       confirm: z.boolean(),
     }),
-    async handler(env, auth, args, fetchFn) {
+    async handler(env, auth, args, fetchFn, context = {}) {
       const confirmError = requireConfirm(args);
       if (confirmError) return errorResult(confirmError);
       let parsed;
@@ -420,9 +402,16 @@ export const TOOL_DEFS = [
       if (!parsed.pathname.endsWith("/webhook/telegram")) {
         return errorResult("The webhook URL must point at the /webhook/telegram route.");
       }
-      const payload = { url: args.url };
+      if (!env.TELEGRAM_WEBHOOK_SECRET) {
+        return errorResult("TELEGRAM_WEBHOOK_SECRET must be configured before setting a webhook.");
+      }
+      if (!context.origin || parsed.origin !== context.origin ||
+          parsed.pathname !== "/webhook/telegram" || parsed.search || parsed.hash ||
+          parsed.username || parsed.password) {
+        return errorResult("The webhook URL must be this Worker's exact HTTPS origin and /webhook/telegram path.");
+      }
+      const payload = { url: args.url, secret_token: env.TELEGRAM_WEBHOOK_SECRET };
       if (args.allowed_updates) payload.allowed_updates = args.allowed_updates;
-      if (env.TELEGRAM_WEBHOOK_SECRET) payload.secret_token = env.TELEGRAM_WEBHOOK_SECRET;
       try {
         await telegramRequest(env, "setWebhook", payload, fetchFn);
         return textResult("Webhook configured successfully.");
@@ -434,7 +423,7 @@ export const TOOL_DEFS = [
   {
     name: "delete_webhook",
     scope: "telegram:admin",
-    description: "Delete the Telegram webhook (deleteWebhook), which also drops pending updates unless drop_pending_updates is false. Requires confirm: true.",
+    description: "Delete the Telegram webhook (deleteWebhook). Pending updates are retained by default; set drop_pending_updates: true to discard them. Requires confirm: true.",
     inputSchema: z.object({
       drop_pending_updates: z.boolean().optional(),
       confirm: z.boolean(),
@@ -460,7 +449,7 @@ const TOOL_MAP = new Map(TOOL_DEFS.map((def) => [def.name, def]));
 
 // Executes one tool with scope, schema, confirmation, and rate-limit
 // enforcement. Used by the MCP server and directly by tests.
-export async function executeTool(name, env, auth, rawArgs, fetchFn = fetch) {
+export async function executeTool(name, env, auth, rawArgs, fetchFn = fetch, context = {}) {
   const def = TOOL_MAP.get(name);
   if (!def) return errorResult("Unknown tool: " + name);
   if (!auth || !hasScope(auth.scopes, def.scope)) {
@@ -469,14 +458,14 @@ export async function executeTool(name, env, auth, rawArgs, fetchFn = fetch) {
     );
   }
   const limit = def.scope === "telegram:send" ? 30 : 120;
-  if (!checkToolRateLimit(auth, name, limit)) {
+  if (!env?.DB || !(await checkRateLimit(env.DB, "mcp:" + auth.grantId + ":" + name, limit, 60, nowSeconds()))) {
     return errorResult("Rate limit exceeded for this tool. Try again later.");
   }
   const parsed = def.inputSchema.safeParse(rawArgs ?? {});
   if (!parsed.success) {
     return errorResult("Invalid tool arguments: " + parsed.error.issues.map((i) => i.path.join(".") + " " + i.message).join("; "));
   }
-  return def.handler(env, auth, parsed.data, fetchFn);
+  return def.handler(env, auth, parsed.data, fetchFn, context);
 }
 
 export function createMcpServer(env, auth, options = {}) {
@@ -489,7 +478,7 @@ export function createMcpServer(env, auth, options = {}) {
     server.registerTool(
       def.name,
       { description: def.description, inputSchema: def.inputSchema },
-      async (args) => executeTool(def.name, env, auth, args, fetchFn),
+      async (args) => executeTool(def.name, env, auth, args, fetchFn, options),
     );
   }
   return server;

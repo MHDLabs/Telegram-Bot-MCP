@@ -141,6 +141,17 @@ test("dashboard client revocation deletes the client and revokes its grants", as
     {},
   );
   const client = await registered.json();
+  const { createGrant, createAccessToken, createRefreshToken } = await import("../src/store.js");
+  const { sha256Hex, randomToken } = await import("../src/crypto.js");
+  const now = Math.floor(Date.now() / 1000);
+  await createGrant(env.DB, { id: "client-delete-grant", clientId: client.client_id,
+    scopes: "telegram:read", resource: ORIGIN + "/mcp", consentedAt: now });
+  await createAccessToken(env.DB, { tokenHash: await sha256Hex(randomToken()),
+    grantId: "client-delete-grant", clientId: client.client_id,
+    audience: ORIGIN + "/mcp", scopes: "telegram:read", issuedAt: now, expiresAt: now + 600 });
+  await createRefreshToken(env.DB, { tokenHash: await sha256Hex(randomToken()),
+    grantId: "client-delete-grant", clientId: client.client_id, familyId: "delete-family",
+    audience: ORIGIN + "/mcp", scopes: "telegram:read", issuedAt: now, expiresAt: now + 3600 });
   const csrf = await csrfToken(env, cookie);
   const response = await worker.fetch(
     new Request(ORIGIN + "/dashboard/action", {
@@ -154,6 +165,12 @@ test("dashboard client revocation deletes the client and revokes its grants", as
   assert.equal(response.status, 302);
   const found = await env.DB.prepare("SELECT * FROM oauth_clients WHERE client_id = ?").bind(client.client_id).first();
   assert.equal(found, null);
+  const grants = await env.DB.prepare("SELECT COUNT(*) AS n FROM oauth_grants WHERE client_id = ?").bind(client.client_id).first();
+  const accessTokens = await env.DB.prepare("SELECT COUNT(*) AS n FROM oauth_access_tokens WHERE client_id = ?").bind(client.client_id).first();
+  const refreshTokens = await env.DB.prepare("SELECT COUNT(*) AS n FROM oauth_refresh_tokens WHERE client_id = ?").bind(client.client_id).first();
+  assert.equal(grants.n, 0);
+  assert.equal(accessTokens.n, 0);
+  assert.equal(refreshTokens.n, 0);
 });
 
 test("dashboard actions require a session, CSRF token, and matching Origin", async () => {

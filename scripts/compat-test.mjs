@@ -133,7 +133,11 @@ async function main() {
     const prmMcp = await (await worker.fetch(new Request(ORIGIN + "/.well-known/oauth-protected-resource/mcp"), env, {})).json();
     check("3 protected resource metadata (/mcp variant)", prmMcp.resource === ORIGIN + "/mcp");
     const asm = await (await worker.fetch(new Request(ORIGIN + "/.well-known/oauth-authorization-server"), env, {})).json();
-    check("4 authorization server metadata (root)", asm.issuer === ORIGIN && asm.token_endpoint === ORIGIN + "/oauth/token" && asm.registration_endpoint === ORIGIN + "/oauth/register");
+    check("4 authorization server metadata (root + CIMD)", asm.issuer === ORIGIN &&
+      asm.token_endpoint === ORIGIN + "/oauth/token" &&
+      asm.registration_endpoint === ORIGIN + "/oauth/register" &&
+      asm.client_id_metadata_document_supported === true &&
+      asm.authorization_response_iss_parameter_supported === true);
     const asmMcp = await (await worker.fetch(new Request(ORIGIN + "/.well-known/oauth-authorization-server/mcp"), env, {})).json();
     check("5 authorization server metadata (/mcp variant)", asmMcp.issuer === ORIGIN);
 

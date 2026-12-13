@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { TestDb, freshDb } from "./helpers.js";
 import { applyMigrations, splitSqlStatements } from "../src/db.js";
-import { MIGRATION_SQL } from "../src/migrations.js";
+import { MIGRATION_SQL, MIGRATION_2_SQL } from "../src/migrations.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -51,8 +51,11 @@ test("migrations apply to a fresh database and are idempotent", async () => {
     assert.ok(names.has(expected), "missing table " + expected);
   }
   await applyMigrations(db);
+  const columns = await db.prepare("PRAGMA table_info(telegram_updates)").all();
+  assert.ok(columns.results.some((column) => column.name === "attempts"));
+  assert.ok(columns.results.some((column) => column.name === "processing_at"));
   const versions = await db.prepare("SELECT version FROM _migrations").all();
-  assert.deepEqual(versions.results.map((r) => r.version), [1]);
+  assert.deepEqual(versions.results.map((r) => r.version), [1, 2]);
   db.close();
 });
 
@@ -73,6 +76,11 @@ test("bundled migration SQL matches migrations/0001_initial.sql", () => {
     "utf8",
   );
   assert.equal(MIGRATION_SQL, onDisk);
+  const migration2OnDisk = fs.readFileSync(
+    path.join(here, "..", "migrations", "0002_webhook_reliability.sql"),
+    "utf8",
+  );
+  assert.equal(MIGRATION_2_SQL, migration2OnDisk);
 });
 
 test("update_id uniqueness enforces webhook deduplication at the database level", async () => {

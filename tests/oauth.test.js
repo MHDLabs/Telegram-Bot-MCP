@@ -135,6 +135,8 @@ test("metadata endpoints describe the real endpoints and scopes", async () => {
   assert.equal(as.token_endpoint, ORIGIN + "/oauth/token");
   assert.equal(as.revocation_endpoint, ORIGIN + "/oauth/revoke");
   assert.equal(as.registration_endpoint, ORIGIN + "/oauth/register");
+  assert.equal(as.client_id_metadata_document_supported, true);
+  assert.equal(as.authorization_response_iss_parameter_supported, true);
   assert.deepEqual(as.code_challenge_methods_supported, ["S256"]);
 
   const asMcp = await (await worker.fetch(new Request(ORIGIN + "/.well-known/oauth-authorization-server/mcp"), env, {})).json();
@@ -146,9 +148,10 @@ test("full authorization code + PKCE flow issues a usable access token", async (
   const cookie = await setupAndLogin(env);
   const client = await register(env);
   const verifier = randomToken(32);
-  const { code, state } = await authorize(env, cookie, client.client_id, { verifier });
+  const { code, state, redirect } = await authorize(env, cookie, client.client_id, { verifier });
   assert.ok(code);
   assert.equal(state, "state-123");
+  assert.equal(redirect.searchParams.get("iss"), ORIGIN);
 
   const tokenResponse = await exchange(env, { code, verifier, clientId: client.client_id });
   assert.equal(tokenResponse.status, 200);
@@ -196,6 +199,8 @@ test("wrong PKCE verifier, wrong redirect URI, and wrong client are rejected", a
   const { code } = await authorize(env, cookie, client.client_id, { verifier });
   const wrongVerifier = await exchange(env, { code, verifier: randomToken(32), clientId: client.client_id });
   assert.equal(wrongVerifier.status, 400);
+  const retryWithCorrectVerifier = await exchange(env, { code, verifier, clientId: client.client_id });
+  assert.equal(retryWithCorrectVerifier.status, 200);
 
   const verifier2 = randomToken(32);
   const second = await authorize(env, cookie, client.client_id, { verifier: verifier2, state: "s2" });
@@ -413,6 +418,33 @@ test("refresh rotates tokens and replay revokes the whole family and grant", asy
   assert.equal(mcp.status, 401);
 });
 
+test("refresh-token rotation rolls back completely when one insert fails", async () => {
+  const env = await testEnv();
+  const cookie = await setupAndLogin(env);
+  const client = await register(env);
+  const verifier = randomToken(32);
+  const { code } = await authorize(env, cookie, client.client_id, { verifier });
+  const issued = await exchange(env, { code, verifier, clientId: client.client_id });
+  const tokens = await issued.json();
+  const refresh = (refreshToken) => worker.fetch(new Request(ORIGIN + "/oauth/token", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: form({ grant_type: "refresh_token", refresh_token: refreshToken, client_id: client.client_id }),
+  }), env, {});
+
+  env.DB.exec("CREATE TRIGGER reject_refresh_insert BEFORE INSERT ON oauth_access_tokens BEGIN SELECT RAISE(FAIL, 'injected refresh failure'); END;");
+  await assert.rejects(() => refresh(tokens.refresh_token));
+  env.DB.exec("DROP TRIGGER reject_refresh_insert");
+
+  const oldHash = await (await import("../src/crypto.js")).sha256Hex(tokens.refresh_token);
+  const oldRecord = await env.DB.prepare("SELECT revoked_at, replaced_by_hash FROM oauth_refresh_tokens WHERE token_hash = ?").bind(oldHash).first();
+  assert.equal(oldRecord.revoked_at, null);
+  assert.equal(oldRecord.replaced_by_hash, null);
+
+  const retry = await refresh(tokens.refresh_token);
+  assert.equal(retry.status, 200);
+});
+
 test("revocation rejects the revoked access token; unknown tokens return 200", async () => {
   const env = await testEnv();
   const cookie = await setupAndLogin(env);
@@ -485,6 +517,26 @@ test("CIMD clients are fetched, validated, and can complete the flow", async () 
   }
 });
 
+test("anonymous authorize requests do not cause an outbound CIMD fetch", async () => {
+  const env = await testEnv();
+  const docUrl = "https://client.example/.well-known/client.json";
+  let calls = 0;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => {
+    calls += 1;
+    return new Response(JSON.stringify({
+      client_id: docUrl, client_name: "Client", redirect_uris: [REDIRECT],
+    }), { headers: { "content-type": "application/json" } });
+  };
+  try {
+    const response = await worker.fetch(new Request(ORIGIN + "/oauth/authorize?" +
+      new URLSearchParams({ client_id: docUrl, redirect_uri: REDIRECT }).toString()), env, {});
+    assert.equal(response.status, 302);
+    assert.equal(new URL(response.headers.get("location")).pathname, "/login");
+    assert.equal(calls, 0);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
 test("CIMD documents with mismatched client_id or private hosts are rejected", async () => {
   const { fetchClientMetadata } = await import("../src/oauth-server.js");
   const stub = async (url) => {
@@ -499,4 +551,10 @@ test("CIMD documents with mismatched client_id or private hosts are rejected", a
   assert.ok(privateHost.error);
   const httpDoc = await fetchClientMetadata("http://client.example/doc", stub);
   assert.ok(httpDoc.error);
+  const redirect = await fetchClientMetadata("https://client.example/redirect", async () =>
+    new Response("", { status: 302, headers: { location: "https://127.0.0.1/private", "content-type": "application/json" } }));
+  assert.ok(redirect.error);
+  const wrongType = await fetchClientMetadata("https://client.example/html", async () =>
+    new Response("{}", { headers: { "content-type": "text/html" } }));
+  assert.ok(wrongType.error);
 });

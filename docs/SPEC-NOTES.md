@@ -10,17 +10,28 @@ file records what the code actually does.
 ## Protocol basis
 
 - **MCP Authorization:** Model Context Protocol specification,
-  revision **2025-06-18**
-  (`https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization`),
+  revision **2026-07-28**
+  (`https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization`),
   verified from the official specification site. OAuth 2.1, RFC 8414
-  authorization-server metadata, RFC 7591 Dynamic Client
-  Registration, RFC 9728 OAuth 2.0 Protected Resource Metadata, and
-  RFC 8707 resource indicators. PKCE S256 is mandatory; plain PKCE
-  is rejected.
+  authorization-server metadata, RFC 9728 OAuth 2.0 Protected Resource
+  Metadata, and RFC 8707 resource indicators. CIMD is the preferred
+  registration path; DCR remains available for backwards compatibility
+  although the 2026-07-28 MCP specification deprecates it. PKCE S256
+  is mandatory; plain PKCE is rejected.
 - **OAuth 2.0 / OpenID Connect core:** RFC 6749, RFC 7636 (PKCE),
   RFC 7009 (revocation), RFC 8414, RFC 9728, RFC 7591.
 - **Token lifetimes:** access tokens 600 seconds, refresh tokens
   30 days, authorization codes 120 seconds and single-use.
+- **Owner password hashing:** PBKDF2-HMAC-SHA256 uses 100,000 iterations
+  because Cloudflare Workers Web Crypto rejects larger values. This is
+  below OWASP's current 600,000-iteration recommendation. Workers Free
+  also imposes a 10 ms CPU budget per request, so increasing the cost
+  without a real production CPU measurement risks breaking owner login.
+  Use a long, unique passphrase; do not describe this setting as meeting
+  OWASP's recommended PBKDF2 work factor.
+- **OAuth issuer identification:** metadata advertises
+  `authorization_response_iss_parameter_supported: true`; successful
+  and redirectable error responses include the server's `iss` value.
 - **Issuer and resource:** the issuer is the Worker origin
   (`https://<worker-domain>`); the protected resource is
   `{origin}/mcp`. Access tokens are bound to that audience; a token
@@ -40,54 +51,53 @@ Both registration paths are supported:
    token), rate-limited to 10 requests per hour per IP in D1.
    Registration alone grants nothing: a client still needs explicit
    owner consent and a grant before any token is issued.
-2. **Client ID Metadata Documents (CIMD):** a `client_id` that is an
-   HTTPS URL is fetched as a metadata document. This supports MCP
-   clients that default to CIMD (a later MCP specification revision
-   makes CIMD the default; the 2025-06-18 basis does not require it).
+2. **Client ID Metadata Documents (CIMD):** the Worker advertises
+   `client_id_metadata_document_supported: true` and accepts a public
+   HTTPS metadata URL as `client_id`. CIMD is the preferred MCP client
+   registration method; DCR remains available as a compatibility fallback.
 
-CIMD fetching is constrained: HTTPS only, 5 second timeout, 64 KB
-response cap, no fragment, and the document's `client_id` must equal
-the fetched URL exactly. Redirect URIs from a CIMD document must pass
-the same strict validation as registered clients.
+CIMD fetching is constrained: public HTTPS only, default HTTPS port,
+no credentials/fragments/private literal hosts, no redirects, 5 second
+timeout, streaming 64 KiB response cap, JSON content type, mandatory
+client_name, exact client_id URL match, strict redirect URI validation,
+and public-client token authentication. An authenticated owner session
+is required before first-use fetch, and per-IP D1 rate limiting applies.
+The Worker enables Cloudflare's `global_fetch_strictly_public` flag so
+global outbound fetches use public-Internet routing instead of private
+origin routing. DNS names are not resolved in application code; this
+platform routing is an additional boundary, not a custom DNS allowlist.
 
 ## CIMD DNS-rebinding limitation
 
-In Cloudflare Workers there is no DNS resolver API, so the CIMD
-fetcher cannot resolve a hostname to an address and compare it
-against private ranges before connecting. The implementation rejects
-only **literal** private, loopback, link-local and unspecified hosts
-in the URL (`isLoopbackOrPrivateLiteral`), and rejects non-HTTPS
-schemes. A hostname that resolves to a private address through DNS
-(DNS rebinding) is therefore **not** blocked by this code. The
-practical exposure is limited: a fetched document only supplies
-client metadata (name, redirect URIs, logo); it grants no token and
-no access without owner consent, and fetched content is never
-executed. An owner who is concerned about SSRF-style fetching can
-block CIMD-only clients by requiring Dynamic Client Registration,
-but no configuration switch for that exists today. This limitation
-is inherent to the Workers runtime and is recorded here rather than
-hidden.
+The Worker rejects private, loopback, link-local, reserved and special-use
+literal hosts, requires a public HTTPS URL and refuses redirects, query
+strings, fragments, credentials and dot-segment paths. It also enables
+Cloudflare's `global_fetch_strictly_public` compatibility flag, which
+routes global fetch requests as public-Internet traffic instead of private
+origin routing. The application does not resolve or pin DNS answers to
+specific IP addresses, so this is not an application-level DNS allowlist
+or a formal DNS-rebinding guarantee. Treat DNS resolution as a residual
+platform-level SSRF boundary. Fetched metadata never grants access by
+itself: explicit owner consent is still required, and fetched content is
+never executed.
 
-## In-memory rate limits
+## D1-backed rate limits
 
-Per-grant, per-tool MCP rate limits (send tools 30/min, others
-120/min) and the DCR/IP throttling counters that live outside D1
-are **per-isolate in-memory** state. Cloudflare Workers isolates are
-ephemeral and the platform may route requests to different isolates,
-so a limit can be looser than configured under load or after an
-isolate restart. The D1-backed login throttling (5 failures per
-15 minutes per IP) is durable and is the authoritative control for
-login abuse. The in-memory limits are a backstop, not a guarantee.
+MCP per-grant/per-tool limits (send tools 30/min, other tools 120/min),
+DCR and CIMD per-IP registration/fetch limits, and owner login throttling
+(5 attempts per 15 minutes per IP) use a single conditional D1 UPSERT.
+Reservations are atomic across concurrent Worker isolates. Expired
+rate-limit and login-attempt rows are pruned opportunistically.
 
-## Session and token expiry cleanup
+## Session, token and observed-data retention
 
-Expired sessions, codes, tokens and throttling rows are removed
-opportunistically (`cleanupExpired`) on requests that already touch
-the store. There is no scheduled cleanup job, because scheduled
-Workers (cron triggers) were not added: they are unnecessary for
-correctness, since every validation checks expiry before use.
-Stale rows therefore persist until the next relevant request, which
-is a storage-tidiness matter, not a security one.
+Expired tokens/codes, expired or revoked sessions, old rate-limit/login
+rows, audit events older than 90 days, webhook updates older than 30 days,
+and chats/contacts not seen for 180 days are pruned opportunistically.
+Client and active grant records are retained for owner visibility.
+There is no scheduled cleanup job; cleanup runs on registration and
+token endpoints. Every authorization decision independently checks
+expiry and revocation.
 
 ## Unimplemented Telegram features
 

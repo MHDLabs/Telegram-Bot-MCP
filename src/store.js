@@ -1,8 +1,6 @@
 // D1 storage operations. Only hashes of session, authorization-code,
 // access, and refresh tokens are stored; raw values never reach D1.
-// Conditional UPDATEs (checked via meta.changes) make code consumption
-// and refresh rotation safe without relying on transaction APIs that
-// differ between D1 and the test adapter.
+// Related multi-row mutations use D1 batch() for atomic commit/rollback.
 
 export async function getOwner(db) {
   return db.prepare("SELECT * FROM owner WHERE id = 1").first();
@@ -91,40 +89,32 @@ export async function revokeAllSessions(db, now) {
 }
 
 export async function deleteOwnerAndCredentials(db, now) {
-  // Recovery: remove the owner, sessions, grants, codes, and tokens.
-  // Registered clients, observed data, and audit events are kept.
-  await db.prepare("DELETE FROM oauth_access_tokens").run();
-  await db.prepare("DELETE FROM oauth_refresh_tokens").run();
-  await db.prepare("DELETE FROM oauth_authorization_codes").run();
-  await db.prepare("DELETE FROM oauth_grants").run();
-  await db.prepare("DELETE FROM owner_sessions").run();
-  await db.prepare("DELETE FROM owner WHERE id = 1").run();
+  await db.batch([
+    db.prepare("DELETE FROM oauth_access_tokens"),
+    db.prepare("DELETE FROM oauth_refresh_tokens"),
+    db.prepare("DELETE FROM oauth_authorization_codes"),
+    db.prepare("DELETE FROM oauth_grants"),
+    db.prepare("DELETE FROM owner_sessions"),
+    db.prepare("DELETE FROM owner WHERE id = 1"),
+  ]);
   return now;
 }
 
-// D1-backed fixed-window rate limiting. Returns true when the call is
-// allowed. The window row is created on first use.
+// Atomic fixed-window reservation shared by every Worker isolate.
 export async function checkRateLimit(db, key, limit, windowSeconds, now) {
-  const existing = await db
-    .prepare("SELECT * FROM rate_limits WHERE key = ?")
-    .bind(key)
-    .first();
-  if (!existing || existing.window_start + windowSeconds <= now) {
-    await db
-      .prepare(
-        "INSERT INTO rate_limits (key, window_start, count) VALUES (?, ?, 1) " +
-        "ON CONFLICT(key) DO UPDATE SET window_start = excluded.window_start, count = 1",
-      )
-      .bind(key, now)
-      .run();
-    return true;
-  }
-  if (existing.count >= limit) return false;
-  await db
-    .prepare("UPDATE rate_limits SET count = count + 1 WHERE key = ?")
-    .bind(key)
-    .run();
-  return true;
+  await db.prepare("DELETE FROM rate_limits WHERE window_start < ?").bind(now - 86400).run();
+  const result = await db.prepare(
+    "INSERT INTO rate_limits (key, window_start, count) VALUES (?, ?, 1) " +
+    "ON CONFLICT(key) DO UPDATE SET " +
+    "window_start = CASE WHEN rate_limits.window_start + ? <= ? THEN excluded.window_start ELSE rate_limits.window_start END, " +
+    "count = CASE WHEN rate_limits.window_start + ? <= ? THEN 1 ELSE rate_limits.count + 1 END " +
+    "WHERE rate_limits.window_start + ? <= ? OR rate_limits.count < ?",
+  ).bind(key, now, windowSeconds, now, windowSeconds, now, windowSeconds, now, limit).run();
+  return (result.meta?.changes ?? 0) === 1;
+}
+
+export async function clearRateLimit(db, key) {
+  await db.prepare("DELETE FROM rate_limits WHERE key = ?").bind(key).run();
 }
 
 export async function createClient(db, client) {
@@ -152,10 +142,9 @@ export async function getClient(db, clientId) {
     .first();
 }
 
-export async function listClients(db) {
-  const result = await db
-    .prepare("SELECT * FROM oauth_clients ORDER BY created_at ASC")
-    .all();
+export async function listClients(db, limit = 100) {
+  const result = await db.prepare("SELECT * FROM oauth_clients ORDER BY created_at DESC LIMIT ?")
+    .bind(limit).all();
   return result.results ?? [];
 }
 
@@ -169,29 +158,14 @@ export async function touchClient(db, clientId, now) {
 }
 
 export async function deleteClientAndRevoke(db, clientId, now) {
-  await db
-    .prepare(
-      "UPDATE oauth_access_tokens SET revoked_at = ? WHERE client_id = ? AND revoked_at IS NULL",
-    )
-    .bind(now, clientId)
-    .run();
-  await db
-    .prepare(
-      "UPDATE oauth_refresh_tokens SET revoked_at = ? WHERE client_id = ? AND revoked_at IS NULL",
-    )
-    .bind(now, clientId)
-    .run();
-  await db
-    .prepare("DELETE FROM oauth_authorization_codes WHERE client_id = ?")
-    .bind(clientId)
-    .run();
-  await db
-    .prepare(
-      "UPDATE oauth_grants SET revoked_at = ? WHERE client_id = ? AND revoked_at IS NULL",
-    )
-    .bind(now, clientId)
-    .run();
-  await db.prepare("DELETE FROM oauth_clients WHERE client_id = ?").bind(clientId).run();
+  await db.batch([
+    db.prepare("DELETE FROM oauth_access_tokens WHERE client_id = ?").bind(clientId),
+    db.prepare("DELETE FROM oauth_refresh_tokens WHERE client_id = ?").bind(clientId),
+    db.prepare("DELETE FROM oauth_authorization_codes WHERE client_id = ?").bind(clientId),
+    db.prepare("DELETE FROM oauth_grants WHERE client_id = ?").bind(clientId),
+    db.prepare("DELETE FROM oauth_clients WHERE client_id = ?").bind(clientId),
+  ]);
+  return now;
 }
 
 export async function createGrant(db, grant) {
@@ -219,49 +193,28 @@ export async function getGrant(db, grantId) {
     .first();
 }
 
-export async function listGrants(db) {
-  const result = await db
-    .prepare("SELECT * FROM oauth_grants ORDER BY consented_at DESC")
-    .all();
+export async function listGrants(db, limit = 100) {
+  const result = await db.prepare("SELECT * FROM oauth_grants ORDER BY consented_at DESC LIMIT ?")
+    .bind(limit).all();
   return result.results ?? [];
 }
 
 export async function revokeGrant(db, grantId, now) {
-  await db
-    .prepare(
-      "UPDATE oauth_grants SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL",
-    )
-    .bind(now, grantId)
-    .run();
-  await db
-    .prepare(
-      "UPDATE oauth_access_tokens SET revoked_at = ? WHERE grant_id = ? AND revoked_at IS NULL",
-    )
-    .bind(now, grantId)
-    .run();
-  await db
-    .prepare(
-      "UPDATE oauth_refresh_tokens SET revoked_at = ? WHERE grant_id = ? AND revoked_at IS NULL",
-    )
-    .bind(now, grantId)
-    .run();
-  await db.prepare("DELETE FROM oauth_authorization_codes WHERE grant_id = ?").bind(grantId).run();
+  await db.batch([
+    db.prepare("UPDATE oauth_grants SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL").bind(now, grantId),
+    db.prepare("UPDATE oauth_access_tokens SET revoked_at = ? WHERE grant_id = ? AND revoked_at IS NULL").bind(now, grantId),
+    db.prepare("UPDATE oauth_refresh_tokens SET revoked_at = ? WHERE grant_id = ? AND revoked_at IS NULL").bind(now, grantId),
+    db.prepare("DELETE FROM oauth_authorization_codes WHERE grant_id = ?").bind(grantId),
+  ]);
 }
 
 export async function revokeAllGrants(db, now) {
-  await db
-    .prepare("UPDATE oauth_grants SET revoked_at = ? WHERE revoked_at IS NULL")
-    .bind(now)
-    .run();
-  await db
-    .prepare("UPDATE oauth_access_tokens SET revoked_at = ? WHERE revoked_at IS NULL")
-    .bind(now)
-    .run();
-  await db
-    .prepare("UPDATE oauth_refresh_tokens SET revoked_at = ? WHERE revoked_at IS NULL")
-    .bind(now)
-    .run();
-  await db.prepare("DELETE FROM oauth_authorization_codes").run();
+  await db.batch([
+    db.prepare("UPDATE oauth_grants SET revoked_at = ? WHERE revoked_at IS NULL").bind(now),
+    db.prepare("UPDATE oauth_access_tokens SET revoked_at = ? WHERE revoked_at IS NULL").bind(now),
+    db.prepare("UPDATE oauth_refresh_tokens SET revoked_at = ? WHERE revoked_at IS NULL").bind(now),
+    db.prepare("DELETE FROM oauth_authorization_codes"),
+  ]);
 }
 
 export async function createAuthorizationCode(db, code) {
@@ -284,21 +237,23 @@ export async function createAuthorizationCode(db, code) {
     .run();
 }
 
-// Atomically consumes a code: only the first exchange succeeds.
+export async function getAuthorizationCode(db, codeHash) {
+  return db.prepare("SELECT * FROM oauth_authorization_codes WHERE code_hash = ?").bind(codeHash).first();
+}
+
 export async function consumeAuthorizationCode(db, codeHash, now) {
-  const found = await db
-    .prepare("SELECT * FROM oauth_authorization_codes WHERE code_hash = ?")
-    .bind(codeHash)
-    .first();
+  const found = await getAuthorizationCode(db, codeHash);
   if (!found) return null;
-  const result = await db
-    .prepare(
-      "UPDATE oauth_authorization_codes SET consumed_at = ? WHERE code_hash = ? AND consumed_at IS NULL AND expires_at > ?",
-    )
-    .bind(now, codeHash, now)
-    .run();
+  const result = await db.prepare(
+    "UPDATE oauth_authorization_codes SET consumed_at = ? WHERE code_hash = ? AND consumed_at IS NULL AND expires_at > ?",
+  ).bind(now, codeHash, now).run();
   if ((result.meta?.changes ?? 0) !== 1) return null;
   return found;
+}
+
+export async function restoreAuthorizationCode(db, codeHash, consumedAt) {
+  await db.prepare("UPDATE oauth_authorization_codes SET consumed_at = NULL WHERE code_hash = ? AND consumed_at = ?")
+    .bind(codeHash, consumedAt).run();
 }
 
 export async function createAccessToken(db, token) {
@@ -335,21 +290,43 @@ export async function revokeAccessToken(db, tokenHash, now) {
 }
 
 export async function createRefreshToken(db, token) {
-  await db
-    .prepare(
-      "INSERT INTO oauth_refresh_tokens (token_hash, grant_id, client_id, family_id, audience, scopes, issued_at, expires_at, revoked_at, replaced_by_hash, reused_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL)",
-    )
-    .bind(
-      token.tokenHash,
-      token.grantId,
-      token.clientId,
-      token.familyId,
-      token.audience,
-      token.scopes,
-      token.issuedAt,
-      token.expiresAt,
-    )
-    .run();
+  await db.prepare("INSERT INTO oauth_refresh_tokens (token_hash, grant_id, client_id, family_id, audience, scopes, issued_at, expires_at, revoked_at, replaced_by_hash, reused_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL)")
+    .bind(token.tokenHash, token.grantId, token.clientId, token.familyId, token.audience, token.scopes, token.issuedAt, token.expiresAt).run();
+}
+
+export async function createTokenPair(db, access, refresh, audit) {
+  const statements = [
+    db.prepare("INSERT INTO oauth_access_tokens (token_hash, grant_id, client_id, audience, scopes, issued_at, expires_at, revoked_at) VALUES (?, ?, ?, ?, ?, ?, ?, NULL)")
+      .bind(access.tokenHash, access.grantId, access.clientId, access.audience, access.scopes, access.issuedAt, access.expiresAt),
+    db.prepare("INSERT INTO oauth_refresh_tokens (token_hash, grant_id, client_id, family_id, audience, scopes, issued_at, expires_at, revoked_at, replaced_by_hash, reused_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL)")
+      .bind(refresh.tokenHash, refresh.grantId, refresh.clientId, refresh.familyId, refresh.audience, refresh.scopes, refresh.issuedAt, refresh.expiresAt),
+  ];
+  if (audit) statements.push(db.prepare(
+    "INSERT INTO audit_events (event_type, actor, target, outcome, metadata, created_at) " +
+    "SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (" +
+    "SELECT 1 FROM oauth_refresh_tokens WHERE token_hash = ? AND replaced_by_hash = ? AND revoked_at = ?)",
+  ).bind(audit.eventType, audit.actor, audit.target ?? null, audit.outcome,
+    audit.metadata ? JSON.stringify(audit.metadata) : null, audit.createdAt, oldHash, newHash, now));
+  const results = await db.batch(statements);
+  if (results.slice(0,2).some((r) => (r.meta?.changes ?? 0) !== 1)) throw new Error("Token pair persistence failed.");
+}
+
+export async function rotateRefreshToken(db, { oldHash, newHash, now, access, refresh, audit }) {
+  const statements = [
+    db.prepare("UPDATE oauth_refresh_tokens SET revoked_at = ?, replaced_by_hash = ? WHERE token_hash = ? AND revoked_at IS NULL AND replaced_by_hash IS NULL").bind(now, newHash, oldHash),
+    db.prepare("INSERT INTO oauth_access_tokens (token_hash, grant_id, client_id, audience, scopes, issued_at, expires_at, revoked_at) SELECT ?, ?, ?, ?, ?, ?, ?, NULL WHERE EXISTS (SELECT 1 FROM oauth_refresh_tokens WHERE token_hash = ? AND replaced_by_hash = ? AND revoked_at = ?)")
+      .bind(access.tokenHash, access.grantId, access.clientId, access.audience, access.scopes, access.issuedAt, access.expiresAt, oldHash, newHash, now),
+    db.prepare("INSERT INTO oauth_refresh_tokens (token_hash, grant_id, client_id, family_id, audience, scopes, issued_at, expires_at, revoked_at, replaced_by_hash, reused_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL WHERE EXISTS (SELECT 1 FROM oauth_refresh_tokens WHERE token_hash = ? AND replaced_by_hash = ? AND revoked_at = ?)")
+      .bind(refresh.tokenHash, refresh.grantId, refresh.clientId, refresh.familyId, refresh.audience, refresh.scopes, refresh.issuedAt, refresh.expiresAt, oldHash, newHash, now),
+  ];
+  if (audit) statements.push(db.prepare(
+    "INSERT INTO audit_events (event_type, actor, target, outcome, metadata, created_at) " +
+    "SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (" +
+    "SELECT 1 FROM oauth_refresh_tokens WHERE token_hash = ? AND replaced_by_hash = ? AND revoked_at = ?)",
+  ).bind(audit.eventType, audit.actor, audit.target ?? null, audit.outcome,
+    audit.metadata ? JSON.stringify(audit.metadata) : null, audit.createdAt, oldHash, newHash, now));
+  const results = await db.batch(statements);
+  return (results[0].meta?.changes ?? 0) === 1 && (results[1].meta?.changes ?? 0) === 1 && (results[2].meta?.changes ?? 0) === 1;
 }
 
 export async function getRefreshToken(db, tokenHash) {
@@ -388,22 +365,38 @@ export async function revokeRefreshTokenFamily(db, familyId, now) {
 }
 
 export async function insertTelegramUpdate(db, update) {
-  const result = await db
-    .prepare(
-      "INSERT OR IGNORE INTO telegram_updates (update_id, update_type, received_at, processed_at, status, chat_id, user_id, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-    )
-    .bind(
-      update.updateId,
-      update.updateType,
-      update.receivedAt,
-      update.processedAt,
-      update.status,
-      update.chatId ?? null,
-      update.userId ?? null,
-      update.source ?? "webhook",
-    )
-    .run();
+  const result = await db.prepare("INSERT OR IGNORE INTO telegram_updates (update_id, update_type, received_at, processed_at, status, chat_id, user_id, source) VALUES (?, ?, ?, NULL, 'pending', ?, ?, ?)")
+    .bind(update.updateId, update.updateType, update.receivedAt, update.chatId ?? null, update.userId ?? null, update.source ?? "webhook").run();
   return (result.meta?.changes ?? 0) === 1;
+}
+export async function getTelegramUpdate(db, updateId) {
+  return db.prepare("SELECT * FROM telegram_updates WHERE update_id = ?").bind(updateId).first();
+}
+export async function claimTelegramUpdate(db, updateId, now, leaseSeconds = 60) {
+  const result = await db.prepare(
+    "UPDATE telegram_updates SET status = 'processing', attempts = attempts + 1, processing_at = ? " +
+    "WHERE update_id = ? AND (status IN ('pending', 'failed') OR " +
+    "(status = 'processing' AND COALESCE(processing_at, 0) <= ?)) RETURNING attempts",
+  ).bind(now, updateId, now - leaseSeconds).all();
+  return result.results?.[0]?.attempts ?? null;
+}
+export async function completeTelegramUpdate(db, updateId, status, now, attempt) {
+  const result = await db.prepare(
+    "UPDATE telegram_updates SET status = ?, processed_at = ?, processing_at = NULL " +
+    "WHERE update_id = ? AND status = 'processing' AND attempts = ?",
+  ).bind(status, now, updateId, attempt).run();
+  return (result.meta?.changes ?? 0) === 1;
+}
+export async function failTelegramUpdate(db, updateId, attempt) {
+  const result = await db.prepare(
+    "UPDATE telegram_updates SET status = 'failed', processing_at = NULL " +
+    "WHERE update_id = ? AND status = 'processing' AND attempts = ?",
+  ).bind(updateId, attempt).run();
+  return (result.meta?.changes ?? 0) === 1;
+}
+export async function logWebhookUpdate(db, update) {
+  await db.prepare("INSERT INTO audit_events (event_type, actor, target, outcome, metadata, created_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(event_type, target) WHERE event_type = 'telegram.update_received' DO NOTHING")
+    .bind("telegram.update_received", "telegram", String(update.updateId), update.outcome, JSON.stringify(update.metadata), update.createdAt).run();
 }
 
 export async function upsertChat(db, chat, now) {
@@ -476,24 +469,25 @@ export async function clearAuditEvents(db) {
   await db.prepare("DELETE FROM audit_events").run();
 }
 
-// Bounded expiry cleanup. Returns the number of rows removed.
+// Opportunistic retention keeps the free-tier D1 database bounded.
 export async function cleanupExpired(db, now) {
   let removed = 0;
-  const codes = await db
-    .prepare("DELETE FROM oauth_authorization_codes WHERE expires_at < ?")
-    .bind(now)
-    .run();
-  removed += codes.meta?.changes ?? 0;
-  for (const table of ["oauth_access_tokens", "oauth_refresh_tokens"]) {
-    const result = await db
-      .prepare(`DELETE FROM ${table} WHERE expires_at < ? AND revoked_at IS NULL`)
-      .bind(now)
-      .run();
+  const statements = [
+    ["DELETE FROM oauth_authorization_codes WHERE expires_at <= ?", [now]],
+    ["DELETE FROM oauth_access_tokens WHERE expires_at <= ?", [now]],
+    ["DELETE FROM oauth_refresh_tokens WHERE expires_at <= ?", [now]],
+    ["DELETE FROM owner_sessions WHERE idle_expires_at <= ? OR absolute_expires_at <= ? OR revoked_at < ?", [now, now, now - 2592000]],
+    ["DELETE FROM rate_limits WHERE window_start < ?", [now - 86400]],
+    ["DELETE FROM login_attempts WHERE attempted_at < ?", [now - 86400]],
+    ["DELETE FROM audit_events WHERE created_at < ?", [now - 7776000]],
+    ["DELETE FROM telegram_updates WHERE received_at < ?", [now - 2592000]],
+    ["DELETE FROM telegram_chats WHERE last_seen_at < ?", [now - 15552000]],
+    ["DELETE FROM telegram_contacts WHERE last_seen_at < ?", [now - 15552000]],
+    ["DELETE FROM oauth_grants WHERE revoked_at IS NOT NULL AND revoked_at < ? AND NOT EXISTS (SELECT 1 FROM oauth_access_tokens t WHERE t.grant_id = oauth_grants.id) AND NOT EXISTS (SELECT 1 FROM oauth_refresh_tokens t WHERE t.grant_id = oauth_grants.id) AND NOT EXISTS (SELECT 1 FROM oauth_authorization_codes c WHERE c.grant_id = oauth_grants.id)", [now - 7776000]],
+  ];
+  for (const [sql, values] of statements) {
+    const result = await db.prepare(sql).bind(...values).run();
     removed += result.meta?.changes ?? 0;
   }
-  await db
-    .prepare("DELETE FROM owner_sessions WHERE (idle_expires_at < ? OR absolute_expires_at < ?) AND revoked_at IS NULL")
-    .bind(now, now)
-    .run();
   return removed;
 }

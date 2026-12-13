@@ -135,6 +135,22 @@ test("expired access tokens are rejected before reaching the MCP transport", asy
   assert.equal(response.status, 401);
 });
 
+test("JSON null bodies return 400 instead of throwing", async () => {
+  const env = await testEnv();
+  const recovery = await worker.fetch(new Request(ORIGIN + "/recover", {
+    method: "POST", headers: { "content-type": "application/json" }, body: "null",
+  }), env, {});
+  assert.equal(recovery.status, 400);
+  const revoke = await worker.fetch(new Request(ORIGIN + "/oauth/revoke", {
+    method: "POST", headers: { "content-type": "application/json" }, body: "null",
+  }), env, {});
+  assert.equal(revoke.status, 400);
+  const token = await worker.fetch(new Request(ORIGIN + "/oauth/token", {
+    method: "POST", headers: { "content-type": "application/json" }, body: "null",
+  }), env, {});
+  assert.equal(token.status, 400);
+});
+
 test("DCR rejects explicitly empty grant_types and response_types", async () => {
   const env = await testEnv();
   for (const metadata of [

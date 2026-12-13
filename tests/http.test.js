@@ -57,4 +57,13 @@ test("request bodies are bounded by byte length, including UTF-8 content", async
 
   const oversized = new Request("https://example.test/", { method: "POST", body: "😀" });
   assert.equal(await readBodyBytes(oversized, 3), null);
+  const stream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode("1234"));
+      controller.enqueue(new TextEncoder().encode("5678"));
+      controller.close();
+    },
+  });
+  const chunked = new Request("https://example.test/", { method: "POST", body: stream, duplex: "half" });
+  assert.equal(await readBodyBytes(chunked, 5), null);
 });

@@ -3,11 +3,14 @@
 // against a real D1 binding in Workers and the node:sqlite test adapter.
 // The canonical SQL also lives in migrations/0001_initial.sql for
 // `wrangler d1 migrations apply`; tests assert the two copies stay in sync.
-import { MIGRATION_SQL } from "./migrations.js";
+import { MIGRATION_SQL, MIGRATION_2_SQL } from "./migrations.js";
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
-const MIGRATIONS = [{ version: 1, sql: MIGRATION_SQL }];
+const MIGRATIONS = [
+  { version: 1, sql: MIGRATION_SQL },
+  { version: 2, sql: MIGRATION_2_SQL },
+];
 
 export function nowSeconds() {
   return Math.floor(Date.now() / 1000);
@@ -126,13 +129,18 @@ export async function applyMigrations(db) {
     }
 
     for (const statement of statements) {
-      await db.prepare(statement).run();
+      try {
+        await db.prepare(statement).run();
+      } catch (error) {
+        if (
+          /^ALTER TABLE\s+\w+\s+ADD COLUMN\s+/iu.test(statement) &&
+          /duplicate column name/iu.test(String(error?.message ?? error))
+        ) continue;
+        throw error;
+      }
     }
-
-    await db
-      .prepare("INSERT INTO _migrations (version, applied_at) VALUES (?, ?)")
-      .bind(migration.version, nowSeconds())
-      .run();
+    await db.prepare("INSERT OR IGNORE INTO _migrations (version, applied_at) VALUES (?, ?)")
+      .bind(migration.version, nowSeconds()).run();
   }
 
   return applied.size + MIGRATIONS.filter((m) => !applied.has(m.version)).length;

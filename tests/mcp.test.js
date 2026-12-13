@@ -92,9 +92,37 @@ test("set_webhook requires HTTPS and the /webhook/telegram route", async () => {
   const wrongPath = await executeTool("set_webhook", env, adminAuth, { url: "https://example.com/other", confirm: true }, telegramStub(calls));
   assert.equal(wrongPath.isError, true);
   assert.equal(calls.length, 0);
-  const ok = await executeTool("set_webhook", env, adminAuth, { url: "https://example.workers.dev/webhook/telegram", confirm: true }, telegramStub(calls));
+  const foreignHost = await executeTool("set_webhook", env, adminAuth, {
+    url: "https://attacker.example/webhook/telegram", confirm: true,
+  }, telegramStub(calls), { origin: "https://example.workers.dev" });
+  assert.equal(foreignHost.isError, true);
+  const ok = await executeTool("set_webhook", env, adminAuth, {
+    url: "https://example.workers.dev/webhook/telegram", confirm: true,
+  }, telegramStub(calls), { origin: "https://example.workers.dev" });
   assert.equal(ok.isError, undefined);
   assert.equal(calls[0].body.secret_token, "test-webhook-secret");
+  const noSecret = await executeTool("set_webhook", { ...env, TELEGRAM_WEBHOOK_SECRET: "" },
+    adminAuth, { url: "https://example.workers.dev/webhook/telegram", confirm: true },
+    telegramStub(calls), { origin: "https://example.workers.dev" });
+  assert.equal(noSecret.isError, true);
+  assert.equal(calls.length, 1);
+});
+
+test("set_webhook can enable every supported Bot API update family", async () => {
+  clearRateLimits();
+  const env = await testEnv();
+  const calls = [];
+  const { SUPPORTED_TYPES } = await import("../src/webhook.js");
+  const allowedUpdates = [...SUPPORTED_TYPES];
+  assert.ok(allowedUpdates.length > 20);
+  assert.ok(allowedUpdates.length <= 30);
+  const result = await executeTool("set_webhook", env, adminAuth, {
+    url: "https://example.workers.dev/webhook/telegram",
+    allowed_updates: allowedUpdates,
+    confirm: true,
+  }, telegramStub(calls), { origin: "https://example.workers.dev" });
+  assert.equal(result.isError, undefined);
+  assert.deepEqual(calls[0].body.allowed_updates, allowedUpdates);
 });
 
 test("media tools reject URLs and accept only file_id values", async () => {

@@ -93,10 +93,87 @@ test("wrong method and invalid update shape are rejected", async () => {
 
 test("unsupported update types are acknowledged without side effects", async () => {
   const env = await testEnv();
-  const response = await send(env, { update_id: 104, poll_answer: { poll_id: "p1", user: { id: 9 } } });
+  const response = await send(env, { update_id: 104, future_update: { opaque: true } });
   assert.equal(response.status, 200);
   const row = await env.DB.prepare("SELECT * FROM telegram_updates WHERE update_id = 104").first();
   assert.equal(row.status, "unsupported");
+});
+
+test("member updates persist actor and changed-member contacts", async () => {
+  const env = await testEnv();
+  const response = await send(env, {
+    update_id: 106,
+    chat_member: {
+      chat: { id: -10, type: "supergroup", title: "Test group" },
+      from: { id: 5, first_name: "Admin" },
+      old_chat_member: { user: { id: 9, first_name: "Old" }, status: "left" },
+      new_chat_member: { user: { id: 9, first_name: "New", username: "member" }, status: "member" },
+    },
+  });
+  assert.equal(response.status, 200);
+  const actor = await env.DB.prepare("SELECT * FROM telegram_contacts WHERE user_id = '5'").first();
+  const member = await env.DB.prepare("SELECT * FROM telegram_contacts WHERE user_id = '9'").first();
+  assert.equal(actor.first_name, "Admin");
+  assert.equal(member.username, "member");
+  const chat = await env.DB.prepare("SELECT * FROM telegram_chats WHERE chat_id = '-10'").first();
+  assert.equal(chat.title, "Test group");
+});
+
+test("new Bot API update families are recognized and observed", async () => {
+  const env = await testEnv();
+  const cases = [
+    { update_id: 107, business_message: { chat: { id: 1, type: "private" }, from: { id: 11, first_name: "Biz" } } },
+    { update_id: 108, guest_message: { chat: { id: 2, type: "private" }, from: { id: 12, first_name: "Guest" } } },
+    { update_id: 109, message_reaction: { chat: { id: 3, type: "private" }, user: { id: 13, first_name: "React" } } },
+    { update_id: 112, widget_query: { from: { id: 14, first_name: "Widget" }, query_id: "widget-1" } },
+    { update_id: 113, shared_widget_query: { from: { id: 15, first_name: "Shared" }, query_id: "widget-2" } },
+  ];
+  for (const item of cases) assert.equal((await send(env, item)).status, 200);
+  const rows = await env.DB.prepare("SELECT status FROM telegram_updates WHERE update_id IN (107, 108, 109, 112, 113) ORDER BY update_id").all();
+  assert.deepEqual(rows.results.map((row) => row.status), [
+    "processed", "processed", "processed", "processed", "processed",
+  ]);
+});
+
+test("partial webhook processing failures can be retried", async () => {
+  const env = await testEnv();
+  env.DB.exec("CREATE TRIGGER fail_contact BEFORE INSERT ON telegram_contacts BEGIN SELECT RAISE(FAIL, 'injected'); END;");
+  const first = await send(env, messageUpdate(110));
+  assert.equal(first.status, 503);
+  const failed = await env.DB.prepare("SELECT status, attempts FROM telegram_updates WHERE update_id = 110").first();
+  assert.equal(failed.status, "failed");
+  assert.equal(failed.attempts, 1);
+  env.DB.exec("DROP TRIGGER fail_contact");
+  const retry = await send(env, messageUpdate(110));
+  assert.equal(retry.status, 200);
+  const completed = await env.DB.prepare("SELECT status, attempts FROM telegram_updates WHERE update_id = 110").first();
+  assert.equal(completed.status, "processed");
+  assert.equal(completed.attempts, 2);
+  const audits = await env.DB.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE target = '110' AND event_type = 'telegram.update_received'").first();
+  assert.equal(audits.n, 1);
+});
+
+test("stale webhook lease holders cannot fail or complete a newer claim", async () => {
+  const env = await testEnv();
+  const {
+    insertTelegramUpdate, claimTelegramUpdate,
+    failTelegramUpdate, completeTelegramUpdate,
+  } = await import("../src/store.js");
+  await insertTelegramUpdate(env.DB, {
+    updateId: 111, updateType: "message", receivedAt: 100, source: "webhook",
+  });
+  const firstAttempt = await claimTelegramUpdate(env.DB, 111, 100, 60);
+  const secondAttempt = await claimTelegramUpdate(env.DB, 111, 161, 60);
+  assert.equal(firstAttempt, 1);
+  assert.equal(secondAttempt, 2);
+  assert.equal(await failTelegramUpdate(env.DB, 111, firstAttempt), false);
+  assert.equal(await completeTelegramUpdate(env.DB, 111, "processed", 162, firstAttempt), false);
+  const stillProcessing = await env.DB.prepare("SELECT status, attempts FROM telegram_updates WHERE update_id = 111").first();
+  assert.equal(stillProcessing.status, "processing");
+  assert.equal(stillProcessing.attempts, 2);
+  assert.equal(await completeTelegramUpdate(env.DB, 111, "processed", 163, secondAttempt), true);
+  const completed = await env.DB.prepare("SELECT status FROM telegram_updates WHERE update_id = 111").first();
+  assert.equal(completed.status, "processed");
 });
 
 test("webhook without a configured secret fails closed", async () => {

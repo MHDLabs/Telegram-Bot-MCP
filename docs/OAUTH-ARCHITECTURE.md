@@ -12,6 +12,7 @@ Follow the current MCP authorization specification and applicable OAuth security
 - Public clients are supported; do not rely on a client secret as proof for a public native or desktop client.
 - Exact redirect URI matching. No wildcard hosts, open redirects, URI prefix matching or unvalidated custom schemes.
 - State is required and bound to the initiating authorization transaction.
+- Authorization responses include the issuer identifier (`iss`) on success and redirectable errors; metadata advertises RFC 9207 issuer identification.
 - Authorization code is short-lived, single-use and bound to client, redirect URI, PKCE challenge, resource and approved scopes.
 - Access tokens are short-lived bearer tokens.
 - Refresh tokens rotate on every use. Reuse of an already rotated refresh token revokes the token family and raises an audit event.
@@ -20,7 +21,7 @@ Follow the current MCP authorization specification and applicable OAuth security
 
 ## Client registration
 
-Use explicit client registration with a generated client identifier and a strict redirect URI allowlist. Registration must validate URI syntax and reject dangerous schemes, fragments, credentials, wildcard hosts and ambiguous normalization. Do not fetch arbitrary client metadata URLs from the Worker in the initial implementation.
+Support Client ID Metadata Documents as the preferred registration mechanism when the authorization-server metadata advertises it, with Dynamic Client Registration retained as a fallback. CIMD fetches require a public HTTPS document URL with a non-root document path, no query/fragment/userinfo/dot segments, reject redirects, enforce a streaming 64 KiB limit and require a matching client_id, client_name, strict redirect URIs and public-client authentication (token_endpoint_auth_method: none). First-use CIMD fetches require an authenticated owner session and are rate-limited per source IP. DCR remains available as a compatibility fallback.
 
 The owner panel lists registered clients, redirect URIs, creation time, last use, grants and revocation controls. A client cannot grant itself additional scopes or modify its redirect URIs without owner approval.
 

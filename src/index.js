@@ -1,6 +1,6 @@
 import { createMcpHandler } from "agents/mcp/server";
 import { createMcpServer } from "./mcp.js";
-import { applyMigrations, nowSeconds, requireDb } from "./db.js";
+import { applyMigrations, nowSeconds, requireDb, SCHEMA_VERSION } from "./db.js";
 import {
   canonicalResource,
   clearSessionCookieHeader,
@@ -87,8 +87,8 @@ export default {
       return jsonResponse({
         ok: true,
         service: "telegram-bot-mcp",
-        version: "1.0.0",
-        schema: 1,
+        version: env.SERVICE_VERSION ?? "unversioned",
+        schema: SCHEMA_VERSION,
       });
     }
 
@@ -275,6 +275,9 @@ export default {
       } catch {
         return errorResponse("invalid_request", 400, "Request body must be valid JSON.");
       }
+      if (!body || typeof body !== "object" || Array.isArray(body)) {
+        return errorResponse("invalid_request", 400, "Request body must be a JSON object.");
+      }
       const result = await recoverInstallation(db, env, body.recovery_secret);
       if (result.error) {
         return errorResponse("invalid_client", result.status, "Recovery failed.");
@@ -318,39 +321,27 @@ export default {
       await applyMigrations(db);
       const origin = new URL(request.url).origin;
       if (request.method === "GET") {
-        const params = Object.fromEntries(url.searchParams);
-        const validated = await validateAuthorizeParams(db, params, origin);
-        if (validated.error) {
-          if (validated.redirectable && validated.redirectUri) {
-            return authorizeErrorRedirect(
-              validated.redirectUri,
-              validated.error,
-              validated.state,
-              validated.description,
-            );
-          }
-          return htmlResponse(
-            errorPage("Authorization error", validated.description ?? validated.error),
-            400,
-          );
-        }
         const session = await validateSession(db, request);
         if (!session) {
           const loginUrl = new URL("/login", request.url);
           loginUrl.searchParams.set("next", url.pathname + url.search);
           return Response.redirect(loginUrl, 302);
         }
-        return htmlResponse(
-          consentPage({
-            client: validated.client,
-            scopes: validated.scopes,
-            redirectUri: validated.redirectUri,
-            state: validated.state,
-            codeChallenge: validated.codeChallenge,
-            resource: validated.resource,
-            csrfToken: session.csrf_token,
-          }),
-        );
+        const params = Object.fromEntries(url.searchParams);
+        const validated = await validateAuthorizeParams(db, params, origin, fetch, request);
+        if (validated.error) {
+          if (validated.redirectable && validated.redirectUri) {
+            return authorizeErrorRedirect(validated.redirectUri, validated.error,
+              validated.state, validated.description, origin);
+          }
+          return htmlResponse(errorPage("Authorization error", validated.description ?? validated.error), 400);
+        }
+        return htmlResponse(consentPage({
+          client: validated.client, scopes: validated.scopes,
+          redirectUri: validated.redirectUri, state: validated.state,
+          codeChallenge: validated.codeChallenge, resource: validated.resource,
+          csrfToken: session.csrf_token,
+        }));
       }
       if (request.method !== "POST") return methodNotAllowed(["GET", "POST"]);
       const form = await readForm(request);
@@ -362,7 +353,7 @@ export default {
       if (!validateCsrf(request, session, form)) {
         return htmlResponse(errorPage("Authorization error", "CSRF validation failed."), 403);
       }
-      const validated = await validateAuthorizeParams(db, form, origin);
+      const validated = await validateAuthorizeParams(db, form, origin, fetch, request);
       if (validated.error) {
         if (validated.redirectable && validated.redirectUri) {
           return authorizeErrorRedirect(
@@ -370,6 +361,7 @@ export default {
             validated.error,
             validated.state,
             validated.description,
+            origin,
           );
         }
         return htmlResponse(
@@ -385,7 +377,7 @@ export default {
           outcome: "denied",
           createdAt: nowSeconds(),
         });
-        return authorizeErrorRedirect(validated.redirectUri, "access_denied", validated.state);
+        return authorizeErrorRedirect(validated.redirectUri, "access_denied", validated.state, undefined, origin);
       }
       if (form.action !== "approve") {
         return htmlResponse(errorPage("Authorization error", "Unknown consent action."), 400);
@@ -394,6 +386,7 @@ export default {
       const redirect = new URL(validated.redirectUri);
       redirect.searchParams.set("code", issued.code);
       redirect.searchParams.set("state", validated.state);
+      redirect.searchParams.set("iss", origin);
       return Response.redirect(redirect.toString(), 302);
     }
 
@@ -445,7 +438,7 @@ export default {
       }
 
       const handler = createMcpHandler(
-        () => createMcpServer(env, auth),
+        () => createMcpServer(env, auth, { origin }),
         {
           route: "/mcp",
           corsOptions: false,

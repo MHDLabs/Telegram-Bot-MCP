@@ -1,137 +1,138 @@
 // Telegram webhook receiver. The secret-token header is validated
-// (constant-time, on hashes) before the update JSON is parsed, the body
-// is bounded before parsing, and updates are deduplicated by update_id
-// at the database level. Message text is never stored.
+// before parsing. Updates use a recoverable D1 processing lease so a failure
+// after the initial insert does not permanently suppress Telegram retries.
 import { sha256Hex, timingSafeEqual } from "./crypto.js";
 import { nowSeconds } from "./db.js";
+import { errorResponse, jsonResponse, readBodyBytes } from "./http.js";
 import {
-  errorResponse,
-  jsonResponse,
-  readBodyBytes,
-} from "./http.js";
-import {
-  insertTelegramUpdate,
-  logAudit,
-  upsertChat,
-  upsertContact,
+  claimTelegramUpdate, completeTelegramUpdate, failTelegramUpdate,
+  getTelegramUpdate, insertTelegramUpdate, logWebhookUpdate,
+  upsertChat, upsertContact,
 } from "./store.js";
 
 export const MAX_WEBHOOK_BYTES = 256 * 1024;
-
-const SUPPORTED_TYPES = new Set([
-  "message",
-  "edited_message",
-  "channel_post",
-  "edited_channel_post",
-  "my_chat_member",
-  "chat_member",
+export const SUPPORTED_TYPES = new Set([
+  "message", "edited_message", "channel_post", "edited_channel_post",
+  "business_connection", "business_message", "edited_business_message",
+  "deleted_business_messages", "guest_message", "message_reaction",
+  "message_reaction_count", "inline_query", "chosen_inline_result",
+  "callback_query", "widget_query", "shared_widget_query",
+  "shipping_query", "pre_checkout_query",
+  "purchased_paid_media", "poll", "poll_answer", "my_chat_member",
+  "chat_member", "chat_join_request", "chat_boost", "removed_chat_boost",
+  "managed_bot", "subscription", "stopped_message_generation",
 ]);
 
 function updateType(update) {
   for (const key of SUPPORTED_TYPES) {
     if (update[key] !== undefined && update[key] !== null) return key;
   }
-  const keys = Object.keys(update).filter((k) => k !== "update_id");
-  return keys[0] ?? "unknown";
+  return Object.keys(update).find((key) => key !== "update_id") ?? "unknown";
 }
 
-function extractChatAndUser(update) {
-  let chat = null;
-  let user = null;
-  for (const key of Object.keys(update)) {
-    const value = update[key];
-    if (value && typeof value === "object") {
-      if (!chat && value.chat && typeof value.chat === "object") chat = value.chat;
-      if (!user && value.from && typeof value.from === "object") user = value.from;
-      if (value.chat && typeof value.chat === "object") chat = value.chat;
-      if (value.from && typeof value.from === "object") user = value.from;
-    }
+function extractChatAndUsers(update) {
+  let chat = update.chat && typeof update.chat === "object" ? update.chat : null;
+  const users = [];
+  const seen = new Set();
+  const addUser = (user) => {
+    if (!user || typeof user !== "object" || user.id === undefined) return;
+    const id = String(user.id);
+    if (!seen.has(id)) { seen.add(id); users.push(user); }
+  };
+  addUser(update.from);
+  for (const value of Object.values(update)) {
+    if (!value || typeof value !== "object") continue;
+    if (value.chat && typeof value.chat === "object") chat = value.chat;
+    if (value.message?.chat && typeof value.message.chat === "object") chat = value.message.chat;
+    addUser(value.from);
+    addUser(value.user);
+    addUser(value.new_chat_member?.user);
+    addUser(value.old_chat_member?.user);
+    addUser(value.member?.user);
+    addUser(value.message?.from);
   }
-  // my_chat_member / chat_member carry chat + from at the top level of
-  // the update object itself.
-  if (!chat && update.chat) chat = update.chat;
-  return { chat, user };
+  return { chat, users };
+}
+
+async function persistUser(db, user, now) {
+  await upsertContact(db, {
+    userId: String(user.id),
+    firstName: typeof user.first_name === "string" ? user.first_name : null,
+    lastName: typeof user.last_name === "string" ? user.last_name : null,
+    username: typeof user.username === "string" ? user.username : null,
+    source: "webhook",
+  }, now);
 }
 
 export async function handleWebhook(request, env) {
   const db = env.DB;
   if (!db) return errorResponse("server_error", 503, "Database is not configured.");
-  if (!env.TELEGRAM_WEBHOOK_SECRET) {
-    return errorResponse("server_error", 503, "Webhook secret is not configured.");
-  }
+  if (!env.TELEGRAM_WEBHOOK_SECRET) return errorResponse("server_error", 503, "Webhook secret is not configured.");
   if (request.method !== "POST") {
-    return new Response("Method Not Allowed", {
-      status: 405,
-      headers: { allow: "POST" },
-    });
+    return new Response("Method Not Allowed", { status: 405, headers: { allow: "POST" } });
   }
-  const bytes = await readBodyBytes(request, MAX_WEBHOOK_BYTES);
-  if (bytes === null) {
-    return errorResponse("invalid_request", 413, "Request body is too large.");
-  }
-  // Secret check happens before any JSON parsing.
+
+  // Reject unauthenticated webhook calls before consuming their request body.
   const supplied = request.headers.get("x-telegram-bot-api-secret-token") ?? "";
   const suppliedHash = await sha256Hex(supplied);
   const expectedHash = await sha256Hex(env.TELEGRAM_WEBHOOK_SECRET);
   if (!supplied || !timingSafeEqual(suppliedHash, expectedHash)) {
     return errorResponse("unauthorized", 401, "Invalid webhook secret.");
   }
+
+  const bytes = await readBodyBytes(request, MAX_WEBHOOK_BYTES);
+  if (bytes === null) return errorResponse("invalid_request", 413, "Request body is too large.");
+
   let update;
-  try {
-    update = JSON.parse(new TextDecoder().decode(bytes));
-  } catch {
-    return errorResponse("invalid_request", 400, "Request body must be valid JSON.");
-  }
+  try { update = JSON.parse(new TextDecoder().decode(bytes)); }
+  catch { return errorResponse("invalid_request", 400, "Request body must be valid JSON."); }
   if (!update || typeof update !== "object" || Array.isArray(update)) {
     return errorResponse("invalid_request", 400, "Update must be a JSON object.");
   }
-  if (!Number.isInteger(update.update_id)) {
-    return errorResponse("invalid_request", 400, "update_id must be an integer.");
-  }
+  if (!Number.isInteger(update.update_id)) return errorResponse("invalid_request", 400, "update_id must be an integer.");
+
   const type = updateType(update);
   const now = nowSeconds();
-  const { chat, user } = extractChatAndUser(update);
+  const { chat, users } = extractChatAndUsers(update);
   const chatId = chat?.id !== undefined ? String(chat.id) : null;
-  const userId = user?.id !== undefined ? String(user.id) : null;
-  const inserted = await insertTelegramUpdate(db, {
-    updateId: update.update_id,
-    updateType: type,
-    receivedAt: now,
-    processedAt: now,
-    status: SUPPORTED_TYPES.has(type) ? "processed" : "unsupported",
-    chatId,
-    userId,
-    source: "webhook",
+  const userId = users[0]?.id !== undefined ? String(users[0].id) : null;
+
+  await insertTelegramUpdate(db, {
+    updateId: update.update_id, updateType: type, receivedAt: now,
+    chatId, userId, source: "webhook",
   });
-  if (!inserted) {
-    // Duplicate delivery: acknowledge without repeating side effects.
-    return jsonResponse({ ok: true, duplicate: true });
+  const attempt = await claimTelegramUpdate(db, update.update_id, now);
+  if (attempt === null) {
+    const existing = await getTelegramUpdate(db, update.update_id);
+    if (existing && ["processed", "unsupported"].includes(existing.status)) {
+      return jsonResponse({ ok: true, duplicate: true });
+    }
+    return errorResponse("temporarily_unavailable", 503, "Update is already being processed; retry later.");
   }
-  if (chat && chatId) {
-    await upsertChat(db, {
-      chatId,
-      type: typeof chat.type === "string" ? chat.type : null,
-      title: typeof chat.title === "string" ? chat.title : null,
-      username: typeof chat.username === "string" ? chat.username : null,
-      source: "webhook",
-    }, now);
+
+  const supported = SUPPORTED_TYPES.has(type);
+  try {
+    if (chat && chatId) {
+      await upsertChat(db, {
+        chatId, type: typeof chat.type === "string" ? chat.type : null,
+        title: typeof chat.title === "string" ? chat.title : null,
+        username: typeof chat.username === "string" ? chat.username : null,
+        source: "webhook",
+      }, now);
+    }
+    for (const user of users) await persistUser(db, user, now);
+    await logWebhookUpdate(db, {
+      updateId: update.update_id, outcome: supported ? "success" : "unsupported",
+      metadata: { update_type: type, chat_id: chatId, user_ids: users.map((u) => String(u.id)) },
+      createdAt: now,
+    });
+    const completed = await completeTelegramUpdate(
+      db, update.update_id, supported ? "processed" : "unsupported", now, attempt,
+    );
+    if (!completed) throw new Error("Webhook processing lease was lost.");
+    return jsonResponse({ ok: true });
+  } catch {
+    await failTelegramUpdate(db, update.update_id, attempt).catch(() => {});
+    return errorResponse("temporarily_unavailable", 503, "Update persistence failed; Telegram may retry.");
   }
-  if (user && userId) {
-    await upsertContact(db, {
-      userId,
-      firstName: typeof user.first_name === "string" ? user.first_name : null,
-      lastName: typeof user.last_name === "string" ? user.last_name : null,
-      username: typeof user.username === "string" ? user.username : null,
-      source: "webhook",
-    }, now);
-  }
-  await logAudit(db, {
-    eventType: "telegram.update_received",
-    actor: "telegram",
-    target: String(update.update_id),
-    outcome: SUPPORTED_TYPES.has(type) ? "success" : "unsupported",
-    metadata: { update_type: type, chat_id: chatId, user_id: userId },
-    createdAt: now,
-  });
-  return jsonResponse({ ok: true });
 }

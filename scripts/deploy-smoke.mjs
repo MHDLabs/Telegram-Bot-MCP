@@ -35,6 +35,7 @@ await expectStatus("health endpoint", health, [200]);
 const healthBody = await health.json();
 assert.equal(healthBody.ok, true, "health response must set ok=true");
 assert.equal(healthBody.service, "telegram-bot-mcp", "health response must identify the service");
+assert.equal(healthBody.schema, 2, "health response must report schema version 2");
 console.log("PASS health response shape");
 
 const root = await request("/");
@@ -61,6 +62,12 @@ for (const path of [
   await expectStatus(path + " discovery", response, [200]);
   const body = await response.json();
   assert.ok(body && typeof body === "object", path + " must return a JSON object");
+  if (path === "/.well-known/oauth-authorization-server") {
+    assert.equal(body.client_id_metadata_document_supported, true,
+      "authorization-server metadata must advertise CIMD support");
+    assert.equal(body.authorization_response_iss_parameter_supported, true,
+      "authorization-server metadata must advertise RFC 9207 issuer support");
+  }
 }
 
 const mcp = await request("/mcp", {

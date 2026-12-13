@@ -75,6 +75,8 @@ export function authorizationServerMetadata(origin) {
     token_endpoint: origin + "/oauth/token",
     revocation_endpoint: origin + "/oauth/revoke",
     registration_endpoint: origin + "/oauth/register",
+    client_id_metadata_document_supported: true,
+    authorization_response_iss_parameter_supported: true,
     response_types_supported: ["code"],
     grant_types_supported: ["authorization_code", "refresh_token"],
     code_challenge_methods_supported: ["S256"],

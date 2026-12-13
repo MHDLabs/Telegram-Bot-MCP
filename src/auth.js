@@ -10,7 +10,8 @@ import {
   verifyPassword,
 } from "./crypto.js";
 import {
-  countRecentFailedLogins,
+  checkRateLimit,
+  clearRateLimit,
   createOwner,
   createSession,
   deleteOwnerAndCredentials,
@@ -68,12 +69,7 @@ export async function setupOwner(db, env, bootstrapSecret, password) {
 }
 
 export async function checkLoginAllowed(db, ipHash, now) {
-  const failed = await countRecentFailedLogins(
-    db,
-    ipHash,
-    now - LOGIN_ATTEMPT_WINDOW_SECONDS,
-  );
-  return failed < LOGIN_ATTEMPT_LIMIT;
+  return checkRateLimit(db, "login:" + ipHash, LOGIN_ATTEMPT_LIMIT, LOGIN_ATTEMPT_WINDOW_SECONDS, now);
 }
 
 export async function authenticateOwner(db, password, ipHash) {
@@ -82,6 +78,7 @@ export async function authenticateOwner(db, password, ipHash) {
   if (!owner) return { ok: false, noOwner: true };
   const valid = await verifyPassword(password, owner.password_hash);
   await recordLoginAttempt(db, ipHash, valid, now);
+  if (valid) await clearRateLimit(db, "login:" + ipHash);
   return { ok: valid };
 }
 
