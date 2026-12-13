@@ -56,7 +56,7 @@ function telegramStub(url, options = {}) {
     result = true;
   } else if (method === "sendMessage") {
     result = {
-      message_id: ++messageId,
+      message_id: 7,
       chat: { id: body.chat_id ?? ADMIN_ID, type: "private" },
       text: body.text ?? "",
     };
@@ -82,6 +82,13 @@ const env = {
   TELEGRAM_BOT_TOKEN: "test-bot-token",
   TELEGRAM_WEBHOOK_SECRET: "test-webhook-secret",
   __telegramFetch: telegramStub,
+};
+const originalFetch = globalThis.fetch;
+globalThis.fetch = async (url, options) => {
+  if (String(url).startsWith("https://api.telegram.org/")) {
+    return telegramStub(url, options);
+  }
+  return originalFetch(url, options);
 };
 
 async function telegramUpdate(update) {
@@ -510,6 +517,7 @@ async function main() {
     );
     check("22 token for another audience is rejected", foreignCall.status === 401);
   } finally {
+    globalThis.fetch = originalFetch;
     await new Promise((resolve) => server.close(resolve));
     db.close();
   }
