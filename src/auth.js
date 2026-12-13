@@ -123,18 +123,29 @@ export async function endSession(db, request) {
 }
 
 // State-changing browser requests always require a session-bound CSRF token.
-// Enforce Origin and Fetch Metadata when browsers provide them, but do not
-// reject privacy-focused/in-app user agents solely because Origin is absent.
-// The session cookie is SameSite=Lax, so it is not sent on cross-site POSTs.
-export function validateCsrf(request, session, form) {
-  if (!session) return false;
+// Origin is strict when supplied. Fetch Metadata rejects cross-site requests,
+// while same-site and user-initiated ("none") contexts still rely on the
+// unguessable session-bound token rather than being rejected categorically.
+export function csrfFailureReason(request, session, form) {
+  if (!session) return "missing_session";
+
   const origin = request.headers.get("origin");
-  if (origin && origin !== new URL(request.url).origin) return false;
+  if (origin && origin !== new URL(request.url).origin) return "origin_mismatch";
+
   const fetchSite = request.headers.get("sec-fetch-site");
-  if (fetchSite && fetchSite !== "same-origin") return false;
+  if (fetchSite === "cross-site") return "cross_site_request";
+  if (fetchSite && !["same-origin", "same-site", "none"].includes(fetchSite)) {
+    return "unsupported_fetch_metadata";
+  }
+
   const submitted = form?.csrf_token;
-  if (typeof submitted !== "string") return false;
-  return timingSafeEqual(submitted, session.csrf_token);
+  if (typeof submitted !== "string") return "missing_token";
+  if (!timingSafeEqual(submitted, session.csrf_token)) return "token_mismatch";
+  return null;
+}
+
+export function validateCsrf(request, session, form) {
+  return csrfFailureReason(request, session, form) === null;
 }
 
 export async function recoverInstallation(db, env, recoverySecret) {
