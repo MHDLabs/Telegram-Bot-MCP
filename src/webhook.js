@@ -4,6 +4,7 @@
 import { sha256Hex, timingSafeEqual } from "./crypto.js";
 import { nowSeconds } from "./db.js";
 import { errorResponse, jsonResponse, readBodyBytes } from "./http.js";
+import { handleBotUpdate } from "./bot.js";
 import {
   claimTelegramUpdate, completeTelegramUpdate, failTelegramUpdate,
   getTelegramUpdate, insertTelegramUpdate, logWebhookUpdate,
@@ -121,6 +122,7 @@ export async function handleWebhook(request, env) {
       }, now);
     }
     for (const user of users) await persistUser(db, user, now);
+    await handleBotUpdate(db, env, update);
     await logWebhookUpdate(db, {
       updateId: update.update_id, outcome: supported ? "success" : "unsupported",
       metadata: { update_type: type, chat_id: chatId, user_ids: users.map((u) => String(u.id)) },
