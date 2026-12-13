@@ -771,7 +771,7 @@ export async function issueAuthorizationCode(db, validated) {
   });
   await logAudit(db, {
     eventType: "oauth.consent",
-    actor: "owner",
+    actor: "telegram_admin",
     target: grantId,
     outcome: "success",
     metadata: { client_id: client.client_id, scopes: scopesToString(scopes) },
