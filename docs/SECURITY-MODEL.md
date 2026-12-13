@@ -1,35 +1,23 @@
 # Security model
 
-## Current release warning
+This is a single-owner personal installation. The owner interface is the private Telegram chat registered by the first `/start`.
 
-**v1.0.0 is unauthenticated and unsafe for public or sensitive use.** Anyone who can reach its MCP endpoint may invoke the messaging tools through the configured bot. Tool descriptions are not authorization controls.
+## Control boundaries
 
-## Target trust boundaries
+- Telegram admin actions are accepted only from the registered admin chat and user.
+- OAuth clients receive separate grants and only the scopes approved through Telegram.
+- The MCP endpoint requires an OAuth access token.
+- The Telegram webhook requires the configured webhook secret.
+- The bot token remains a Worker secret and is never returned to the browser or MCP client.
 
-1. Browser to owner panel.
-2. MCP client to MCP resource server.
-3. Telegram webhook to Worker.
-4. Worker to Telegram Bot API.
-5. Worker to D1 and other explicitly approved storage.
+## OAuth behavior
 
-## Required controls
+The authorization server uses authorization code + PKCE S256, state, exact redirect URI matching, short-lived single-use authorization codes, scoped grants, token expiry and revocation.
 
-- One-time owner setup; no public account registration.
-- Secure owner password verification, server-side sessions, CSRF protection, secure cookie attributes and operator-controlled recovery.
-- OAuth authorization code with PKCE S256, exact redirect URI checks, resource/audience binding, token expiry and revocation.
-- Validate scopes and owner permissions on every tool call, not only during consent.
-- Keep bot token and webhook secret in Worker secrets.
-- Validate Telegram webhook secret before accepting updates.
-- Validate chat IDs, message structures, file sizes/types and all user-controlled values.
-- Apply request and operation rate controls; handle Telegram 429 responses safely.
-- Require explicit confirmation for destructive, administrative and bulk operations.
-- Redact tokens, authorization headers, cookies and sensitive message content from logs.
-- Use D1 migrations, transactions and bounded retention.
+## Admin behavior
 
-## Authorization separation
+There is no web dashboard, password login, owner-password hashing, browser session or browser consent form. The browser waiting page only polls the result of a Telegram approval request.
 
-Owner panel access is not equivalent to MCP client consent. Each client receives a separate grant and only the scopes approved by the owner. Read tools and write tools remain distinct.
+## Telegram behavior
 
-## Known Telegram limitations
-
-The bot cannot initiate a private conversation with a user who has not started it. The Bot API does not provide complete arbitrary chat history or a complete list of all historical group members. Observed data must be labeled with its source and timestamps.
+The bot uses the official Telegram Bot API. Menu actions are handled from Telegram inline-button callbacks. Message text is not stored as part of the observed update records.
