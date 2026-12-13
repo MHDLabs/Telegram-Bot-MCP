@@ -51,12 +51,12 @@ async function register(env, redirectUris = [REDIRECT]) {
   return response.json();
 }
 
-async function authorize(env, cookie, clientId, { verifier, scope = "telegram:read", state = "state-123" } = {}) {
+async function authorize(env, cookie, clientId, { verifier, scope = "telegram:read", state = "state-123", redirectUri = REDIRECT } = {}) {
   const challenge = await pkceChallenge(verifier);
   const params = new URLSearchParams({
     response_type: "code",
     client_id: clientId,
-    redirect_uri: REDIRECT,
+    redirect_uri: redirectUri,
     scope,
     state,
     code_challenge: challenge,
@@ -83,7 +83,7 @@ async function authorize(env, cookie, clientId, { verifier, scope = "telegram:re
         csrf_token: csrf,
         response_type: "code",
         client_id: clientId,
-        redirect_uri: REDIRECT,
+        redirect_uri: redirectUri,
         scope,
         state,
         code_challenge: challenge,
@@ -555,6 +555,68 @@ test("CIMD clients are fetched, validated, and can complete the flow", async () 
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("ChatGPT first-party CIMD is resolved locally without a Worker outbound fetch", async () => {
+  const env = await testEnv();
+  const cookie = await setupAndLogin(env);
+  const clientId = "https://chatgpt.com/oauth/client.json";
+  const redirectUri = "https://chatgpt.com/connector_platform_oauth_redirect";
+  const originalFetch = globalThis.fetch;
+  let metadataFetches = 0;
+  globalThis.fetch = async (url, init) => {
+    if (String(url).startsWith("https://chatgpt.com/oauth/")) {
+      metadataFetches += 1;
+      return new Response("Cloudflare challenge", { status: 403 });
+    }
+    return originalFetch(url, init);
+  };
+  try {
+    const verifier = randomToken(32);
+    const { code, redirect } = await authorize(env, cookie, clientId, { verifier, redirectUri });
+    assert.ok(code);
+    assert.equal(redirect.searchParams.get("iss"), ORIGIN);
+    assert.equal(metadataFetches, 0);
+
+    const row = await env.DB.prepare("SELECT client_type, redirect_uris FROM oauth_clients WHERE client_id = ?")
+      .bind(clientId).first();
+    assert.equal(row.client_type, "cimd");
+    assert.deepEqual(JSON.parse(row.redirect_uris), [redirectUri]);
+
+    const tokenResponse = await exchange(env, { code, verifier, clientId, redirectUri });
+    assert.equal(tokenResponse.status, 200);
+    const tokens = await tokenResponse.json();
+    assert.ok(tokens.access_token);
+    assert.ok(tokens.refresh_token);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("ChatGPT callback-specific CIMD IDs map only to their matching redirect", async () => {
+  const env = await testEnv();
+  const cookie = await setupAndLogin(env);
+  const callbackId = "Ab12_cd-34";
+  const clientId = "https://chatgpt.com/oauth/" + callbackId + "/client.json";
+  const redirectUri = "https://chatgpt.com/connector/oauth/" + callbackId;
+  const verifier = randomToken(32);
+  const { code } = await authorize(env, cookie, clientId, { verifier, redirectUri });
+  const tokenResponse = await exchange(env, { code, verifier, clientId, redirectUri });
+  assert.equal(tokenResponse.status, 200);
+  const row = await env.DB.prepare("SELECT redirect_uris FROM oauth_clients WHERE client_id = ?")
+    .bind(clientId).first();
+  assert.deepEqual(JSON.parse(row.redirect_uris), [redirectUri]);
+
+  const wrong = await worker.fetch(new Request(ORIGIN + "/oauth/authorize?" + new URLSearchParams({
+    response_type: "code",
+    client_id: clientId,
+    redirect_uri: "https://chatgpt.com/connector/oauth/another-id",
+    scope: "telegram:read",
+    state: "wrong-callback",
+    code_challenge: await pkceChallenge(randomToken(32)),
+    code_challenge_method: "S256",
+  })), env, {});
+  assert.equal(wrong.status, 400);
 });
 
 test("anonymous authorize requests do not cause an outbound CIMD fetch", async () => {
