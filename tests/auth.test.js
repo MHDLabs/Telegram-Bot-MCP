@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../src/index.js";
 import { testEnv } from "./helpers.js";
+import { csrfFailureReason, validateCsrf } from "../src/auth.js";
 
 const ORIGIN = "https://example.workers.dev";
 
@@ -114,6 +115,36 @@ test("login with a wrong password fails generically", async () => {
   const response = await login(env, "wrong-password-123");
   assert.equal(response.status, 401);
   assert.equal(response.headers.get("set-cookie"), null);
+});
+
+test("CSRF accepts same-origin, same-site, and user-initiated metadata only with a valid session token", () => {
+  const session = { csrf_token: "session-bound-csrf-token" };
+  const formData = { csrf_token: session.csrf_token };
+
+  for (const fetchSite of ["same-origin", "same-site", "none"]) {
+    const request = new Request(ORIGIN + "/oauth/authorize", {
+      method: "POST",
+      headers: { "sec-fetch-site": fetchSite },
+    });
+    assert.equal(csrfFailureReason(request, session, formData), null, fetchSite);
+    assert.equal(validateCsrf(request, session, formData), true, fetchSite);
+  }
+
+  const crossSite = new Request(ORIGIN + "/oauth/authorize", {
+    method: "POST",
+    headers: { "sec-fetch-site": "cross-site" },
+  });
+  assert.equal(csrfFailureReason(crossSite, session, formData), "cross_site_request");
+
+  const badOrigin = new Request(ORIGIN + "/oauth/authorize", {
+    method: "POST",
+    headers: { origin: "https://evil.example" },
+  });
+  assert.equal(csrfFailureReason(badOrigin, session, formData), "origin_mismatch");
+
+  const missingToken = new Request(ORIGIN + "/oauth/authorize", { method: "POST" });
+  assert.equal(csrfFailureReason(missingToken, session, {}), "missing_token");
+  assert.equal(csrfFailureReason(missingToken, session, { csrf_token: "wrong" }), "token_mismatch");
 });
 
 test("logout revokes the session and requires CSRF + Origin", async () => {
