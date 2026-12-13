@@ -4,6 +4,8 @@ All notable public changes to this project are documented here. Changes on `main
 
 ## Unreleased
 
+- Enable the Agents SDK-required `nodejs_compat` runtime flag and upload Worker source maps for production diagnostics.
+- Add a Wrangler configuration regression test and post-deploy smoke checks for health, root routing, D1-backed setup, OAuth discovery and anonymous MCP authorization.
 - Contain the legacy public MCP route: unauthenticated requests are rejected before tool execution.
 - Add D1 persistence, numbered migrations, a committed lockfile and reproducible installs with `npm ci`.
 - Add one-time owner bootstrap, PBKDF2-SHA256 password hashing, hashed server-side sessions, CSRF and Origin checks, login throttling and recovery.
@@ -13,7 +15,7 @@ All notable public changes to this project are documented here. Changes on `main
 - Add an owner dashboard for bot status, OAuth clients/grants, observed chats, updates, audit events and maintenance actions.
 - Add unit, security-regression and handler-level compatibility coverage; run both unit and compatibility checks in CI on Node.js 22 and 24.
 - Restrict post-login redirects to same-origin paths, ignore malformed cookie encodings, validate explicitly supplied OAuth grant/response metadata, and redact bot tokens echoed in Telegram error descriptions.
-- Keep production deployment behind a manual workflow dispatch. Live production, Telegram and third-party MCP client verification remain outstanding; see [EVIDENCE.md](EVIDENCE.md).
+- Keep production deployment behind a manual workflow dispatch. Live third-party MCP client, Telegram and current-commit deployment verification remain outstanding; see [EVIDENCE.md](EVIDENCE.md).
 
 ## [1.0.0] - 2026-12-10
 

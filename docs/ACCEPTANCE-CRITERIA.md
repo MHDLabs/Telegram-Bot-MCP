@@ -6,13 +6,16 @@ A criterion is complete only when its implementation, tests and documentation su
 
 - [x] Committed lockfile and reproducible dependency installation with `npm ci`.
 - [x] Syntax checks cover all application modules and deployment scripts.
-- [x] Node test suite covers authentication, crypto, dashboard, D1 setup, MCP tools, migrations, OAuth, validation, webhook, HTTP helpers and Telegram adapter behavior.
+- [x] Node test suite covers authentication, crypto, dashboard, D1 setup, MCP tools, migrations, OAuth, validation, webhook, HTTP helpers, Telegram adapter behavior and Wrangler runtime configuration.
 - [x] Handler-level compatibility checks exercise MCP JSON-RPC over local HTTP with D1 and Telegram test doubles.
 - [x] CI runs syntax/unit checks and compatibility checks on pushes to `main` and pull requests.
+- [x] Worker configuration enables the Agents SDK's required `nodejs_compat` flag and uploads source maps.
+- [x] The manual deploy workflow is configured to run live smoke checks after deployment.
 - [x] Ordinary pushes and pull requests do not deploy production.
 - [ ] A protected GitHub Environment with required reviewers gates production deployment.
 - [x] Fresh schema creation and repeated migration application are tested against the SQLite-backed D1 test adapter.
 - [ ] Fresh and upgrade migrations are verified against a live D1 database.
+- [ ] The corrected current Worker version passes the new post-deploy smoke checks.
 
 ## Owner experience
 
@@ -59,7 +62,7 @@ A criterion is complete only when its implementation, tests and documentation su
 - [x] Install, deploy, recovery, migration and rollback limitations are documented.
 - [ ] D1 backup and restore are verified end-to-end.
 - [ ] `npm audit` completes from an unrestricted network.
-- [ ] Production deployment, live smoke tests and rollback are verified.
+- [ ] Production deployment and rollback verified against the current commit.
 
 ## Release gate
 

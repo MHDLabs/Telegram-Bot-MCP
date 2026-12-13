@@ -31,6 +31,10 @@ npm run compat
 
 Never commit `.dev.vars` or any real secret. See [Testing](TESTING.md) for test coverage and limitations.
 
+## Worker runtime compatibility
+
+The Worker uses `agents@0.35.1` for MCP HTTP handling. Cloudflare's Agents SDK requires the `nodejs_compat` compatibility flag. It is enabled in `wrangler.jsonc`; keep it when changing the compatibility date or upgrading Agents. Source maps are uploaded so production exceptions can be mapped to source files during diagnosis.
+
 ## Create the D1 database
 
 `wrangler.jsonc` ships with a placeholder `database_id`. The manual deploy workflow creates `telegram-bot-mcp` when it does not exist: `scripts/ensure-d1.mjs` lists the account's D1 databases, creates the database if absent and writes its ID into the workflow workspace. The repository keeps the placeholder.
@@ -64,17 +68,19 @@ Production deployment is not automatic. The workflow `.github/workflows/deploy.y
 
 The manual trigger is the only deployment gate: a GitHub Environment with required reviewers is not configured. Treat every manual dispatch as a production change and configure environment protection before delegating deploy access.
 
-The workflow checks required repository secrets, prepares the Telegram token as a temporary secrets file, applies D1 migrations, deploys the Worker and removes the temporary file. It does not configure owner bootstrap, recovery or webhook secrets.
+The workflow checks required repository secrets, prepares the Telegram token as a temporary secrets file, applies D1 migrations, deploys the Worker, runs post-deploy smoke tests and removes the temporary file. The smoke tests check `/health`, root redirection, D1-backed `/setup`, OAuth discovery and the anonymous MCP authorization challenge. A deployment is marked successful only after these requests pass.
+
+It does not configure owner bootstrap, recovery or webhook secrets.
 
 After deployment:
 
-1. Verify `GET /health` returns the minimal service health response.
+1. Verify the deployment workflow's smoke-test step passed.
 2. Set `OWNER_BOOTSTRAP_SECRET`, `OWNER_RECOVERY_SECRET` and `TELEGRAM_WEBHOOK_SECRET` on the Worker.
 3. Open `/setup`, enter the bootstrap secret and choose an owner password of 12–256 characters.
 4. Log in at `/login` and inspect the owner dashboard at `/dashboard`.
 5. Connect an MCP client using the OAuth authorization flow.
 
-A successful CI run or Wrangler dry run is not proof of a live production deployment.
+A successful CI run or Wrangler dry run is not proof of a live production deployment. The post-deploy smoke test verifies the basic live routes, not a third-party MCP client or real Telegram delivery.
 
 ## Telegram webhook
 
@@ -110,6 +116,7 @@ Dashboard actions require an owner session, CSRF token and matching Origin:
 
 ## Troubleshooting
 
+- **1101 Worker threw exception:** check the deployment version and `wrangler tail`. The current project requires `nodejs_compat` for the Agents SDK; verify that the deployed version includes this flag. The deploy workflow's smoke tests should catch Worker exceptions on the root, D1-backed setup and MCP routes.
 - **401 on `/mcp`:** the token is missing, expired, revoked or has the wrong audience/scope. Repeat OAuth authorization in the MCP client.
 - **503 on `/webhook/telegram`:** `TELEGRAM_WEBHOOK_SECRET` is not set on the Worker.
 - **/setup says already configured:** an owner exists. Log in or use recovery.

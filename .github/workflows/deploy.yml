@@ -76,6 +76,11 @@ jobs:
             exit 1
           fi
           echo "worker_url=$worker_url" >> "$GITHUB_OUTPUT"
+      - name: Smoke test deployed Worker
+        if: steps.setup.outputs.configured == 'true'
+        env:
+          WORKER_URL: ${{ steps.deploy.outputs.worker_url }}
+        run: npm run smoke
       - name: Remove temporary deployment file
         if: always() && steps.setup.outputs.configured == 'true'
         run: rm -f .worker-secrets.json
@@ -85,13 +90,13 @@ jobs:
           WORKER_URL: ${{ steps.deploy.outputs.worker_url }}
         run: |
           {
-            echo "## Telegram Bot MCP deployed"
+            echo "## Telegram Bot MCP deployed and smoke-tested"
             echo
             echo "- Worker: $WORKER_URL"
             echo "- Health: $WORKER_URL/health"
             echo "- MCP: $WORKER_URL/mcp"
             echo
-            echo "The MCP endpoint requires OAuth authorization. Owner setup is at /setup."
+            echo "D1-backed routes, OAuth discovery and anonymous MCP authorization passed the post-deploy smoke test."
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Setup required
         if: steps.setup.outputs.configured != 'true'
