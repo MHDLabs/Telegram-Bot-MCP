@@ -12,6 +12,7 @@ const ALLOWED_METHODS = new Set([
   "getChat",
   "getChatMemberCount",
   "sendMessage",
+  "answerCallbackQuery",
   "sendRichMessage",
   "sendPhoto",
   "sendVideo",
