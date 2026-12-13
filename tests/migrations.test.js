@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { TestDb, freshDb } from "./helpers.js";
 import { applyMigrations, splitSqlStatements } from "../src/db.js";
-import { MIGRATION_SQL, MIGRATION_2_SQL } from "../src/migrations.js";
+import { MIGRATION_SQL, MIGRATION_2_SQL, MIGRATION_3_SQL } from "../src/migrations.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -33,9 +33,9 @@ test("migrations apply to a fresh database and are idempotent", async () => {
     .all();
   const names = new Set(tables.results.map((r) => r.name));
   for (const expected of [
-    "owner",
-    "owner_sessions",
-    "login_attempts",
+    "telegram_admin",
+    "oauth_pending_authorizations",
+    "telegram_menu_actions",
     "rate_limits",
     "oauth_clients",
     "oauth_grants",
@@ -55,7 +55,10 @@ test("migrations apply to a fresh database and are idempotent", async () => {
   assert.ok(columns.results.some((column) => column.name === "attempts"));
   assert.ok(columns.results.some((column) => column.name === "processing_at"));
   const versions = await db.prepare("SELECT version FROM _migrations").all();
-  assert.deepEqual(versions.results.map((r) => r.version), [1, 2]);
+  assert.deepEqual(versions.results.map((r) => r.version), [1, 2, 3]);
+  assert.equal(names.has("owner"), false);
+  assert.equal(names.has("owner_sessions"), false);
+  assert.equal(names.has("login_attempts"), false);
   db.close();
 });
 
@@ -66,7 +69,7 @@ test("runtime migration execution does not pass multi-line scripts to D1 exec", 
   };
   await applyMigrations(db);
   const versions = await db.prepare("SELECT version FROM _migrations").all();
-  assert.deepEqual(versions.results.map((r) => r.version), [1, 2]);
+  assert.deepEqual(versions.results.map((r) => r.version), [1, 2, 3]);
   db.close();
 });
 
@@ -81,6 +84,14 @@ test("bundled migration SQL matches migrations/0001_initial.sql", () => {
     "utf8",
   );
   assert.equal(MIGRATION_2_SQL, migration2OnDisk);
+});
+
+test("bundled migration 3 matches migrations/0003_telegram_admin.sql", () => {
+  const onDisk = fs.readFileSync(
+    path.join(here, "..", "migrations", "0003_telegram_admin.sql"),
+    "utf8",
+  );
+  assert.equal(MIGRATION_3_SQL, onDisk);
 });
 
 test("update_id uniqueness enforces webhook deduplication at the database level", async () => {
@@ -100,16 +111,3 @@ test("update_id uniqueness enforces webhook deduplication at the database level"
   db.close();
 });
 
-test("a second owner row is rejected", async () => {
-  const db = new TestDb();
-  await applyMigrations(db);
-  await db
-    .prepare("INSERT INTO owner (id, password_hash, created_at, updated_at) VALUES (1, 'x', 1, 1)")
-    .run();
-  await assert.rejects(
-    db
-      .prepare("INSERT INTO owner (id, password_hash, created_at, updated_at) VALUES (1, 'y', 1, 1)")
-      .run(),
-  );
-  db.close();
-});
