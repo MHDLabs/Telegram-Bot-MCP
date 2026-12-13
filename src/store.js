@@ -1,5 +1,5 @@
-// D1 storage operations. Only hashes of session, authorization-code,
-// access, and refresh tokens are stored; raw values never reach D1.
+// D1 storage operations. Only hashes of authorization codes and OAuth
+// tokens are stored; raw bearer values never reach D1.
 // Related multi-row mutations use D1 batch() for atomic commit/rollback.
 
 // The first private Telegram /start claims this single-user installation.
