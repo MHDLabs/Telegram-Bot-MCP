@@ -1,83 +1,80 @@
-// Server-rendered owner panel pages. No client-side JavaScript, no
-// secrets in markup, and every untrusted value is HTML-escaped.
+// Minimal browser UI: authorization waits here while the owner decides
+// inside the Telegram bot. There is no web-based owner panel or login.
 import { escapeHtml } from "./http.js";
 
-function page(title, body) {
-  return (
-    "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n" +
-    "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n" +
-    "<title>" + escapeHtml(title) + " — Telegram Bot MCP</title>\n" +
-    "<style>body{font-family:system-ui,sans-serif;max-width:720px;margin:2rem auto;padding:0 1rem;color:#111} " +
-    "h1{font-size:1.4rem} label{display:block;margin:.6rem 0} input,select,textarea{width:100%;padding:.45rem} " +
-    "button{padding:.5rem 1rem;margin-top:.6rem} .error{color:#8a0000} table{border-collapse:collapse;width:100%} " +
-    "td,th{border:1px solid #ccc;padding:.35rem;text-align:left;font-size:.9rem} code{word-break:break-all}</style>\n" +
-    "</head>\n<body>\n<h1>" + escapeHtml(title) + "</h1>\n" + body + "\n</body>\n</html>\n"
-  );
+export function errorPage(title, message) {
+  return `<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escapeHtml(title)}</title>
+<style>
+:root{color-scheme:dark}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#090b0d;color:#eef3f1;font:16px system-ui,sans-serif}
+main{width:min(92vw,440px);padding:28px;border:1px solid #252b2e;border-radius:18px;background:#111619;box-sizing:border-box}
+h1{font-size:20px;margin-top:0}p{color:#aab8b2;line-height:1.9}
+</style>
+</head>
+<body><main><h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p></main></body>
+</html>`;
 }
 
-export function setupPage({ error = null, bootstrapConfigured = true } = {}) {
-  const notice = bootstrapConfigured
-    ? "<p>One-time owner setup. This page closes permanently after a successful setup.</p>"
-    : "<p class=\"error\">The bootstrap secret is not configured on this Worker. Set OWNER_BOOTSTRAP_SECRET first.</p>";
-  const err = error ? "<p class=\"error\">" + escapeHtml(error) + "</p>" : "";
-  return page(
-    "Setup",
-    notice + err +
-      "<form method=\"post\" action=\"/setup\">" +
-      "<label>Bootstrap secret <input type=\"password\" name=\"bootstrap_secret\" autocomplete=\"off\" required></label>" +
-      "<label>New owner password (12–256 characters) <input type=\"password\" name=\"password\" autocomplete=\"new-password\" required></label>" +
-      "<label>Repeat password <input type=\"password\" name=\"password_confirm\" autocomplete=\"new-password\" required></label>" +
-      "<button type=\"submit\">Create owner</button></form>",
-  );
+export function authorizationWaitingPage(requestId) {
+  const id = JSON.stringify(requestId);
+  return `<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>تأیید اتصال</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:#090b0d;color:#eef3f1;font:16px system-ui,sans-serif}
+main{width:min(100%,440px);padding:32px 26px;text-align:center;border:1px solid #252b2e;border-radius:20px;background:#111619;box-shadow:0 18px 70px #0006}
+.spinner{width:38px;height:38px;margin:0 auto 22px;border:3px solid #34413b;border-top-color:#49f58a;border-radius:50%;animation:spin 1s linear infinite}
+h1{font-size:21px;margin:0 0 12px}p{margin:0;color:#aab8b2;line-height:1.9}
+#state{margin-top:22px;color:#49f58a;font-size:14px}
+@keyframes spin{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<main data-request-id=${escapeHtml(requestId)}>
+<div class="spinner" id="spinner"></div>
+<h1>در انتظار تأیید تلگرام</h1>
+<p>درخواست اتصال برای مدیر ارسال شد. این صفحه را نبندید؛ پس از تصمیم‌گیری، اتصال خودکار ادامه پیدا می‌کند.</p>
+<div id="state" aria-live="polite">منتظر پاسخ هستیم…</div>
+</main>
+<script>
+const requestId=${id};
+const state=document.getElementById("state");
+const spinner=document.getElementById("spinner");
+let finished=false;
+async function check(){
+  if(finished)return;
+  try{
+    const response=await fetch("/oauth/poll/"+encodeURIComponent(requestId),{cache:"no-store"});
+    const result=await response.json();
+    if(result.status==="pending")return;
+    if(result.status==="approved"){
+      finished=true;state.textContent="✅ دسترسی تأیید شد؛ در حال بازگشت…";
+      spinner.style.display="none";
+      setTimeout(()=>location.replace(result.redirect_url),850);return;
+    }
+    if(result.status==="denied"){
+      finished=true;state.textContent="❌ درخواست رد شد؛ در حال بازگشت…";
+      spinner.style.display="none";
+      setTimeout(()=>location.replace(result.redirect_url),850);return;
+    }
+    if(result.status==="expired"||result.status==="delivery_failed"){
+      finished=true;spinner.style.display="none";
+      state.textContent="درخواست منقضی شد. دوباره از برنامهٔ موردنظر تلاش کنید.";return;
+    }
+  }catch{}
 }
-
-export function loginPage({ error = null, next = "/dashboard" } = {}) {
-  const err = error ? "<p class=\"error\">" + escapeHtml(error) + "</p>" : "";
-  return page(
-    "Login",
-    err +
-      "<form method=\"post\" action=\"/login\">" +
-      "<input type=\"hidden\" name=\"next\" value=\"" + escapeHtml(next) + "\">" +
-      "<label>Password <input type=\"password\" name=\"password\" autocomplete=\"current-password\" required></label>" +
-      "<button type=\"submit\">Log in</button></form>",
-  );
+check();
+setInterval(check,1200);
+</script>
+</body>
+</html>`;
 }
-
-export function consentPage({ client, scopes, redirectUri, state, codeChallenge, resource, csrfToken, error = null }) {
-  const err = error ? "<p class=\"error\">" + escapeHtml(error) + "</p>" : "";
-  const scopeList = scopes
-    .map((s) => "<li><code>" + escapeHtml(s) + "</code></li>")
-    .join("");
-  return page(
-    "Authorize application",
-    err +
-      "<p>The application <strong>" + escapeHtml(client.display_name ?? client.client_id) + "</strong> " +
-      "requests access to your Telegram bot through this MCP server.</p>" +
-      "<p>Redirect target: <code>" + escapeHtml(redirectUri) + "</code></p>" +
-      "<p>Requested scopes:</p><ul>" + scopeList + "</ul>" +
-      "<p>Approval creates a grant for this client only. You can revoke it at any time from the dashboard.</p>" +
-      "<form method=\"post\" action=\"/oauth/authorize\">" +
-      "<input type=\"hidden\" name=\"csrf_token\" value=\"" + escapeHtml(csrfToken) + "\">" +
-      "<input type=\"hidden\" name=\"response_type\" value=\"code\">" +
-      "<input type=\"hidden\" name=\"client_id\" value=\"" + escapeHtml(client.client_id) + "\">" +
-      "<input type=\"hidden\" name=\"redirect_uri\" value=\"" + escapeHtml(redirectUri) + "\">" +
-      "<input type=\"hidden\" name=\"scope\" value=\"" + escapeHtml(scopes.join(" ")) + "\">" +
-      "<input type=\"hidden\" name=\"state\" value=\"" + escapeHtml(state) + "\">" +
-      "<input type=\"hidden\" name=\"code_challenge\" value=\"" + escapeHtml(codeChallenge) + "\">" +
-      "<input type=\"hidden\" name=\"code_challenge_method\" value=\"S256\">" +
-      "<input type=\"hidden\" name=\"resource\" value=\"" + escapeHtml(resource) + "\">" +
-      "<button type=\"submit\" name=\"action\" value=\"approve\">Approve</button> " +
-      "<button type=\"submit\" name=\"action\" value=\"deny\">Deny</button></form>",
-  );
-}
-
-export function errorPage(title, message, statusNote = null) {
-  return page(
-    title,
-    "<p class=\"error\">" + escapeHtml(message) + "</p>" +
-      (statusNote ? "<p>" + escapeHtml(statusNote) + "</p>" : "") +
-      "<p><a href=\"/dashboard\">Dashboard</a></p>",
-  );
-}
-
-export { page };
