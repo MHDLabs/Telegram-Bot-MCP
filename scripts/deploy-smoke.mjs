@@ -35,23 +35,17 @@ await expectStatus("health endpoint", health, [200]);
 const healthBody = await health.json();
 assert.equal(healthBody.ok, true, "health response must set ok=true");
 assert.equal(healthBody.service, "telegram-bot-mcp", "health response must identify the service");
-assert.equal(healthBody.schema, 2, "health response must report schema version 2");
+assert.equal(healthBody.schema, 3, "health response must report schema version 3");
 console.log("PASS health response shape");
 
 const root = await request("/");
-await expectStatus("root route initializes and redirects", root, [302]);
-const rootTarget = new URL(root.headers.get("location") ?? "/", base);
-assert.equal(rootTarget.origin, base.origin, "root redirect must stay on this Worker");
-assert.ok(["/setup", "/dashboard"].includes(rootTarget.pathname), "root must route to setup or dashboard");
-console.log("PASS root redirect target");
+await expectStatus("minimal root route", root, [200]);
+assert.match(await root.text(), /Manage this bot in Telegram/u);
+console.log("PASS web administration has been removed");
 
-const setup = await request("/setup");
-await expectStatus("D1-backed setup route", setup, [200, 302]);
-if (setup.status === 302) {
-  const setupTarget = new URL(setup.headers.get("location") ?? "/", base);
-  assert.equal(setupTarget.origin, base.origin, "setup redirect must stay on this Worker");
-  assert.equal(setupTarget.pathname, "/login", "completed setup must redirect to login");
-  console.log("PASS completed setup redirect");
+for (const path of ["/setup", "/login", "/dashboard", "/recover"]) {
+  const response = await request(path);
+  await expectStatus(path + " removed route", response, [404]);
 }
 
 for (const path of [
