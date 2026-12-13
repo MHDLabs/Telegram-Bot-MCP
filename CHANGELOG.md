@@ -4,6 +4,7 @@ All notable public changes to this project are documented here. Changes on `main
 
 ## Unreleased
 
+- Fix runtime D1 migrations by splitting SQL scripts into individual prepared statements instead of passing comment-prefixed multi-line scripts to `D1Database.exec()`.
 - Deploy production automatically on every push to `main`, retain manual `workflow_dispatch` redeploys, and require unit, compatibility and post-deploy smoke checks.
 - Enable the Agents SDK-required `nodejs_compat` runtime flag and upload Worker source maps for production diagnostics.
 - Add a Wrangler configuration regression test and post-deploy smoke checks for health, root routing, D1-backed setup, OAuth discovery and anonymous MCP authorization.

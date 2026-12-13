@@ -26,7 +26,7 @@ Coverage includes:
 - Same-origin redirect handling, HTML escaping, response headers, cookie parsing and request-body limits.
 - OAuth discovery, registration, redirect validation, consent, authorization-code exchange, token expiry, refresh rotation, replay detection and revocation.
 - MCP tool schemas, scope enforcement, confirmation gates, rate limits and Telegram method allowlisting.
-- D1 schema creation, migration idempotency and uniqueness constraints.
+- D1 schema creation, migration idempotency, SQL statement splitting and uniqueness constraints.
 - Webhook secret checks, body limits, duplicate updates and privacy of stored records.
 - Telegram API error handling, rate limits and bot-token redaction.
 - Wrangler configuration requirements, including the Agents SDK's `nodejs_compat` flag and source-map upload setting.

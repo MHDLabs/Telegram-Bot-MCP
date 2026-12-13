@@ -1,10 +1,8 @@
 // D1 access and migrations. Storage code uses only the D1 prepared-
-// statement interface (prepare/bind/first/all/run) plus exec, so the same
-// code runs against a real D1 binding in Workers and against the
-// node:sqlite adapter used by tests (see tests/helpers.js).
+// statement interface (prepare/bind/first/all/run), so the same code runs
+// against a real D1 binding in Workers and the node:sqlite test adapter.
 // The canonical SQL also lives in migrations/0001_initial.sql for
-// `wrangler d1 migrations apply`; tests/migrations.test.js asserts the
-// two copies are identical so they cannot drift.
+// `wrangler d1 migrations apply`; tests assert the two copies stay in sync.
 import { MIGRATION_SQL } from "./migrations.js";
 
 export const SCHEMA_VERSION = 1;
@@ -15,26 +13,128 @@ export function nowSeconds() {
   return Math.floor(Date.now() / 1000);
 }
 
-// Applies every migration that has not been applied yet. Idempotent:
-// re-running it against an applied database is a no-op. The baseline had
-// no D1 database at all, so migration 0001 is both the fresh-install and
-// the upgrade path.
+// D1's exec() splits multi-line scripts in a way that can submit comment-
+// only lines or partial SQL statements. Parse the migration into individual
+// SQLite statements and execute each through prepare().run() instead.
+// Quoted strings/identifiers and both SQL comment forms are handled so a
+// semicolon inside a value or comment never splits a statement.
+export function splitSqlStatements(sql) {
+  if (typeof sql !== "string") {
+    throw new TypeError("Migration SQL must be a string.");
+  }
+
+  const statements = [];
+  let statement = "";
+  let quote = null;
+  let lineComment = false;
+  let blockComment = false;
+
+  for (let i = 0; i < sql.length; i += 1) {
+    const char = sql[i];
+    const next = sql[i + 1];
+
+    if (lineComment) {
+      if (char === "\n") {
+        lineComment = false;
+        statement += " ";
+      }
+      continue;
+    }
+
+    if (blockComment) {
+      if (char === "*" && next === "/") {
+        blockComment = false;
+        statement += " ";
+        i += 1;
+      }
+      continue;
+    }
+
+    if (quote !== null) {
+      statement += char;
+      const closing = quote === "[" ? "]" : quote;
+      if (char === closing) {
+        if (next === closing && quote !== "[") {
+          statement += next;
+          i += 1;
+        } else {
+          quote = null;
+        }
+      }
+      continue;
+    }
+
+    if (char === "-" && next === "-") {
+      lineComment = true;
+      i += 1;
+      continue;
+    }
+    if (char === "/" && next === "*") {
+      blockComment = true;
+      i += 1;
+      continue;
+    }
+    if (char === "'" || char === '"' || char === "`" || char === "[") {
+      quote = char;
+      statement += char;
+      continue;
+    }
+    if (char === ";") {
+      const trimmed = statement.trim();
+      if (trimmed) statements.push(trimmed);
+      statement = "";
+      continue;
+    }
+
+    statement += char;
+  }
+
+  if (quote !== null) {
+    throw new Error("Migration SQL contains an unterminated quoted value or identifier.");
+  }
+  if (blockComment) {
+    throw new Error("Migration SQL contains an unterminated block comment.");
+  }
+
+  const trailing = statement.trim();
+  if (trailing) statements.push(trailing);
+  return statements;
+}
+
+// Applies every migration that has not been applied yet. Each statement is
+// sent separately because D1 prepared statements accept exactly one SQL
+// statement. DDL uses IF NOT EXISTS, so a partially applied migration can be
+// safely retried; its version row is written only after every statement works.
 export async function applyMigrations(db) {
-  await db.exec(
-    "CREATE TABLE IF NOT EXISTS _migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL)",
-  );
+  await db
+    .prepare(
+      "CREATE TABLE IF NOT EXISTS _migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL)",
+    )
+    .run();
+
   const rows = await db
     .prepare("SELECT version FROM _migrations ORDER BY version")
     .all();
   const applied = new Set((rows.results ?? []).map((r) => r.version));
+
   for (const migration of MIGRATIONS) {
     if (applied.has(migration.version)) continue;
-    await db.exec(migration.sql);
+
+    const statements = splitSqlStatements(migration.sql);
+    if (statements.length === 0) {
+      throw new Error("Migration " + migration.version + " contains no SQL statements.");
+    }
+
+    for (const statement of statements) {
+      await db.prepare(statement).run();
+    }
+
     await db
       .prepare("INSERT INTO _migrations (version, applied_at) VALUES (?, ?)")
       .bind(migration.version, nowSeconds())
       .run();
   }
+
   return applied.size + MIGRATIONS.filter((m) => !applied.has(m.version)).length;
 }
 

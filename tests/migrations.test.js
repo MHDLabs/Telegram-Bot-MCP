@@ -4,10 +4,27 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { TestDb, freshDb } from "./helpers.js";
-import { applyMigrations } from "../src/db.js";
+import { applyMigrations, splitSqlStatements } from "../src/db.js";
 import { MIGRATION_SQL } from "../src/migrations.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+
+test("migration SQL splitter ignores comments and semicolons inside quoted values", () => {
+  const sql = [
+    "-- a comment with a semicolon; it is not a statement",
+    "CREATE TABLE sample (value TEXT DEFAULT 'alpha;beta'); /* another ; comment */",
+    "INSERT INTO sample (value) VALUES ('-- not a comment; still text');",
+  ].join("\\n");
+  const statements = splitSqlStatements(sql);
+  assert.equal(statements.length, 2);
+  assert.match(statements[0], /^CREATE TABLE sample/u);
+  assert.match(statements[1], /'-- not a comment; still text'/u);
+});
+
+test("migration SQL rejects unterminated quotes and block comments", () => {
+  assert.throws(() => splitSqlStatements("SELECT 'unfinished"), /unterminated quoted/u);
+  assert.throws(() => splitSqlStatements("SELECT 1 /* unfinished"), /unterminated block comment/u);
+});
 
 test("migrations apply to a fresh database and are idempotent", async () => {
   const db = await freshDb();
@@ -33,7 +50,17 @@ test("migrations apply to a fresh database and are idempotent", async () => {
   ]) {
     assert.ok(names.has(expected), "missing table " + expected);
   }
-  // Re-applying must be a no-op, not an error.
+  await applyMigrations(db);
+  const versions = await db.prepare("SELECT version FROM _migrations").all();
+  assert.deepEqual(versions.results.map((r) => r.version), [1]);
+  db.close();
+});
+
+test("runtime migration execution does not pass multi-line scripts to D1 exec", async () => {
+  const db = new TestDb();
+  db.exec = () => {
+    throw new Error("D1 exec must not be used for migration scripts.");
+  };
   await applyMigrations(db);
   const versions = await db.prepare("SELECT version FROM _migrations").all();
   assert.deepEqual(versions.results.map((r) => r.version), [1]);

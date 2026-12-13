@@ -8,52 +8,46 @@ The M0–M7 implementation is on `main`. The current source includes owner authe
 
 The only published release remains **v1.0.0**, an older unauthenticated messaging prototype. It is not equivalent to the current source and must not be used for public or sensitive access.
 
-Last source revision covered by the recorded cross-version checks: `791576a0219ba198a436d94221ee101066a76081` (13 December 2026). The documentation-only follow-up `080af78b522da101d6df00a45a541016bcf50590` also passed CI in run [49140343943](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/49140343943).
+Latest source commit recorded here: `d48b7d9569dca991f29f379cc3b0608be4145460` (13 December 2026).
 
 ## Automated verification
 
-GitHub Actions run [49140178065](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/49140178065) passed on the code revision above.
+The latest CI checks passed on Node.js 22 and 24 for the production deployment workflow change:
+- `npm run check`: 83 tests passed before the migration correction.
+- `npm run compat`: 23 compatibility checks passed before the migration correction.
 
-| Check | Node.js 22 | Node.js 24 |
-| --- | ---: | ---: |
-| `npm run check` / `node --test` | 83 passed, 0 failed | 83 passed, 0 failed |
-| `npm run compat` | 23 passed, 0 failed | 23 passed, 0 failed |
-| Wrangler configuration regression tests | Passed | Passed |
+A new regression test and parser tests have been added alongside the D1 fix; their CI run is the verification gate for this commit.
 
-The configuration tests assert that `nodejs_compat` remains enabled, the compatibility date is sufficiently recent, source maps are uploaded, and the D1 binding and Worker entry point remain configured.
+## Production D1 migration incident — 13 December 2026
 
-The compatibility suite exercises the Worker fetch handler and MCP JSON-RPC HTTP transport using a SQLite-backed D1 test adapter and a stubbed Telegram API. It is not a Workerd deployment test, a real Telegram Bot API test or a third-party MCP client test.
+The automatic deployment run [49141507091](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/49141507091) deployed Worker Version ID `eccc4819-e682-4c34-811a-038ff047c298`. The health endpoint returned HTTP 200, but the root route returned HTTP 500.
 
-## Production 1101 incident — 13 December 2026
+Cloudflare runtime logs captured by the follow-up deployment run show the exact exception:
 
-GitHub Actions deployment run [49138888861](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/49138888861) deployed commit `f864c63ffc855b635262c77a44c338367e905f43` at 17:12 UTC.
+```text
+D1_EXEC_ERROR: Error in line 1:
+-- 0001: Initial schema. D1 is the source of truth.:
+incomplete input: SQLITE_ERROR
 
-- Worker: `https://telegram-bot-mcp.mahdi-ai-chat-bot-project.workers.dev`
-- Cloudflare Version ID: `8f191733-0c20-4fcc-b8a4-4a1a598f0d67`
-- The deployment log lists the `DB` D1 binding and `TELEGRAM_BOT_TOKEN` secret.
-- Wrangler reported that there were no pending D1 migrations.
-- The owner subsequently reported Error 1101 on the Worker root at 17:16:35 UTC (Ray ID `a6969e122e07d9ce`).
+at applyMigrations (src/db.js:32:5)
+at Object.fetch (src/index.js:99:7)
+```
 
-### Finding and correction
+The exception occurred in `db.exec(migration.sql)`, before `isSetupComplete()` or any redirect logic. The migration script begins with SQL comment lines and contains a multi-line schema. Cloudflare's D1 `exec()` API has a documented parser limitation/bug with some multi-line scripts and comment-only lines; a comparable Cloudflare issue reports the same `incomplete input` failure for multi-line migrations. See [D1 exec API guidance](https://developers.cloudflare.com/d1/worker-api/d1-database/) and [Cloudflare issue #8](https://github.com/cloudflare/developer-platform/issues/8).
 
-The deployed `wrangler.jsonc` did not enable `nodejs_compat`, while the project imports `createMcpHandler` from `agents/mcp/server` and depends on `agents@0.35.1`.
+### Correction
 
-Cloudflare's Agents documentation says the Agents SDK requires the `nodejs_compat` compatibility flag. This is the strongest identified explanation for the runtime exception. The deployment logs available during this review did not include the Worker invocation stack, so the exact exception has not been independently confirmed from Cloudflare runtime logs.
+Runtime migration handling now:
+- Parses the SQL script into individual statements, respecting quoted strings, quoted identifiers, line comments and block comments.
+- Executes each statement separately with `db.prepare(statement).run()`, avoiding multi-line script parsing by `D1Database.exec()`.
+- Records a migration version only after all statements succeed, while all current DDL remains idempotent with `IF NOT EXISTS`.
+- Tests comment handling, semicolons inside quoted values, malformed SQL comments/quotes, fresh installation and repeated application.
 
-The configuration was corrected on `main`:
-- Enable `compatibility_flags: ["nodejs_compat"]`.
-- Enable Worker source-map upload for better production stack traces.
-- Add a regression test that fails if the compatibility flag is removed.
-- Add a post-deploy smoke check for health, root redirect, D1-backed setup, OAuth discovery and the anonymous MCP challenge.
-
-A follow-up commit renamed the smoke script to keep Node's automatic test discovery from executing a live-deployment script during unit tests.
-
-The automatic deployment workflow is now configured to run on every push to `main`; it also retains manual `workflow_dispatch` redeploys. Each deployment run executes `npm run check`, `npm run compat`, D1 migrations, the Worker deploy and live smoke checks. The commit that introduces this trigger should itself start a production deployment. Verify that run and its smoke-test result before treating the 1101 incident as resolved.
+The same migration SQL file remains the source of truth for Wrangler remote migrations.
 
 ## Remaining owner-operated verification
 
-- Confirm the automatic deployment run triggered by this change completed and its post-deploy smoke test passed.
-- Inspect `wrangler tail` / Workers Logs if Error 1101 persists; the invocation exception stack is needed to confirm any remaining runtime issue.
+- Confirm the automatic deployment run for the migration correction completed and the complete live smoke test passed.
 - Complete OAuth authorization using a real third-party MCP client against the deployed Worker.
 - Verify bot identity, webhook delivery and outbound messages against a real Telegram bot.
 - Test D1 export, restore and rollback on a non-production database.

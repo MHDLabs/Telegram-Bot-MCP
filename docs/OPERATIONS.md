@@ -122,7 +122,8 @@ Dashboard actions require an owner session, CSRF token and matching Origin:
 
 ## Troubleshooting
 
-- **1101 Worker threw exception:** check the deployment version and `wrangler tail`. The current project requires `nodejs_compat` for the Agents SDK; verify that the deployed version includes this flag. The deploy workflow's smoke tests should catch Worker exceptions on the root, D1-backed setup and MCP routes.
+- **1101 Worker threw exception:** check the deployment version and `wrangler tail`. The current project requires `nodejs_compat` for the Agents SDK; verify that the deployed version includes this flag. The deploy workflow captures Worker runtime exceptions before smoke tests to include diagnostic stack traces in failed runs.
+- **D1 migration returns `incomplete input`:** runtime migrations execute each parsed SQL statement separately with `prepare().run()`. Do not pass comment-prefixed, multi-line migration scripts directly to `D1Database.exec()`.
 - **401 on `/mcp`:** the token is missing, expired, revoked or has the wrong audience/scope. Repeat OAuth authorization in the MCP client.
 - **503 on `/webhook/telegram`:** `TELEGRAM_WEBHOOK_SECRET` is not set on the Worker.
 - **/setup says already configured:** an owner exists. Log in or use recovery.
