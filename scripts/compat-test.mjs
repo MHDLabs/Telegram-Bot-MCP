@@ -1,21 +1,30 @@
-// Compatibility checks: exercises the real Worker fetch handler and
-// the real MCP transport (JSON-RPC over HTTP, through a local HTTP server
-// so Host/Origin handling matches real clients) against a D1-backed test
-// database, with the Telegram API stubbed. This is handler-level
-// compatibility, not a Workerd run and not a third-party MCP client test;
-// those remain owner-operated items (see EVIDENCE.md).
+// Compatibility checks: exercise the Worker fetch handler, Telegram
+// admin approval flow and MCP transport against a D1-backed test database.
+// This is handler-level compatibility, not a Workerd run or a third-party
+// live MCP client test.
 // Run with: npm run compat
 import http from "node:http";
 import worker from "../src/index.js";
 import { freshDb } from "../tests/helpers.js";
-import { pkceChallenge, randomToken } from "../src/crypto.js";
+import { pkceChallenge, randomToken, sha256Hex } from "../src/crypto.js";
+import {
+  createAccessToken,
+  createGrant,
+  createClient,
+  getTelegramAdmin,
+} from "../src/store.js";
 
 const ORIGIN = "https://example.workers.dev";
 const REDIRECT = "https://client.example/callback";
+const ADMIN_ID = 456789;
 
 let passed = 0;
 let failed = 0;
+let updateId = 9000;
+let messageId = 100;
+let mcpBaseUrl = null;
 const failures = [];
+const telegramCalls = [];
 
 function check(name, condition, extra = "") {
   if (condition) {
@@ -32,9 +41,151 @@ function form(body) {
   return new URLSearchParams(body).toString();
 }
 
-let mcpBaseUrl = null;
+function telegramStub(url, options = {}) {
+  const method = String(url).split("/").pop();
+  let body = {};
+  try { body = options.body ? JSON.parse(options.body) : {}; } catch {}
+  telegramCalls.push({ method, body });
 
-async function rpc(env, token, payload) {
+  let result;
+  if (method === "getMe") {
+    result = { id: 1, is_bot: true, first_name: "Bot", username: "testbot" };
+  } else if (method === "getWebhookInfo") {
+    result = { url: ORIGIN + "/webhook/telegram", pending_update_count: 0 };
+  } else if (method === "answerCallbackQuery") {
+    result = true;
+  } else if (method === "sendMessage") {
+    result = {
+      message_id: ++messageId,
+      chat: { id: body.chat_id ?? ADMIN_ID, type: "private" },
+      text: body.text ?? "",
+    };
+  } else if (method === "editMessageText") {
+    result = {
+      message_id: body.message_id ?? ++messageId,
+      chat: { id: body.chat_id ?? ADMIN_ID, type: "private" },
+      text: body.text ?? "",
+    };
+  } else {
+    result = { message_id: 7 };
+  }
+
+  return Promise.resolve(new Response(JSON.stringify({ ok: true, result }), {
+    status: 200,
+    headers: { "content-type": "application/json" },
+  }));
+}
+
+const db = await freshDb();
+const env = {
+  DB: db,
+  TELEGRAM_BOT_TOKEN: "test-bot-token",
+  TELEGRAM_WEBHOOK_SECRET: "test-webhook-secret",
+  __telegramFetch: telegramStub,
+};
+
+async function telegramUpdate(update) {
+  updateId += 1;
+  const response = await worker.fetch(
+    new Request(ORIGIN + "/webhook/telegram", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-telegram-bot-api-secret-token": env.TELEGRAM_WEBHOOK_SECRET,
+      },
+      body: JSON.stringify({ ...update, update_id: updateId }),
+    }),
+    env,
+    {},
+  );
+  return response;
+}
+
+async function registerClient(name = "Compat Client") {
+  const response = await worker.fetch(
+    new Request(ORIGIN + "/oauth/register", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ redirect_uris: [REDIRECT], client_name: name }),
+    }),
+    env,
+    {},
+  );
+  const client = await response.json();
+  check("dynamic client registration", response.status === 201 && typeof client.client_id === "string");
+  return client;
+}
+
+async function authorize(clientId, scope, state, verifier, decision = "approve") {
+  const challenge = await pkceChallenge(verifier);
+  const params = new URLSearchParams({
+    response_type: "code",
+    client_id: clientId,
+    redirect_uri: REDIRECT,
+    scope,
+    state,
+    code_challenge: challenge,
+    code_challenge_method: "S256",
+    resource: ORIGIN + "/mcp",
+  });
+  const waiting = await worker.fetch(
+    new Request(ORIGIN + "/oauth/authorize?" + params.toString()),
+    env,
+    {},
+  );
+  const html = await waiting.text();
+  const requestId = html.match(/data-request-id="([A-Za-z0-9_-]+)"/u)?.[1];
+  check("OAuth request is handed to Telegram and browser waits",
+    waiting.status === 200 && Boolean(requestId) &&
+      html.includes("در انتظار تأیید تلگرام") &&
+      telegramCalls.some((call) => call.method === "sendMessage" && String(call.body.text).includes(clientId)));
+  if (!requestId) return { response: waiting, html };
+
+  const action = decision === "deny" ? "d" : "a";
+  const callback = await telegramUpdate({
+    callback_query: {
+      id: "compat-callback-" + updateId,
+      from: { id: ADMIN_ID, first_name: "Owner" },
+      message: {
+        message_id: ++messageId,
+        chat: { id: ADMIN_ID, type: "private" },
+      },
+      data: "oa:" + action + ":" + requestId,
+    },
+  });
+  check("Telegram approval callback is accepted", callback.status === 200);
+
+  const poll = await worker.fetch(
+    new Request(ORIGIN + "/oauth/poll/" + requestId),
+    env,
+    {},
+  );
+  const result = await poll.json();
+  check("browser poll receives Telegram decision",
+    poll.status === 200 && result.status === (decision === "approve" ? "approved" : "denied"));
+  return { requestId, result, redirect: result.redirect_url ? new URL(result.redirect_url) : null };
+}
+
+async function exchangeCode(clientId, verifier, code) {
+  return worker.fetch(
+    new Request(ORIGIN + "/oauth/token", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: form({
+        grant_type: "authorization_code",
+        code,
+        redirect_uri: REDIRECT,
+        client_id: clientId,
+        code_verifier: verifier,
+        resource: ORIGIN + "/mcp",
+      }),
+    }),
+    env,
+    {},
+  );
+}
+
+async function rpc(token, payload) {
   const response = await fetch(mcpBaseUrl + "/mcp", {
     method: "POST",
     headers: {
@@ -46,64 +197,23 @@ async function rpc(env, token, payload) {
   });
   const text = await response.text();
   let data = null;
-  try {
-    data = JSON.parse(text);
-  } catch {
-    // SSE framing: take the last data: payload.
-    const lines = text.split("\n").filter((l) => l.startsWith("data:"));
+  try { data = JSON.parse(text); }
+  catch {
+    const lines = text.split("\n").filter((line) => line.startsWith("data:"));
     const last = lines[lines.length - 1];
     if (last) {
-      try {
-        data = JSON.parse(last.slice("data:".length).trim());
-      } catch {
-        data = null;
-      }
+      try { data = JSON.parse(last.slice("data:".length).trim()); } catch {}
     }
   }
   return { status: response.status, data, raw: text.slice(0, 300) };
 }
 
 async function main() {
-  const db = await freshDb();
-  const telegramCalls = [];
-  const telegramStub = async (url, options) => {
-    const method = String(url).split("/").pop();
-    const body = options?.body ? JSON.parse(options.body) : {};
-    telegramCalls.push({ method, body });
-    if (method === "getMe") {
-      return new Response(JSON.stringify({ ok: true, result: { id: 1, is_bot: true, first_name: "Bot", username: "testbot" } }), { headers: { "content-type": "application/json" } });
-    }
-    if (method === "getWebhookInfo") {
-      return new Response(JSON.stringify({ ok: true, result: { url: "", pending_update_count: 0 } }), { headers: { "content-type": "application/json" } });
-    }
-    return new Response(JSON.stringify({ ok: true, result: { message_id: 7 } }), { headers: { "content-type": "application/json" } });
-  };
-  const env = {
-    DB: db,
-    TELEGRAM_BOT_TOKEN: "test-bot-token",
-    OWNER_BOOTSTRAP_SECRET: "test-bootstrap-secret",
-    OWNER_RECOVERY_SECRET: "test-recovery-secret",
-    TELEGRAM_WEBHOOK_SECRET: "test-webhook-secret",
-    __telegramFetch: telegramStub,
-  };
-  const originalFetch = globalThis.fetch;
-  globalThis.fetch = async (url, options) => {
-    if (String(url).startsWith("https://api.telegram.org/")) {
-      return telegramStub(url, options);
-    }
-    return originalFetch(url, options);
-  };
-
-  // Local HTTP server so MCP requests carry a real Host header, as
-  // every real HTTP client and the Cloudflare edge do.
   const server = http.createServer(async (req, res) => {
     try {
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
       const body = Buffer.concat(chunks);
-      // Present the canonical origin (example.workers.dev) so audience
-      // binding matches the tokens issued in this run, while still
-      // carrying a real Host header like every HTTP client does.
       const headers = { ...req.headers, host: new URL(ORIGIN).host };
       const request = new Request(ORIGIN + req.url, {
         method: req.method,
@@ -118,289 +228,276 @@ async function main() {
       res.end(String(error?.message ?? error));
     }
   });
+
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   mcpBaseUrl = "http://127.0.0.1:" + server.address().port;
 
   try {
-    // 1. Health.
+    // 1. Health and root information.
     const health = await worker.fetch(new Request(ORIGIN + "/health"), env, {});
     const healthBody = await health.json();
-    check("1 health shape without secret disclosure", health.status === 200 && healthBody.ok === true && !("configured" in healthBody));
+    check("1 health shape and schema", health.status === 200 &&
+      healthBody.ok === true && healthBody.schema === 3 &&
+      !("configured" in healthBody));
 
-    // 2-5. Discovery metadata.
+    const root = await worker.fetch(new Request(ORIGIN + "/"), env, {});
+    check("2 root explains Telegram administration",
+      root.status === 200 && (await root.text()).includes("/menu"));
+
+    // 3. Removed owner panel routes.
+    let oldRoutesMissing = true;
+    for (const path of ["/setup", "/login", "/logout", "/dashboard", "/recover"]) {
+      const response = await worker.fetch(new Request(ORIGIN + path), env, {});
+      oldRoutesMissing = oldRoutesMissing && response.status === 404;
+    }
+    check("3 legacy web admin routes are removed", oldRoutesMissing);
+
+    // 4-7. Discovery metadata.
     const prm = await (await worker.fetch(new Request(ORIGIN + "/.well-known/oauth-protected-resource"), env, {})).json();
-    check("2 protected resource metadata (root)", prm.resource === ORIGIN + "/mcp" && prm.authorization_servers[0] === ORIGIN);
-    const prmMcp = await (await worker.fetch(new Request(ORIGIN + "/.well-known/oauth-protected-resource/mcp"), env, {})).json();
-    check("3 protected resource metadata (/mcp variant)", prmMcp.resource === ORIGIN + "/mcp");
+    check("4 protected resource metadata", prm.resource === ORIGIN + "/mcp" &&
+      prm.authorization_servers?.[0] === ORIGIN);
     const asm = await (await worker.fetch(new Request(ORIGIN + "/.well-known/oauth-authorization-server"), env, {})).json();
-    check("4 authorization server metadata (root + CIMD)", asm.issuer === ORIGIN &&
+    check("5 authorization server metadata", asm.issuer === ORIGIN &&
       asm.token_endpoint === ORIGIN + "/oauth/token" &&
       asm.registration_endpoint === ORIGIN + "/oauth/register" &&
       asm.client_id_metadata_document_supported === true &&
       asm.authorization_response_iss_parameter_supported === true);
+    const prmMcp = await (await worker.fetch(new Request(ORIGIN + "/.well-known/oauth-protected-resource/mcp"), env, {})).json();
     const asmMcp = await (await worker.fetch(new Request(ORIGIN + "/.well-known/oauth-authorization-server/mcp"), env, {})).json();
-    check("5 authorization server metadata (/mcp variant)", asmMcp.issuer === ORIGIN);
+    check("6 /mcp metadata variants", prmMcp.resource === ORIGIN + "/mcp" && asmMcp.issuer === ORIGIN);
 
-    // 6. Unauthenticated MCP challenge.
+    // 7. Anonymous MCP challenge.
     const anon = await worker.fetch(
       new Request(ORIGIN + "/mcp", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }),
-      env, {},
+      env,
+      {},
     );
-    check("6 unauthenticated /mcp 401 + WWW-Authenticate challenge", anon.status === 401 && (anon.headers.get("www-authenticate") ?? "").includes("oauth-protected-resource"));
+    check("7 anonymous MCP requests are rejected",
+      anon.status === 401 &&
+      (anon.headers.get("www-authenticate") ?? "").includes("oauth-protected-resource"));
 
-    // 7. Dynamic client registration.
-    const reg = await worker.fetch(
-      new Request(ORIGIN + "/oauth/register", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ redirect_uris: [REDIRECT], client_name: "Compat Client" }),
-      }),
-      env, {},
-    );
-    const client = await reg.json();
-    check("7 dynamic client registration", reg.status === 201 && typeof client.client_id === "string");
-
-    // 8. Authorize without a session redirects to login.
-    const verifier = randomToken(32);
-    const challenge = await pkceChallenge(verifier);
-    const authParams = new URLSearchParams({
-      response_type: "code", client_id: client.client_id, redirect_uri: REDIRECT,
-      scope: "telegram:read telegram:send", state: "compat-state",
-      code_challenge: challenge, code_challenge_method: "S256", resource: ORIGIN + "/mcp",
+    // 8. First private /start claims the Telegram admin.
+    const started = await telegramUpdate({
+      message: {
+        message_id: ++messageId,
+        chat: { id: ADMIN_ID, type: "private" },
+        from: { id: ADMIN_ID, first_name: "Owner" },
+        text: "/start",
+      },
     });
-    const noSession = await worker.fetch(new Request(ORIGIN + "/oauth/authorize?" + authParams.toString()), env, {});
-    check("8 authorize without session redirects to login", noSession.status === 302 && (noSession.headers.get("location") ?? "").includes("/login"));
+    const admin = await getTelegramAdmin(db);
+    check("8 first private /start registers the admin",
+      started.status === 200 && String(admin?.chat_id) === String(ADMIN_ID) &&
+      telegramCalls.some((call) => call.method === "sendMessage" &&
+        String(call.body.text).includes("ربات مدیریت آماده است")));
 
-    // 9. Setup + login.
-    const setup = await worker.fetch(
-      new Request(ORIGIN + "/setup", {
-        method: "POST",
-        headers: { "content-type": "application/x-www-form-urlencoded" },
-        body: form({ bootstrap_secret: "test-bootstrap-secret", password: "a-strong-password-123", password_confirm: "a-strong-password-123" }),
-      }),
-      env, {},
-    );
-    const loggedIn = await worker.fetch(
-      new Request(ORIGIN + "/login", {
-        method: "POST",
-        headers: { "content-type": "application/x-www-form-urlencoded" },
-        body: form({ password: "a-strong-password-123", next: "/dashboard" }),
-      }),
-      env, {},
-    );
-    const cookie = (loggedIn.headers.get("set-cookie") ?? "").split(";")[0];
-    check("9 setup and login", setup.status === 302 && loggedIn.status === 302 && cookie.startsWith("session="));
+    // 9. /menu reopens the interactive menu.
+    const menu = await telegramUpdate({
+      message: {
+        message_id: ++messageId,
+        chat: { id: ADMIN_ID, type: "private" },
+        from: { id: ADMIN_ID },
+        text: "/menu",
+      },
+    });
+    check("9 Telegram /menu returns interactive controls",
+      menu.status === 200 && telegramCalls.some((call) =>
+        call.method === "sendMessage" &&
+        Array.isArray(call.body.reply_markup?.inline_keyboard)));
 
-    // 10. Consent issues a code bound to state.
-    const consentPage = await worker.fetch(new Request(ORIGIN + "/oauth/authorize?" + authParams.toString(), { headers: { cookie } }), env, {});
-    const consentHtml = await consentPage.text();
-    const csrf = (consentHtml.match(/name="csrf_token" value="([^"]+)"/u) ?? [])[1];
-    const approved = await worker.fetch(
-      new Request(ORIGIN + "/oauth/authorize", {
-        method: "POST",
-        headers: { cookie, origin: ORIGIN, "content-type": "application/x-www-form-urlencoded" },
-        body: form({
-          csrf_token: csrf, response_type: "code", client_id: client.client_id,
-          redirect_uri: REDIRECT, scope: "telegram:read telegram:send", state: "compat-state",
-          code_challenge: challenge, code_challenge_method: "S256",
-          resource: ORIGIN + "/mcp", action: "approve",
-        }),
-      }),
-      env, {},
-    );
-    const redirectUrl = new URL(approved.headers.get("location"));
-    const code = redirectUrl.searchParams.get("code");
-    check("10 consent issues authorization code with state", approved.status === 302 && Boolean(code) && redirectUrl.searchParams.get("state") === "compat-state");
+    // 10. Client registration.
+    const client = await registerClient();
+    const initialVerifier = randomToken(32);
+    const approved = await authorize(client.client_id, "telegram:read telegram:send", "compat-state", initialVerifier);
+    const code = approved.redirect?.searchParams.get("code");
+    check("10 approval returns authorization code and state",
+      Boolean(code) &&
+      approved.redirect.searchParams.get("state") === "compat-state" &&
+      approved.redirect.searchParams.get("iss") === ORIGIN);
 
     // 11. Token exchange.
-    const exchanged = await worker.fetch(
-      new Request(ORIGIN + "/oauth/token", {
-        method: "POST",
-        headers: { "content-type": "application/x-www-form-urlencoded" },
-        body: form({
-          grant_type: "authorization_code", code, redirect_uri: REDIRECT,
-          client_id: client.client_id, code_verifier: verifier, resource: ORIGIN + "/mcp",
-        }),
-      }),
-      env, {},
-    );
+    const exchanged = await exchangeCode(client.client_id, initialVerifier, code);
     const tokens = await exchanged.json();
-    check("11 token exchange issues access + refresh tokens", exchanged.status === 200 && tokens.token_type === "Bearer" && Boolean(tokens.refresh_token));
+    check("11 token exchange issues access and refresh tokens",
+      exchanged.status === 200 && tokens.token_type === "Bearer" &&
+      Boolean(tokens.access_token) && Boolean(tokens.refresh_token));
 
     // 12. MCP initialize over JSON-RPC.
-    const init = await rpc(env, tokens.access_token, {
+    const init = await rpc(tokens.access_token, {
       jsonrpc: "2.0", id: 1, method: "initialize",
-      params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "compat", version: "1.0.0" } },
+      params: {
+        protocolVersion: "2025-06-18",
+        capabilities: {},
+        clientInfo: { name: "compat", version: "1.0.0" },
+      },
     });
-    const initResult = init.data?.result ?? {};
-    check("12 MCP initialize over HTTP transport", init.status === 200 && Boolean(initResult.serverInfo) && Boolean(initResult.capabilities?.tools), init.raw);
+    check("12 MCP initialize over HTTP transport",
+      init.status === 200 && Boolean(init.data?.result?.serverInfo) &&
+      Boolean(init.data?.result?.capabilities?.tools), init.raw);
 
-    // 13. tools/list returns the 18 tools.
-    const listed = await rpc(env, tokens.access_token, { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
-    const toolNames = (listed.data?.result?.tools ?? []).map((t) => t.name);
-    check("13 tools/list returns 18 tools", toolNames.length === 18, "got " + toolNames.length + ": " + toolNames.join(","));
+    // 13. tools/list.
+    const listed = await rpc(tokens.access_token, {
+      jsonrpc: "2.0", id: 2, method: "tools/list", params: {},
+    });
+    const toolNames = (listed.data?.result?.tools ?? []).map((tool) => tool.name);
+    check("13 tools/list returns 18 tools", toolNames.length === 18,
+      "got " + toolNames.length + ": " + toolNames.join(","));
 
-    // 14. Tool call through the transport sends via the stubbed Telegram API.
-    const called = await rpc(env, tokens.access_token, {
+    // 14. Tool call through the real MCP transport.
+    const called = await rpc(tokens.access_token, {
       jsonrpc: "2.0", id: 3, method: "tools/call",
       params: { name: "send_message", arguments: { chat_id: "123", text: "compat hello" } },
     });
     const callText = called.data?.result?.content?.[0]?.text ?? "";
-    check("14 tools/call send_message succeeds via the Telegram API", called.status === 200 && callText.includes("Message ID: 7") && !called.data?.result?.isError && telegramCalls.some((c) => c.method === "sendMessage"), called.raw);
+    check("14 send_message reaches Telegram through MCP",
+      called.status === 200 && callText.includes("Message ID: 7") &&
+      !called.data?.result?.isError &&
+      telegramCalls.some((call) => call.method === "sendMessage"), called.raw);
 
-    // 15. Read-only token cannot send.
+    // 15. Denial path.
+    const deniedVerifier = randomToken(32);
+    const denied = await authorize(client.client_id, "telegram:read", "denied-state", deniedVerifier, "deny");
+    check("15 Telegram Deny returns access_denied",
+      denied.redirect?.searchParams.get("error") === "access_denied" &&
+      denied.redirect.searchParams.get("state") === "denied-state" &&
+      !denied.redirect.searchParams.has("code"));
+
+    // 16. Read-only token cannot send.
     const readVerifier = randomToken(32);
-    const readChallenge = await pkceChallenge(readVerifier);
-    const readParams = new URLSearchParams({
-      response_type: "code", client_id: client.client_id, redirect_uri: REDIRECT,
-      scope: "telegram:read", state: "read-state",
-      code_challenge: readChallenge, code_challenge_method: "S256", resource: ORIGIN + "/mcp",
-    });
-    const readConsent = await worker.fetch(new Request(ORIGIN + "/oauth/authorize?" + readParams.toString(), { headers: { cookie } }), env, {});
-    const readCsrf = ((await readConsent.text()).match(/name="csrf_token" value="([^"]+)"/u) ?? [])[1];
-    const readApproved = await worker.fetch(
-      new Request(ORIGIN + "/oauth/authorize", {
-        method: "POST",
-        headers: { cookie, origin: ORIGIN, "content-type": "application/x-www-form-urlencoded" },
-        body: form({
-          csrf_token: readCsrf, response_type: "code", client_id: client.client_id,
-          redirect_uri: REDIRECT, scope: "telegram:read", state: "read-state",
-          code_challenge: readChallenge, code_challenge_method: "S256",
-          resource: ORIGIN + "/mcp", action: "approve",
-        }),
-      }),
-      env, {},
-    );
-    const readCode = new URL(readApproved.headers.get("location")).searchParams.get("code");
-    const readExchanged = await worker.fetch(
-      new Request(ORIGIN + "/oauth/token", {
-        method: "POST",
-        headers: { "content-type": "application/x-www-form-urlencoded" },
-        body: form({
-          grant_type: "authorization_code", code: readCode, redirect_uri: REDIRECT,
-          client_id: client.client_id, code_verifier: readVerifier, resource: ORIGIN + "/mcp",
-        }),
-      }),
-      env, {},
-    );
-    const readTokens = await readExchanged.json();
-    const denied = await rpc(env, readTokens.access_token, {
+    const read = await authorize(client.client_id, "telegram:read", "read-state", readVerifier);
+    const readCode = read.redirect?.searchParams.get("code");
+    const readExchange = await exchangeCode(client.client_id, readVerifier, readCode);
+    const readTokens = await readExchange.json();
+    const deniedTool = await rpc(readTokens.access_token, {
       jsonrpc: "2.0", id: 4, method: "tools/call",
       params: { name: "send_message", arguments: { chat_id: "123", text: "must not send" } },
     });
-    check("15 read-only token cannot invoke send tools", denied.data?.result?.isError === true, denied.raw);
+    check("16 read-only scope cannot invoke send_message",
+      deniedTool.data?.result?.isError === true, deniedTool.raw);
 
-    // 16-17. Refresh rotation + replay.
+    // 17. Refresh rotation and replay.
     const refreshed = await worker.fetch(
       new Request(ORIGIN + "/oauth/token", {
         method: "POST",
         headers: { "content-type": "application/x-www-form-urlencoded" },
-        body: form({ grant_type: "refresh_token", refresh_token: tokens.refresh_token, client_id: client.client_id }),
+        body: form({
+          grant_type: "refresh_token",
+          refresh_token: tokens.refresh_token,
+          client_id: client.client_id,
+        }),
       }),
-      env, {},
+      env,
+      {},
     );
     const rotated = await refreshed.json();
-    check("16 refresh rotates tokens", refreshed.status === 200 && rotated.refresh_token !== tokens.refresh_token);
+    check("17 refresh token rotation succeeds",
+      refreshed.status === 200 && rotated.refresh_token !== tokens.refresh_token);
     const replay = await worker.fetch(
       new Request(ORIGIN + "/oauth/token", {
         method: "POST",
         headers: { "content-type": "application/x-www-form-urlencoded" },
-        body: form({ grant_type: "refresh_token", refresh_token: tokens.refresh_token, client_id: client.client_id }),
+        body: form({
+          grant_type: "refresh_token",
+          refresh_token: tokens.refresh_token,
+          client_id: client.client_id,
+        }),
       }),
-      env, {},
+      env,
+      {},
     );
-    check("17 refresh replay is rejected", replay.status === 400);
+    check("18 refresh-token replay is rejected", replay.status === 400);
 
-    // 18. Revocation.
+    // 19. Token revocation.
     const revoked = await worker.fetch(
       new Request(ORIGIN + "/oauth/revoke", {
         method: "POST",
         headers: { "content-type": "application/x-www-form-urlencoded" },
-        body: form({ token: rotated.access_token, token_type_hint: "access_token", client_id: client.client_id }),
+        body: form({
+          token: readTokens.access_token,
+          token_type_hint: "access_token",
+          client_id: client.client_id,
+        }),
       }),
-      env, {},
+      env,
+      {},
     );
     const afterRevoke = await worker.fetch(
       new Request(ORIGIN + "/mcp", {
         method: "POST",
-        headers: { authorization: "Bearer " + rotated.access_token },
+        headers: { authorization: "Bearer " + readTokens.access_token },
         body: "{}",
       }),
-      env, {},
+      env,
+      {},
     );
-    check("18 revoked access token is rejected", revoked.status === 200 && afterRevoke.status === 401);
+    check("19 revoked access token is rejected",
+      revoked.status === 200 && afterRevoke.status === 401);
 
-    // 19-20. Webhook.
-    const update = {
-      update_id: 9001,
+    // 20-21. Webhook delivery and duplicate suppression.
+    const webhookUpdate = {
       message: {
-        message_id: 1, date: 1700000000, text: "compat",
+        message_id: 77,
+        date: 1700000000,
+        text: "compat webhook",
         chat: { id: 123, type: "private", username: "ada" },
         from: { id: 123, first_name: "Ada", username: "ada" },
       },
     };
-    const hook = await worker.fetch(
+    const accepted = await telegramUpdate(webhookUpdate);
+    const duplicate = await worker.fetch(
       new Request(ORIGIN + "/webhook/telegram", {
         method: "POST",
-        headers: { "content-type": "application/json", "x-telegram-bot-api-secret-token": "test-webhook-secret" },
-        body: JSON.stringify(update),
+        headers: {
+          "content-type": "application/json",
+          "x-telegram-bot-api-secret-token": env.TELEGRAM_WEBHOOK_SECRET,
+        },
+        body: JSON.stringify({ ...webhookUpdate, update_id: updateId }),
       }),
-      env, {},
+      env,
+      {},
     );
-    const hookDup = await worker.fetch(
+    const duplicateBody = await duplicate.json();
+    check("20 webhook accepts and deduplicates updates",
+      accepted.status === 200 && duplicateBody.duplicate === true);
+    const wrongSecret = await worker.fetch(
       new Request(ORIGIN + "/webhook/telegram", {
         method: "POST",
-        headers: { "content-type": "application/json", "x-telegram-bot-api-secret-token": "test-webhook-secret" },
-        body: JSON.stringify(update),
+        headers: {
+          "content-type": "application/json",
+          "x-telegram-bot-api-secret-token": "wrong",
+        },
+        body: JSON.stringify({ ...webhookUpdate, update_id: updateId + 1 }),
       }),
-      env, {},
+      env,
+      {},
     );
-    const hookDupBody = await hookDup.json();
-    check("19 webhook persists and deduplicates updates", hook.status === 200 && hookDupBody.duplicate === true);
-    const hookBad = await worker.fetch(
-      new Request(ORIGIN + "/webhook/telegram", {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-telegram-bot-api-secret-token": "wrong" },
-        body: JSON.stringify({ ...update, update_id: 9002 }),
-      }),
-      env, {},
-    );
-    check("20 webhook rejects a wrong secret", hookBad.status === 401);
+    check("21 webhook rejects an incorrect secret", wrongSecret.status === 401);
 
-    // 21-22. Dashboard.
-    const dash = await worker.fetch(new Request(ORIGIN + "/dashboard", { headers: { cookie } }), env, {});
-    const dashHtml = await dash.text();
-    check("21 dashboard shows the registered client", dash.status === 200 && dashHtml.includes("Compat Client"));
-    const dashCsrf = (dashHtml.match(/name="csrf_token" value="([^"]+)"/u) ?? [])[1];
-    const grants = await db.prepare("SELECT id FROM oauth_grants ORDER BY consented_at DESC LIMIT 1").first();
-    const revokeAction = await worker.fetch(
-      new Request(ORIGIN + "/dashboard/action", {
-        method: "POST",
-        headers: { cookie, origin: ORIGIN, "content-type": "application/x-www-form-urlencoded" },
-        body: form({ csrf_token: dashCsrf, action: "revoke_grant", grant_id: grants.id }),
-      }),
-      env, {},
-    );
-    const afterGrantRevoke = await worker.fetch(
-      new Request(ORIGIN + "/mcp", {
-        method: "POST",
-        headers: { authorization: "Bearer " + rotated.refresh_token },
-        body: "{}",
-      }),
-      env, {},
-    );
-    check("22 dashboard grant revocation is enforced", revokeAction.status === 302 && afterGrantRevoke.status === 401);
-
-    // 23. Wrong-audience token.
-    const { sha256Hex } = await import("../src/crypto.js");
-    const { createAccessToken, createGrant, createClient } = await import("../src/store.js");
+    // 22. Wrong-audience token.
     const now = Math.floor(Date.now() / 1000);
-    await createClient(db, { clientId: "compat-other", displayName: "Other", redirectUris: [REDIRECT], clientType: "public", createdAt: now });
-    await createGrant(db, { id: "grant-other", clientId: "compat-other", scopes: "telegram:read", resource: "https://other.example/mcp", consentedAt: now });
+    await createClient(db, {
+      clientId: "compat-other",
+      displayName: "Other",
+      redirectUris: [REDIRECT],
+      clientType: "public",
+      createdAt: now,
+    });
+    await createGrant(db, {
+      id: "grant-other",
+      clientId: "compat-other",
+      scopes: "telegram:read",
+      resource: "https://other.example/mcp",
+      consentedAt: now,
+    });
     const foreign = randomToken();
     await createAccessToken(db, {
-      tokenHash: await sha256Hex(foreign), grantId: "grant-other", clientId: "compat-other",
-      audience: "https://other.example/mcp", scopes: "telegram:read", issuedAt: now, expiresAt: now + 600,
+      tokenHash: await sha256Hex(foreign),
+      grantId: "grant-other",
+      clientId: "compat-other",
+      audience: "https://other.example/mcp",
+      scopes: "telegram:read",
+      issuedAt: now,
+      expiresAt: now + 600,
     });
     const foreignCall = await worker.fetch(
       new Request(ORIGIN + "/mcp", {
@@ -408,11 +505,11 @@ async function main() {
         headers: { authorization: "Bearer " + foreign },
         body: "{}",
       }),
-      env, {},
+      env,
+      {},
     );
-    check("23 token for another audience is rejected", foreignCall.status === 401);
+    check("22 token for another audience is rejected", foreignCall.status === 401);
   } finally {
-    globalThis.fetch = originalFetch;
     await new Promise((resolve) => server.close(resolve));
     db.close();
   }
