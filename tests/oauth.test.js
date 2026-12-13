@@ -615,7 +615,7 @@ test("ChatGPT callback-specific CIMD IDs map only to their matching redirect", a
     state: "wrong-callback",
     code_challenge: await pkceChallenge(randomToken(32)),
     code_challenge_method: "S256",
-  })), env, {});
+  }), { headers: { cookie } }), env, {});
   assert.equal(wrong.status, 400);
 });
 
