@@ -72,6 +72,29 @@ export async function deleteTelegramMenuAction(db, id) {
   await db.prepare("DELETE FROM telegram_menu_actions WHERE id = ?").bind(id).run();
 }
 
+// Fixed-window counter shared by registration and MCP request paths.
+export async function checkRateLimit(db, key, limit, windowSeconds, now) {
+  await db.prepare("DELETE FROM rate_limits WHERE window_start < ?")
+    .bind(now - 86400).run();
+  const result = await db.prepare(
+    "INSERT INTO rate_limits (key, window_start, count) VALUES (?, ?, 1) " +
+    "ON CONFLICT(key) DO UPDATE SET " +
+    "window_start = CASE WHEN rate_limits.window_start + ? <= ? THEN excluded.window_start ELSE rate_limits.window_start END, " +
+    "count = CASE WHEN rate_limits.window_start + ? <= ? THEN 1 ELSE rate_limits.count + 1 END " +
+    "WHERE rate_limits.window_start + ? <= ? OR rate_limits.count < ?",
+  ).bind(
+    key, now,
+    windowSeconds, now,
+    windowSeconds, now,
+    windowSeconds, now, limit,
+  ).run();
+  return (result.meta?.changes ?? 0) === 1;
+}
+
+export async function clearRateLimit(db, key) {
+  await db.prepare("DELETE FROM rate_limits WHERE key = ?").bind(key).run();
+}
+
 export async function listClients(db, limit = 100) {
   const result = await db.prepare("SELECT * FROM oauth_clients ORDER BY created_at DESC LIMIT ?")
     .bind(limit).all();
