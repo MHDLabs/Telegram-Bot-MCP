@@ -72,4 +72,4 @@ Cover metadata correctness, PKCE S256, state mismatch, invalid or reused authori
 Before implementation, compare this design with the current MCP authorization specification and the client interoperability targets. Record any deliberate deviation and its compatibility impact. Do not claim conformance solely because the endpoints exist.
 
 
-Browser CSRF validation always requires a session-bound token. When present, Origin must exactly match the Worker origin and Sec-Fetch-Site must be same-origin. Origin may be absent for embedded or privacy-focused user agents; this remains protected by the session-bound token and SameSite=Lax session cookie, while any explicit cross-origin or cross-site signal is rejected.
+Browser CSRF validation always requires a session-bound token. When present, Origin must exactly match the Worker origin. Sec-Fetch-Site rejects "cross-site" and unknown values; "same-origin", "same-site" and "none" are accepted only with the valid session-bound token. Origin may be absent for embedded or privacy-focused user agents. SameSite=Lax remains defense in depth, not a substitute for token validation.
