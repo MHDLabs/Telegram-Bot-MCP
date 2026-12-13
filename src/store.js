@@ -302,11 +302,9 @@ export async function createTokenPair(db, access, refresh, audit) {
       .bind(refresh.tokenHash, refresh.grantId, refresh.clientId, refresh.familyId, refresh.audience, refresh.scopes, refresh.issuedAt, refresh.expiresAt),
   ];
   if (audit) statements.push(db.prepare(
-    "INSERT INTO audit_events (event_type, actor, target, outcome, metadata, created_at) " +
-    "SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (" +
-    "SELECT 1 FROM oauth_refresh_tokens WHERE token_hash = ? AND replaced_by_hash = ? AND revoked_at = ?)",
+    "INSERT INTO audit_events (event_type, actor, target, outcome, metadata, created_at) VALUES (?, ?, ?, ?, ?, ?)",
   ).bind(audit.eventType, audit.actor, audit.target ?? null, audit.outcome,
-    audit.metadata ? JSON.stringify(audit.metadata) : null, audit.createdAt, oldHash, newHash, now));
+    audit.metadata ? JSON.stringify(audit.metadata) : null, audit.createdAt));
   const results = await db.batch(statements);
   if (results.slice(0,2).some((r) => (r.meta?.changes ?? 0) !== 1)) throw new Error("Token pair persistence failed.");
 }
