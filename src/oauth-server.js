@@ -183,7 +183,7 @@ export async function fetchClientMetadata(documentUrl, fetchFn = fetch) {
   if (!/^https:\/\//iu.test(documentUrl) ||
       url.protocol !== "https:" || url.pathname === "/" ||
       documentUrl.includes("#") || authority.includes("@") ||
-      rawPath === "" || hasDotSegment || url.username || url.password ||
+      rawPath === "" || url.search !== "" || hasDotSegment || url.username || url.password ||
       isLoopbackOrPrivateLiteral(url.hostname)) {
     return { error: "Client ID metadata URL must be a public HTTPS URL with a document path." };
   }
@@ -234,12 +234,39 @@ export async function fetchClientMetadata(documentUrl, fetchFn = fetch) {
       return { error: "Client metadata document must support the code response type." };
     }
   }
-  const authMethod = doc.token_endpoint_auth_method ?? "none";
+  // CIMD clients can advertise several public-client authentication
+  // methods. The singular token_endpoint_auth_method is a legacy preference;
+  // it is not a requirement that the authorization server implement that
+  // preference when another advertised method is mutually supported.
   const methods = doc.token_endpoint_auth_methods_supported;
-  if (authMethod !== "none" || (methods !== undefined &&
-      (!Array.isArray(methods) || !methods.includes("none") ||
-       methods.some((method) => typeof method !== "string")))) {
-    return { error: "CIMD clients must select token_endpoint_auth_method 'none'." };
+  const preferred = doc.token_endpoint_auth_method;
+  let clientMethods;
+  if (methods !== undefined) {
+    if (!Array.isArray(methods) || methods.length === 0 ||
+        methods.some((method) => typeof method !== "string" || !method.trim())) {
+      return { error: "Client metadata has an invalid token_endpoint_auth_methods_supported value." };
+    }
+    if (preferred !== undefined &&
+        (typeof preferred !== "string" || !methods.includes(preferred))) {
+      return { error: "Client metadata token_endpoint_auth_method must be included in token_endpoint_auth_methods_supported." };
+    }
+    clientMethods = methods;
+  } else if (preferred !== undefined) {
+    if (typeof preferred !== "string" || !preferred.trim()) {
+      return { error: "Client metadata has an invalid token_endpoint_auth_method." };
+    }
+    clientMethods = [preferred];
+  } else {
+    // CIMD's default is a public client with no token-endpoint authentication.
+    clientMethods = ["none"];
+  }
+
+  // This Worker deliberately supports the public-client "none" method for
+  // CIMD. It does not advertise or pretend to implement private_key_jwt.
+  // Ignore other methods in the client's choice set and select the common
+  // method when one exists.
+  if (!clientMethods.includes("none")) {
+    return { error: "No mutually supported CIMD token endpoint authentication method." };
   }
   return {
     clientId: documentUrl, displayName: doc.client_name.trim(),
@@ -374,31 +401,57 @@ async function authenticateClient(db, request, body) {
   const authHeader = request.headers.get("authorization") ?? "";
   let clientId = body.client_id;
   let clientSecret = body.client_secret;
-  if (authHeader.startsWith("Basic ")) {
+  let usedBasic = false;
+
+  if (authHeader) {
+    // Do not silently ignore unsupported client-authentication schemes.
+    if (!authHeader.startsWith("Basic ")) return { error: "invalid_client" };
     try {
       const decoded = atob(authHeader.slice("Basic ".length).trim());
       const idx = decoded.indexOf(":");
-      if (idx > 0) {
-        clientId = decoded.slice(0, idx);
-        clientSecret = decoded.slice(idx + 1);
+      if (idx <= 0) return { error: "invalid_client" };
+      const basicClientId = decoded.slice(0, idx);
+      if (typeof clientId === "string" && clientId && clientId !== basicClientId) {
+        return { error: "invalid_client" };
       }
+      clientId = basicClientId;
+      clientSecret = decoded.slice(idx + 1);
+      usedBasic = true;
     } catch {
       return { error: "invalid_client" };
     }
   }
+
   if (typeof clientId !== "string" || !clientId) return { error: "invalid_client" };
   const client = await getClient(db, clientId);
   if (!client) return { error: "invalid_client" };
-  if (client.secret_hash) {
-    if (typeof clientSecret !== "string" || !clientSecret) {
+
+  const hasClientAssertion =
+    body.client_assertion !== undefined ||
+    body.client_assertion_type !== undefined;
+
+  if (!client.secret_hash) {
+    // CIMD and other public clients using "none" must not authenticate with
+    // a secret or a signed assertion. Accepting and ignoring such credentials
+    // can make clients believe a stronger method was negotiated than it was.
+    if (authHeader || body.client_secret !== undefined || hasClientAssertion) {
       return { error: "invalid_client" };
     }
-    const ok = timingSafeEqual(
-      await sha256Hex(clientSecret),
-      client.secret_hash,
-    );
-    if (!ok) return { error: "invalid_client" };
+    return { client };
   }
+
+  if (hasClientAssertion) return { error: "invalid_client" };
+  if (!usedBasic && (typeof clientSecret !== "string" || !clientSecret)) {
+    return { error: "invalid_client" };
+  }
+  if (usedBasic && body.client_secret !== undefined) {
+    return { error: "invalid_client" };
+  }
+  const ok = timingSafeEqual(
+    await sha256Hex(clientSecret),
+    client.secret_hash,
+  );
+  if (!ok) return { error: "invalid_client" };
   return { client };
 }
 
