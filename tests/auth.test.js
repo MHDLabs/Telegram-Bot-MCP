@@ -199,18 +199,18 @@ test("logout revokes the session and requires CSRF + Origin", async () => {
     new Request(ORIGIN + "/logout", {
       method: "POST",
       headers: {
-        cookie,
+        cookie: cookieAgain,
         origin: ORIGIN,
         "content-type": "application/x-www-form-urlencoded",
       },
-      body: form({ csrf_token: csrf }),
+      body: form({ csrf_token: csrfAgain }),
     }),
     env,
     {},
   );
   assert.equal(ok.status, 302);
   const after = await worker.fetch(
-    new Request(ORIGIN + "/dashboard", { headers: { cookie } }),
+    new Request(ORIGIN + "/dashboard", { headers: { cookie: cookieAgain } }),
     env,
     {},
   );
