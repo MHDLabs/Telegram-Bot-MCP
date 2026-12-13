@@ -1,1 +1,2 @@
 TELEGRAM_BOT_TOKEN=replace-with-a-test-bot-token
+TELEGRAM_WEBHOOK_SECRET=replace-with-a-test-webhook-secret
