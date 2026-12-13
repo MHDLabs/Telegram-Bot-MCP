@@ -39,7 +39,7 @@ h1{font-size:21px;margin:0 0 12px}p{margin:0;color:#aab8b2;line-height:1.9}
 </style>
 </head>
 <body>
-<main data-request-id=${escapeHtml(requestId)}>
+<main data-request-id="${escapeHtml(requestId)}">
 <div class="spinner" id="spinner"></div>
 <h1>در انتظار تأیید تلگرام</h1>
 <p>درخواست اتصال برای مدیر ارسال شد. این صفحه را نبندید؛ پس از تصمیم‌گیری، اتصال خودکار ادامه پیدا می‌کند.</p>
