@@ -1,5 +1,4 @@
-// Shared HTTP helpers: consistent JSON/HTML responses, security headers,
-// bounded bodies, cookies, and HTML escaping. No secrets are logged here.
+// Shared HTTP helpers: JSON/HTML responses, bounded bodies and HTML escaping.
 
 export const NO_STORE = "no-store";
 
@@ -45,37 +44,6 @@ export function escapeHtml(value) {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
-}
-
-export function parseCookies(request) {
-  const header = request.headers.get("cookie") ?? "";
-  const out = {};
-  for (const part of header.split(";")) {
-    const idx = part.indexOf("=");
-    if (idx <= 0) continue;
-    const name = part.slice(0, idx).trim();
-    const value = part.slice(idx + 1).trim();
-    if (!name) continue;
-    try {
-      out[name] = decodeURIComponent(value);
-    } catch {
-      // Ignore malformed cookie values instead of failing the whole request.
-    }
-  }
-  return out;
-}
-
-export function sessionCookieHeader(token, maxAgeSeconds) {
-  return (
-    "session=" +
-    encodeURIComponent(token) +
-    "; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=" +
-    maxAgeSeconds
-  );
-}
-
-export function clearSessionCookieHeader() {
-  return "session=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0";
 }
 
 // Consume a body stream incrementally and cancel once the byte cap is crossed.
