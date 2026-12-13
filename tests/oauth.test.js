@@ -3,38 +3,39 @@ import assert from "node:assert/strict";
 import worker from "../src/index.js";
 import { testEnv } from "./helpers.js";
 import { pkceChallenge, randomToken } from "../src/crypto.js";
+import { claimTelegramAdmin } from "../src/store.js";
 
 const ORIGIN = "https://example.workers.dev";
 const REDIRECT = "https://client.example/callback";
+const ADMIN_ID = 456789;
+let webhookUpdateId = 7000;
 
 function form(body) {
   return new URLSearchParams(body).toString();
 }
 
 async function setupAndLogin(env) {
-  await worker.fetch(
-    new Request(ORIGIN + "/setup", {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: form({
-        bootstrap_secret: "test-bootstrap-secret",
-        password: "a-strong-password-123",
-        password_confirm: "a-strong-password-123",
-      }),
-    }),
-    env,
-    {},
-  );
-  const loggedIn = await worker.fetch(
-    new Request(ORIGIN + "/login", {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: form({ password: "a-strong-password-123", next: "/dashboard" }),
-    }),
-    env,
-    {},
-  );
-  return (loggedIn.headers.get("set-cookie") ?? "").split(";")[0];
+  env.__botMessages = [];
+  env.__telegramFetch = async (url, init) => {
+    const method = String(url).split("/").pop();
+    const body = JSON.parse(init.body);
+    if (method === "sendMessage") env.__botMessages.push(body);
+    const result = method === "answerCallbackQuery" ? true : {
+      message_id: webhookUpdateId,
+      chat: { id: ADMIN_ID, type: "private" },
+      text: body.text ?? "",
+    };
+    return new Response(JSON.stringify({ ok: true, result }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+  await claimTelegramAdmin(env.DB, {
+    chatId: String(ADMIN_ID),
+    userId: String(ADMIN_ID),
+    createdAt: Math.floor(Date.now() / 1000),
+  });
+  return "";
 }
 
 async function register(env, redirectUris = [REDIRECT]) {
@@ -51,7 +52,43 @@ async function register(env, redirectUris = [REDIRECT]) {
   return response.json();
 }
 
-async function authorize(env, cookie, clientId, { verifier, scope = "telegram:read", state = "state-123", redirectUri = REDIRECT } = {}) {
+async function simulateBotDecision(env, requestId, decision) {
+  webhookUpdateId += 1;
+  const action = decision === "deny" ? "d" : "a";
+  const update = {
+    update_id: webhookUpdateId,
+    callback_query: {
+      id: "callback-" + webhookUpdateId,
+      from: { id: ADMIN_ID, first_name: "Owner" },
+      message: {
+        message_id: webhookUpdateId,
+        chat: { id: ADMIN_ID, type: "private" },
+      },
+      data: "oa:" + action + ":" + requestId,
+    },
+  };
+  const response = await worker.fetch(
+    new Request(ORIGIN + "/webhook/telegram", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-telegram-bot-api-secret-token": "test-webhook-secret",
+      },
+      body: JSON.stringify(update),
+    }),
+    env,
+    {},
+  );
+  assert.equal(response.status, 200, await response.clone().text());
+}
+
+async function authorize(env, cookie, clientId, {
+  verifier,
+  scope = "telegram:read",
+  state = "state-123",
+  redirectUri = REDIRECT,
+  decision = "approve",
+} = {}) {
   const challenge = await pkceChallenge(verifier);
   const params = new URLSearchParams({
     response_type: "code",
@@ -63,41 +100,29 @@ async function authorize(env, cookie, clientId, { verifier, scope = "telegram:re
     code_challenge_method: "S256",
     resource: ORIGIN + "/mcp",
   });
-  const consent = await worker.fetch(
-    new Request(ORIGIN + "/oauth/authorize?" + params.toString(), { headers: { cookie } }),
+  const waiting = await worker.fetch(
+    new Request(ORIGIN + "/oauth/authorize?" + params.toString()),
     env,
     {},
   );
-  assert.equal(consent.status, 200, await consent.clone().text().then((t) => t.slice(0, 200)));
-  const html = await consent.text();
-  const csrf = html.match(/name="csrf_token" value="([^"]+)"/u)[1];
-  const approved = await worker.fetch(
-    new Request(ORIGIN + "/oauth/authorize", {
-      method: "POST",
-      headers: {
-        cookie,
-        origin: ORIGIN,
-        "content-type": "application/x-www-form-urlencoded",
-      },
-      body: form({
-        csrf_token: csrf,
-        response_type: "code",
-        client_id: clientId,
-        redirect_uri: redirectUri,
-        scope,
-        state,
-        code_challenge: challenge,
-        code_challenge_method: "S256",
-        resource: ORIGIN + "/mcp",
-        action: "approve",
-      }),
-    }),
-    env,
-    {},
-  );
-  assert.equal(approved.status, 302);
-  const location = new URL(approved.headers.get("location"));
-  return { code: location.searchParams.get("code"), state: location.searchParams.get("state"), redirect: location };
+  assert.equal(waiting.status, 200, await waiting.clone().text());
+  const html = await waiting.text();
+  const requestId = html.match(/data-request-id="([A-Za-z0-9_-]+)"/u)?.[1];
+  assert.ok(requestId, "waiting page must contain its pending request ID");
+  assert.ok(env.__botMessages.length > 0, "approval request must be sent to Telegram");
+
+  await simulateBotDecision(env, requestId, decision);
+  const polled = await worker.fetch(new Request(ORIGIN + "/oauth/poll/" + requestId), env, {});
+  assert.equal(polled.status, 200);
+  const result = await polled.json();
+  assert.equal(result.status, decision === "approve" ? "approved" : "denied");
+  const redirect = new URL(result.redirect_url);
+  return {
+    code: redirect.searchParams.get("code"),
+    state: redirect.searchParams.get("state"),
+    redirect,
+    requestId,
+  };
 }
 
 async function exchange(env, { code, verifier, clientId, redirectUri = REDIRECT }) {
@@ -284,52 +309,19 @@ test("state is required and unknown scopes are rejected", async () => {
   assert.match(badScope.headers.get("location"), /error=invalid_scope/u);
 });
 
-test("consent denial redirects with access_denied and issues no code", async () => {
+test("Telegram denial redirects with access_denied and issues no code", async () => {
   const env = await testEnv();
   const cookie = await setupAndLogin(env);
   const client = await register(env);
   const verifier = randomToken(32);
-  const challenge = await pkceChallenge(verifier);
-  const params = new URLSearchParams({
-    response_type: "code",
-    client_id: client.client_id,
-    redirect_uri: REDIRECT,
-    scope: "telegram:read",
+  const { redirect } = await authorize(env, cookie, client.client_id, {
+    verifier,
     state: "deny-state",
-    code_challenge: challenge,
-    code_challenge_method: "S256",
-    resource: ORIGIN + "/mcp",
+    decision: "deny",
   });
-  const consent = await worker.fetch(
-    new Request(ORIGIN + "/oauth/authorize?" + params.toString(), { headers: { cookie } }),
-    env,
-    {},
-  );
-  const csrf = (await consent.text()).match(/name="csrf_token" value="([^"]+)"/u)[1];
-  const denied = await worker.fetch(
-    new Request(ORIGIN + "/oauth/authorize", {
-      method: "POST",
-      headers: { cookie, origin: ORIGIN, "content-type": "application/x-www-form-urlencoded" },
-      body: form({
-        csrf_token: csrf,
-        response_type: "code",
-        client_id: client.client_id,
-        redirect_uri: REDIRECT,
-        scope: "telegram:read",
-        state: "deny-state",
-        code_challenge: challenge,
-        code_challenge_method: "S256",
-        resource: ORIGIN + "/mcp",
-        action: "deny",
-      }),
-    }),
-    env,
-    {},
-  );
-  assert.equal(denied.status, 302);
-  const location = new URL(denied.headers.get("location"));
-  assert.equal(location.searchParams.get("error"), "access_denied");
-  assert.equal(location.searchParams.get("code"), null);
+  assert.equal(redirect.searchParams.get("error"), "access_denied");
+  assert.equal(redirect.searchParams.get("state"), "deny-state");
+  assert.equal(redirect.searchParams.get("code"), null);
 });
 
 test("DCR rejects dangerous redirect URIs", async () => {
@@ -619,23 +611,35 @@ test("ChatGPT callback-specific CIMD IDs map only to their matching redirect", a
   assert.equal(wrong.status, 400);
 });
 
-test("anonymous authorize requests do not cause an outbound CIMD fetch", async () => {
+test("CIMD authorization reaches the Telegram handoff without a web login", async () => {
   const env = await testEnv();
   const docUrl = "https://client.example/.well-known/client.json";
   let calls = 0;
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = async () => {
-    calls += 1;
-    return new Response(JSON.stringify({
-      client_id: docUrl, client_name: "Client", redirect_uris: [REDIRECT],
-    }), { headers: { "content-type": "application/json" } });
+  globalThis.fetch = async (url) => {
+    if (String(url) === docUrl) {
+      calls += 1;
+      return new Response(JSON.stringify({
+        client_id: docUrl, client_name: "Client", redirect_uris: [REDIRECT],
+      }), { headers: { "content-type": "application/json" } });
+    }
+    return originalFetch(url);
   };
   try {
     const response = await worker.fetch(new Request(ORIGIN + "/oauth/authorize?" +
-      new URLSearchParams({ client_id: docUrl, redirect_uri: REDIRECT }).toString()), env, {});
-    assert.equal(response.status, 302);
-    assert.equal(new URL(response.headers.get("location")).pathname, "/login");
-    assert.equal(calls, 0);
+      new URLSearchParams({
+        response_type: "code",
+        client_id: docUrl,
+        redirect_uri: REDIRECT,
+        scope: "telegram:read",
+        state: "no-admin",
+        code_challenge: await pkceChallenge(randomToken(32)),
+        code_challenge_method: "S256",
+        resource: ORIGIN + "/mcp",
+      }).toString()), env, {});
+    assert.equal(response.status, 503);
+    assert.equal(calls, 1);
+    assert.match(await response.text(), /ربات تلگرام/u);
   } finally { globalThis.fetch = originalFetch; }
 });
 
