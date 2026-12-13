@@ -142,6 +142,76 @@ export async function getClient(db, clientId) {
     .first();
 }
 
+// The first private Telegram /start claims this single-user installation.
+export async function claimTelegramAdmin(db, { chatId, userId, createdAt }) {
+  await db.prepare(
+    "INSERT OR IGNORE INTO telegram_admin (id, chat_id, user_id, created_at) VALUES (1, ?, ?, ?)",
+  ).bind(String(chatId), String(userId), createdAt).run();
+  return getTelegramAdmin(db);
+}
+
+export async function getTelegramAdmin(db) {
+  return db.prepare("SELECT chat_id, user_id, created_at FROM telegram_admin WHERE id = 1").first();
+}
+
+export async function createPendingAuthorization(db, { id, requestJson, createdAt, expiresAt }) {
+  await db.prepare(
+    "INSERT INTO oauth_pending_authorizations (id, request_json, status, created_at, expires_at) VALUES (?, ?, 'pending', ?, ?)",
+  ).bind(id, requestJson, createdAt, expiresAt).run();
+}
+
+export async function getPendingAuthorization(db, id) {
+  return db.prepare("SELECT * FROM oauth_pending_authorizations WHERE id = ?").bind(id).first();
+}
+
+export async function listPendingAuthorizations(db, now, limit = 20) {
+  const result = await db.prepare(
+    "SELECT * FROM oauth_pending_authorizations WHERE status = 'pending' AND expires_at > ? ORDER BY created_at DESC LIMIT ?",
+  ).bind(now, limit).all();
+  return result.results ?? [];
+}
+
+export async function claimPendingAuthorization(db, id, action, now) {
+  const status = action === "approve" ? "approving" : "denying";
+  const result = await db.prepare(
+    "UPDATE oauth_pending_authorizations SET status = ? WHERE id = ? AND status = 'pending' AND expires_at > ?",
+  ).bind(status, id, now).run();
+  return (result.meta?.changes ?? 0) === 1;
+}
+
+export async function finishPendingAuthorization(db, id, status, redirectUrl, resolvedAt) {
+  const result = await db.prepare(
+    "UPDATE oauth_pending_authorizations SET status = ?, redirect_url = ?, resolved_at = ? WHERE id = ? AND status IN ('approving', 'denying')",
+  ).bind(status, redirectUrl, resolvedAt, id).run();
+  return (result.meta?.changes ?? 0) === 1;
+}
+
+export async function resetPendingAuthorization(db, id) {
+  await db.prepare(
+    "UPDATE oauth_pending_authorizations SET status = 'pending' WHERE id = ? AND status IN ('approving', 'denying')",
+  ).bind(id).run();
+}
+
+export async function expirePendingAuthorization(db, id, now) {
+  await db.prepare(
+    "UPDATE oauth_pending_authorizations SET status = 'expired', resolved_at = ? WHERE id = ? AND status = 'pending' AND expires_at <= ?",
+  ).bind(now, id, now).run();
+}
+
+export async function createTelegramMenuAction(db, { id, action, target, createdAt, expiresAt }) {
+  await db.prepare(
+    "INSERT INTO telegram_menu_actions (id, action, target, created_at, expires_at) VALUES (?, ?, ?, ?, ?)",
+  ).bind(id, action, target ?? null, createdAt, expiresAt).run();
+}
+
+export async function getTelegramMenuAction(db, id) {
+  return db.prepare("SELECT * FROM telegram_menu_actions WHERE id = ?").bind(id).first();
+}
+
+export async function deleteTelegramMenuAction(db, id) {
+  await db.prepare("DELETE FROM telegram_menu_actions WHERE id = ?").bind(id).run();
+}
+
 export async function listClients(db, limit = 100) {
   const result = await db.prepare("SELECT * FROM oauth_clients ORDER BY created_at DESC LIMIT ?")
     .bind(limit).all();
@@ -195,6 +265,12 @@ export async function getGrant(db, grantId) {
 
 export async function listGrants(db, limit = 100) {
   const result = await db.prepare("SELECT * FROM oauth_grants ORDER BY consented_at DESC LIMIT ?")
+    .bind(limit).all();
+  return result.results ?? [];
+}
+
+export async function listActiveGrants(db, limit = 100) {
+  const result = await db.prepare("SELECT * FROM oauth_grants WHERE revoked_at IS NULL ORDER BY consented_at DESC LIMIT ?")
     .bind(limit).all();
   return result.results ?? [];
 }
@@ -474,9 +550,9 @@ export async function cleanupExpired(db, now) {
     ["DELETE FROM oauth_authorization_codes WHERE expires_at <= ?", [now]],
     ["DELETE FROM oauth_access_tokens WHERE expires_at <= ?", [now]],
     ["DELETE FROM oauth_refresh_tokens WHERE expires_at <= ?", [now]],
-    ["DELETE FROM owner_sessions WHERE idle_expires_at <= ? OR absolute_expires_at <= ? OR revoked_at < ?", [now, now, now - 2592000]],
     ["DELETE FROM rate_limits WHERE window_start < ?", [now - 86400]],
-    ["DELETE FROM login_attempts WHERE attempted_at < ?", [now - 86400]],
+    ["DELETE FROM oauth_pending_authorizations WHERE expires_at < ?", [now - 86400]],
+    ["DELETE FROM telegram_menu_actions WHERE expires_at < ?", [now]],
     ["DELETE FROM audit_events WHERE created_at < ?", [now - 7776000]],
     ["DELETE FROM telegram_updates WHERE received_at < ?", [now - 2592000]],
     ["DELETE FROM telegram_chats WHERE last_seen_at < ?", [now - 15552000]],
