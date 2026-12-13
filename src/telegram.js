@@ -87,7 +87,8 @@ export async function telegramRequest(env, method, payload = {}, fetchFn = fetch
       ? result.description
       : "Unknown Telegram API error.";
     // Strip any echoed token-like material defensively.
-    throw new Error("Telegram " + method + " failed: " + description);
+    const safeDescription = description.split(env.TELEGRAM_BOT_TOKEN).join("[redacted]");
+    throw new Error("Telegram " + method + " failed: " + safeDescription);
   }
 
   return result.result;

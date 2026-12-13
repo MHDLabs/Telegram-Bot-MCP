@@ -1,67 +1,40 @@
 # Roadmap
 
-This roadmap describes the intended implementation sequence. It is not a statement of shipped functionality. The current public release remains **v1.0.0**, a public unauthenticated messaging prototype.
+## Current status
 
-## M0 — Engineering and deployment foundation
+The M0–M7 implementation is present on `main`. It includes owner authentication, OAuth, a protected MCP endpoint, typed Telegram tools, webhook ingestion, D1 persistence and the owner dashboard.
 
-- Reproducible dependency installation with a committed lockfile.
-- Pull-request validation separated from production deployment.
-- Protected, explicit production deployment.
-- Test and migration conventions.
-- Verified current baseline and documented legacy security warning.
+The implementation is **not yet a production-verified release**. The published `v1.0.0` artifact is the older unauthenticated prototype. Do not treat code completion or local tests as proof of a live deployment.
 
-## M1 — Owner foundation
+## Implemented milestones
 
-- One-time owner bootstrap and single-owner authentication.
-- Secure sessions, CSRF, recovery and abuse controls.
-- Minimal functional owner dashboard.
-- Real bot identity and service status.
+| Milestone | Scope | Source status |
+| --- | --- | --- |
+| M0 | Reproducible install, D1 foundation, contain anonymous MCP access | Implemented |
+| M1 | Owner bootstrap, sessions, CSRF, throttling and recovery | Implemented |
+| M2 | OAuth metadata, registration, PKCE, consent, rotation and revocation | Implemented |
+| M3 | OAuth-protected MCP endpoint and scoped tool registry | Implemented |
+| M4 | Secret-validated webhook, update deduplication and observed records | Implemented |
+| M5 | Typed messaging and management tools with confirmation gates | Implemented |
+| M6 | Owner dashboard, client/grant controls and audit views | Implemented |
+| M7 | Compatibility tests, operations documentation and hardening | Implemented; live release gate remains open |
 
-## M2 — OAuth authorization
+## Release-readiness work
 
-- Authorization and protected-resource metadata.
-- Client registration and exact redirect URI validation.
-- Authorization code with PKCE S256 and explicit owner consent.
-- Access-token validation, refresh rotation and revocation.
-- Least-privilege scopes.
+Before publishing the next release:
 
-## M3 — Secure MCP
+1. Deploy the current source to a test Cloudflare Worker and verify D1 creation, migrations, secrets and owner setup.
+2. Complete OAuth authorization using at least one real third-party MCP client.
+3. Verify bot identity, webhook delivery, outbound Telegram messaging and failure behavior against the real Bot API.
+4. Run dependency auditing from a network that permits the npm audit endpoint.
+5. Test D1 export, restore and rollback on a non-production database.
+6. Configure a GitHub Environment with required reviewers before treating manual dispatch as protected approval.
+7. Update the release artifact and notes so the Worker bundle and migration procedure are unambiguous.
 
-- OAuth-protected MCP endpoint.
-- Deny unauthenticated requests by default.
-- Typed read and write tools with server-side scope checks.
-- Request limits, safe errors and rate controls.
+## Scope boundaries
 
-## M4 — Telegram events and discovery
-
-- Secret-validated webhook and explicit allowed updates.
-- Update deduplication and durable event storage.
-- Observed chats and contacts with provenance.
-- Safe event diagnostics and bounded retention.
-
-## M5 — Messaging capabilities
-
-- Typed tools for text, Telegram HTML and Rich Messages.
-- Supported media, albums, documents, audio, voice, video, locations and polls.
-- Supported message editing and management operations.
-- Confirmation gates for destructive, broadcast and administrative actions.
-
-## M6 — Dashboard and reliability
-
-- OAuth client/grant management.
-- Bot, webhook, observed chat and event views.
-- Audit events and retention controls.
-- Telegram 429 handling, retry policy and idempotency.
-- Backup, restore and upgrade documentation.
-
-## M7 — Stable release
-
-- Full acceptance criteria, protocol and end-to-end tests.
-- Focused security review.
-- Reproducible installation and deployment.
-- Documented migration and rollback.
-- Release artifact includes all required runtime assets and migrations.
-
-## Release rule
-
-A milestone is complete only when its acceptance criteria, implementation, tests and documentation agree. Do not create a tag or publish a release without explicit owner approval.
+- One installation, one owner and one Telegram bot.
+- Cloudflare Workers and D1 only; add other Cloudflare products only for a demonstrated need.
+- No unrestricted Telegram Bot API proxy or Telegram userbot behavior.
+- Do not claim complete Telegram history or full user/member discovery.
+- Do not create a tag or publish a release without explicit owner approval.

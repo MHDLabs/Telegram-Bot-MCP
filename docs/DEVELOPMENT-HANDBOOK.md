@@ -1,52 +1,72 @@
 # Development handbook
 
-## Current baseline
+## Current implementation
 
-The current public release is v1.0.0. The source currently exposes `send_message` and `send_rich_message` through a stateless Cloudflare Workers MCP endpoint. The endpoint has no authentication or authorization and must be treated as unsafe for public or sensitive use.
+The default branch, `main`, contains the M0–M7 implementation:
 
-The current implementation does not include owner authentication, OAuth, a dashboard, D1 persistence, webhook ingestion or contact discovery. Planned documents do not imply those features exist.
+- One-time owner setup, password authentication, secure sessions, CSRF and recovery.
+- OAuth authorization server with PKCE S256, DCR, consent, refresh-token rotation and revocation.
+- An OAuth-protected stateless MCP endpoint with 18 typed, scoped tools.
+- A typed, allowlisted Telegram Bot API adapter.
+- A secret-validated Telegram webhook with update deduplication.
+- D1 persistence, append-only SQL migrations, audit records and an owner dashboard.
+
+The only published release is **v1.0.0**. That release is an older, unauthenticated messaging prototype and must not be confused with the current source. The current implementation has not been verified live; read [EVIDENCE.md](../EVIDENCE.md) before making deployment or release claims.
 
 ## Required reading
 
-Before each task, read:
-- Root `AGENTS.md`.
-- The relevant product, architecture and security documents.
-- The milestone plan and acceptance criteria.
-- The source, callers, tests, configuration and workflows affected by the task.
+Before changing a feature, read:
 
-Use [Ponytail workflow](PONYTAIL-WORKFLOW.md) at the full level.
+- Root [AGENTS.md](../AGENTS.md).
+- The relevant product, architecture and security documents.
+- [Implementation plan](IMPLEMENTATION-PLAN.md) and [acceptance criteria](ACCEPTANCE-CRITERIA.md).
+- The source, callers, tests, configuration and workflows affected.
+
+Use the [Ponytail workflow](PONYTAIL-WORKFLOW.md) at the full level.
 
 ## Runtime and dependencies
 
-- Preserve the existing Node.js and Cloudflare Workers runtime constraints unless a measured need requires a change.
-- Commit the package lockfile and use `npm ci` in CI.
+- Node.js 22 or newer.
+- Cloudflare Workers runtime with D1.
+- Keep the committed lockfile current and use `npm ci`.
 - Do not add dependencies or Cloudflare products speculatively.
-- Use Web Crypto and platform-native APIs where suitable.
-- Keep secrets in Worker secrets; never commit local credential files.
+- Prefer Web Crypto and platform-native APIs.
+- Keep secrets in Worker secrets or CI secret storage. Never commit local credential files.
 
-## Database
+## Local development and checks
 
-- Use D1 as the persistent source of truth.
-- Add numbered, append-only SQL migrations.
-- Test fresh installation and upgrades.
-- Use transactions for setup, authorization-code consumption, token rotation and revocation.
-- Do not add a messages archive or store message bodies by default.
+```sh
+npm ci
+cp .dev.vars.example .dev.vars
+# Add a test bot token and test-only values to .dev.vars.
+npm run dev
+npm run check
+npm run compat
+```
 
-## Implementation discipline
+- `npm run check` runs syntax checks and the Node test suite.
+- `npm run compat` exercises the Worker handler and MCP HTTP transport through a local HTTP server, with D1 and Telegram test doubles.
+- CI runs both commands on pushes to `main` and pull requests, using Node.js 22 and 24.
 
-- Keep each change scoped to one milestone.
-- Define routes, schemas, permission mappings and failure behavior before implementing them.
-- Validate at trust boundaries.
-- Keep read tools separate from write tools.
-- Do not expose an unrestricted Telegram Bot API proxy.
-- Add focused tests for security, parsing, persistence, retry and state changes.
-- Update English documentation when behavior changes.
-- Clearly separate shipped behavior from planned roadmap items.
+The compatibility suite is not a Workerd deployment test or a third-party MCP client test. Those remain release-readiness tasks. See [Testing](TESTING.md).
+
+## Engineering discipline
+
+- Keep D1 as the persistent source of truth.
+- Add numbered, append-only SQL migrations. Test fresh installation and repeat application.
+- Use conditional writes for single-use authorization codes and refresh-token rotation.
+- Do not store message bodies or add a message archive by default.
+- Validate all untrusted inputs and enforce request-size limits.
+- Keep read tools separate from write tools; never expose an unrestricted Telegram Bot API proxy.
+- Add focused tests for security boundaries, parsing, persistence and state changes.
+- Update the English documentation when behavior changes.
+- Describe only behavior that exists in code and has evidence.
 
 ## Deployment and release
 
-The current workflow deploys from `main`; this must be changed in M0 before substantial implementation is merged. Pull-request checks must not require production secrets. Production deployment must use an explicit protected approval.
-
-The existing release workflow creates a single-file Worker bundle. Reassess packaging when the owner panel, static assets and D1 migrations are implemented. Never claim the old artifact contains assets or migrations that it does not include.
-
-Do not create or publish tags or releases without explicit owner approval.
+- Pushes and pull requests run CI only; they do not deploy production.
+- Production deployment uses the manual `workflow_dispatch` workflow.
+- The workflow's manual trigger is the current gate. A GitHub Environment with required reviewers is not configured.
+- The deployment workflow creates the D1 database when needed, applies migrations and deploys the Worker when its required repository secrets are present. Owner-only secrets must still be configured directly on the Worker.
+- Do not use the published v1.0.0 bundle as a substitute for the current OAuth-protected source.
+- Never create or publish tags or releases without explicit owner approval.

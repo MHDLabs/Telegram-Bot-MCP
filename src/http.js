@@ -55,7 +55,12 @@ export function parseCookies(request) {
     if (idx <= 0) continue;
     const name = part.slice(0, idx).trim();
     const value = part.slice(idx + 1).trim();
-    if (name) out[name] = decodeURIComponent(value);
+    if (!name) continue;
+    try {
+      out[name] = decodeURIComponent(value);
+    } catch {
+      // Ignore malformed cookie values instead of failing the whole request.
+    }
   }
   return out;
 }

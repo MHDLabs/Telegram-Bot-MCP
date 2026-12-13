@@ -54,6 +54,27 @@ async function readForm(request, maxBytes = 65536) {
   return parseFormBody(new TextDecoder().decode(bytes));
 }
 
+// Accept only same-origin absolute paths for post-login navigation. URL
+// resolution also rejects backslash and protocol-relative host tricks.
+function safeNextPath(value, origin) {
+  if (
+    typeof value !== "string" ||
+    !value.startsWith("/") ||
+    value.startsWith("//")
+  ) {
+    return "/dashboard";
+  }
+  try {
+    const target = new URL(value, origin);
+    if (target.origin !== origin || target.username || target.password) {
+      return "/dashboard";
+    }
+    return target.pathname + target.search + target.hash;
+  } catch {
+    return "/dashboard";
+  }
+}
+
 // The legacy public endpoint is contained here: every /mcp request must
 // present a valid OAuth access token issued for this resource. No request
 // reaches a tool handler without passing this check.
@@ -106,7 +127,7 @@ export default {
           result.error === "invalid_bootstrap_secret"
             ? "The bootstrap secret is invalid."
             : result.error === "weak_password"
-              ? "The password must be at least 12 characters."
+              ? "The password must be between 12 and 256 characters."
               : result.error === "setup_complete"
                 ? "Setup is already complete."
                 : "Setup is unavailable.";
@@ -139,8 +160,8 @@ export default {
         if (!(await isSetupComplete(db))) {
           return Response.redirect(new URL("/setup", request.url), 302);
         }
-        const next = url.searchParams.get("next") ?? "/dashboard";
-        return htmlResponse(loginPage({ next: next.startsWith("/") ? next : "/dashboard" }));
+        const next = safeNextPath(url.searchParams.get("next"), url.origin);
+        return htmlResponse(loginPage({ next }));
       }
       const form = await readForm(request);
       if (form === null) return errorResponse("invalid_request", 413, "Request body is too large.");
@@ -167,7 +188,7 @@ export default {
         outcome: "success",
         createdAt: nowSeconds(),
       });
-      const next = typeof form.next === "string" && form.next.startsWith("/") ? form.next : "/dashboard";
+      const next = safeNextPath(form.next, url.origin);
       return new Response(null, {
         status: 302,
         headers: {

@@ -90,14 +90,22 @@ export async function registerClient(db, request) {
   }
   const uniqueRedirectUris = [...new Set(redirectUris)];
   if (body.grant_types !== undefined) {
-    const grants = Array.isArray(body.grant_types) ? body.grant_types : [];
-    if (!grants.every((g) => g === "authorization_code" || g === "refresh_token")) {
-      return oauthError("invalid_client_metadata", 400, "Unsupported grant type.");
+    const grants = body.grant_types;
+    if (
+      !Array.isArray(grants) ||
+      !grants.includes("authorization_code") ||
+      !grants.every((g) => g === "authorization_code" || g === "refresh_token")
+    ) {
+      return oauthError("invalid_client_metadata", 400, "Unsupported or missing authorization grant type.");
     }
   }
   if (body.response_types !== undefined) {
-    const responses = Array.isArray(body.response_types) ? body.response_types : [];
-    if (!responses.every((r) => r === "code")) {
+    const responses = body.response_types;
+    if (
+      !Array.isArray(responses) ||
+      !responses.includes("code") ||
+      !responses.every((r) => r === "code")
+    ) {
       return oauthError("invalid_client_metadata", 400, "Only the code response type is supported.");
     }
   }
@@ -196,14 +204,18 @@ export async function fetchClientMetadata(documentUrl, fetchFn = fetch) {
     return { error: "Client metadata document has no valid redirect_uris." };
   }
   if (doc.grant_types !== undefined) {
-    const grants = Array.isArray(doc.grant_types) ? doc.grant_types : [];
-    if (!grants.includes("authorization_code")) {
-      return { error: "Client metadata document must support the authorization_code grant." };
+    const grants = doc.grant_types;
+    if (
+      !Array.isArray(grants) ||
+      !grants.includes("authorization_code") ||
+      !grants.every((g) => g === "authorization_code" || g === "refresh_token")
+    ) {
+      return { error: "Client metadata document must support only authorization_code and refresh_token grants." };
     }
   }
   if (doc.response_types !== undefined) {
-    const responses = Array.isArray(doc.response_types) ? doc.response_types : [];
-    if (!responses.includes("code")) {
+    const responses = doc.response_types;
+    if (!Array.isArray(responses) || !responses.includes("code") || !responses.every((r) => r === "code")) {
       return { error: "Client metadata document must support the code response type." };
     }
   }

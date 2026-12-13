@@ -25,7 +25,7 @@ export function setupPage({ error = null, bootstrapConfigured = true } = {}) {
     notice + err +
       "<form method=\"post\" action=\"/setup\">" +
       "<label>Bootstrap secret <input type=\"password\" name=\"bootstrap_secret\" autocomplete=\"off\" required></label>" +
-      "<label>New owner password (at least 12 characters) <input type=\"password\" name=\"password\" autocomplete=\"new-password\" required></label>" +
+      "<label>New owner password (12–256 characters) <input type=\"password\" name=\"password\" autocomplete=\"new-password\" required></label>" +
       "<label>Repeat password <input type=\"password\" name=\"password_confirm\" autocomplete=\"new-password\" required></label>" +
       "<button type=\"submit\">Create owner</button></form>",
   );

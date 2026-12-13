@@ -1,70 +1,70 @@
 # Acceptance criteria
 
-A milestone is complete only when its applicable criteria are implemented, tested and documented. A checkbox must not be marked complete based on a plan or code inspection alone.
+A criterion is complete only when its implementation, tests and documentation support the claim. Local tests, handler compatibility and live verification are separate levels of evidence.
 
-Checked items were verified locally on 11 December 2026 by the unit/integration test suite (62 tests) and the handler-level compatibility checks (23 checks, `npm run compat`); see `../EVIDENCE.md`. Items left unchecked require a live deployment, a real Telegram Bot API, a third-party MCP client, or a completed `npm audit`, and must not be treated as verified.
+## Engineering and installation
 
-## Installation and engineering
-
-- [x] A clean checkout installs reproducibly with the committed lockfile and `npm ci`.
-- [ ] Local development instructions work from a clean environment.
-- [ ] CI runs lint/type/syntax checks and tests on pull requests.
-- [x] Ordinary pushes and pull requests do not deploy to production.
-- [ ] Production deployment requires explicit protected approval.
-- [ ] D1 migrations apply to a fresh database and upgrade from the supported prior schema.
-- [x] Backup and rollback limitations are documented.
+- [x] Committed lockfile and reproducible dependency installation with `npm ci`.
+- [x] Syntax checks cover all application modules and deployment scripts.
+- [x] Node test suite covers authentication, crypto, dashboard, D1 setup, MCP tools, migrations, OAuth, validation, webhook, HTTP helpers and Telegram adapter behavior.
+- [x] Handler-level compatibility checks exercise MCP JSON-RPC over local HTTP with D1 and Telegram test doubles.
+- [x] CI runs syntax/unit checks and compatibility checks on pushes to `main` and pull requests.
+- [x] Ordinary pushes and pull requests do not deploy production.
+- [ ] A protected GitHub Environment with required reviewers gates production deployment.
+- [x] Fresh schema creation and repeated migration application are tested against the SQLite-backed D1 test adapter.
+- [ ] Fresh and upgrade migrations are verified against a live D1 database.
 
 ## Owner experience
 
-- [x] First setup requires a one-time operator-provided bootstrap secret.
+- [x] First setup requires an operator-provided bootstrap secret.
 - [x] Only one owner can be created.
-- [x] Setup is permanently closed after successful initialization, except through the documented operator recovery procedure.
-- [x] Login, logout, session rotation, expiry and revocation work.
-- [x] Browser mutations enforce CSRF and Origin checks.
-- [x] Session cookies use secure attributes.
-- [x] Owner recovery revokes sessions and OAuth grants/tokens.
-- [x] The dashboard shows actual service and bot state without exposing secrets.
+- [x] Setup closes after successful initialization; recovery requires the configured recovery secret.
+- [x] Login, logout, session revocation, idle expiry and absolute expiry are tested.
+- [x] State-changing browser requests enforce CSRF and same-origin Origin checks.
+- [x] Session cookies use Secure, HttpOnly and SameSite attributes.
+- [x] Post-login redirects are restricted to same-origin paths.
+- [x] Recovery revokes owner sessions and OAuth grants/tokens.
+- [x] The dashboard reads real D1 state and does not render configured secrets.
 
 ## OAuth and MCP
 
-- [x] Authorization-server and protected-resource metadata are accurate.
-- [ ] A supported MCP client completes authorization code + PKCE S256.
-- [x] Redirect URIs are matched exactly.
-- [x] Owner consent is explicit and defaults to deny.
-- [x] Access tokens are bound to the correct issuer and resource audience.
-- [x] Refresh tokens rotate and replay is detected.
-- [x] Client grants and tokens can be revoked independently.
-- [x] Every tool enforces its required scope server-side.
-- [x] Unauthenticated requests cannot invoke any tool.
-- [x] Read-only tools do not cause side effects.
-- [x] No arbitrary Telegram Bot API proxy exists.
+- [x] Authorization-server and protected-resource metadata describe the implemented endpoints and scopes.
+- [x] Authorization code flow requires PKCE S256, state, exact redirect matching and owner consent.
+- [x] Authorization codes are single-use and expire.
+- [x] Access tokens enforce audience, expiry, revocation, active grant and scopes.
+- [x] Refresh tokens rotate and replay revokes the token family.
+- [x] Client/grant revocation is enforced.
+- [x] All 18 tools enforce their declared scopes and input schemas.
+- [x] Destructive and administrative tools require explicit confirmation.
+- [x] Unauthenticated MCP requests are rejected before the tool transport runs.
+- [ ] A supported third-party MCP client completes discovery and OAuth authorization against a deployed Worker.
 
 ## Telegram integration
 
-- [ ] Bot identity is retrieved from the real Bot API.
-- [x] Webhook secret is validated before update processing.
-- [x] Duplicate update IDs do not duplicate side effects.
-- [x] Observed chats and contacts include provenance and first/last-seen timestamps.
-- [ ] The UI clearly communicates Telegram visibility limitations.
-- [x] Each advertised message tool maps to a supported Bot API method.
-- [x] Tool schemas enforce method-specific limits and permissions.
-- [x] Ambiguous sends are not blindly retried.
-- [x] Destructive, broadcast and administrative actions require confirmation.
+- [x] The Bot API adapter allowlists methods, bounds calls and maps upstream failures safely.
+- [x] Outbound send tools validate numeric destinations and method-specific payloads.
+- [x] Telegram 429 responses expose `retry_after` and are not blindly retried.
+- [x] Webhook secret validation happens before update parsing.
+- [x] Webhook bodies are bounded, malformed requests are rejected and duplicate update IDs are ignored.
+- [x] Persisted webhook records do not contain message text.
+- [ ] Bot identity, outbound delivery and webhook delivery are verified against a real Telegram bot.
+- [ ] The deployed dashboard clearly communicates the bot's Telegram visibility limits.
 
-## Privacy, reliability and operations
+## Privacy and operations
 
-- [x] Secrets and sensitive content are redacted from logs and errors.
-- [x] Retention and deletion controls are implemented for persisted events.
-- [x] Rate-limit and Telegram 429 behavior is tested.
-- [x] Audit events cover authentication, consent, revocation and sensitive actions.
-- [x] No feature claims completeness beyond the Bot API's actual visibility.
-- [x] Install, upgrade, backup and restore procedures are documented.
-- [ ] Production deployment and rollback are verified.
+- [x] Session and OAuth token values are stored as hashes.
+- [x] HTML security headers, output escaping and bounded request bodies are tested.
+- [x] Telegram bot-token redaction is tested for upstream error descriptions.
+- [x] Observed data and audit events have owner-operated deletion controls.
+- [x] Install, deploy, recovery, migration and rollback limitations are documented.
+- [ ] D1 backup and restore are verified end-to-end.
+- [ ] `npm audit` completes from an unrestricted network.
+- [ ] Production deployment, live smoke tests and rollback are verified.
 
 ## Release gate
 
-- [ ] Unit, integration, migration, OAuth, MCP and end-to-end tests pass.
+- [ ] Unit, compatibility, migration, OAuth, MCP and live end-to-end checks pass.
 - [ ] Dependency and secret scans complete.
-- [x] Focused security review complete with no unresolved critical/high findings.
-- [x] README, changelog, roadmap and capability documentation match shipped behavior.
-- [ ] Owner explicitly approves the release and publication.
+- [ ] Live third-party MCP client and Telegram Bot API verification complete.
+- [ ] Production deployment and rollback verified.
+- [ ] Owner approves the next release and publication.

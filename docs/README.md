@@ -1,15 +1,19 @@
 # Project documentation
 
-This documentation defines the intended single-owner product, its architecture, security requirements and implementation acceptance criteria.
+Telegram Bot MCP is a single-owner Telegram bot controller and OAuth-protected MCP server for Cloudflare Workers.
 
-The current released baseline is **v1.0.0**. It exposes unauthenticated Telegram messaging tools and is not safe for public or sensitive use. The M0–M7 implementation on `feat/m0-m7-implementation` is unreleased and has not been verified live; see `../EVIDENCE.md` for exactly what was verified. The roadmap describes the intended sequence; it does not claim those features are shipped.
+## Current status
+
+The `main` branch contains the M0–M7 implementation: owner authentication, OAuth, a protected MCP endpoint, typed Telegram tools, webhook ingestion, a D1 data layer and an owner dashboard.
+
+The only published release is still **v1.0.0**, an unauthenticated messaging prototype. The current `main` implementation is not production-verified: a live Cloudflare deployment, a real Telegram Bot API session and authorization through a third-party MCP client remain outstanding. See [verification evidence](../EVIDENCE.md).
 
 ## Product and engineering
 
 - [Product specification](PRODUCT-SPEC.md)
 - [Architecture](ARCHITECTURE.md)
 - [Implementation plan](IMPLEMENTATION-PLAN.md)
-- [Roadmap](ROADMAP.md)
+- [Roadmap and release readiness](ROADMAP.md)
 - [Acceptance criteria](ACCEPTANCE-CRITERIA.md)
 
 ## Security and protocols
@@ -21,13 +25,15 @@ The current released baseline is **v1.0.0**. It exposes unauthenticated Telegram
 - [Database schema](DATABASE-SCHEMA.md)
 - [HTTP and MCP API contracts](API-CONTRACTS.md)
 - [Telegram webhook design](WEBHOOK-DESIGN.md)
+- [MCP tools](MCP-TOOLS.md)
+- [Telegram Bot API capability boundaries](TELEGRAM-CAPABILITIES.md)
 
 ## Development and operations
 
 - [Development handbook](DEVELOPMENT-HANDBOOK.md)
+- [Testing guide](TESTING.md)
 - [Ponytail workflow](PONYTAIL-WORKFLOW.md)
 - [Agent message guide](AGENT-MESSAGE-GUIDE.md)
-- [Telegram Bot API capability boundaries](TELEGRAM-CAPABILITIES.md)
-- [Operations (free-tier deployment, setup, recovery)](OPERATIONS.md)
+- [Operations and deployment](OPERATIONS.md)
 - [Specification notes and limitations](SPEC-NOTES.md)
-- [MCP tools](MCP-TOOLS.md)
+- [Verification evidence](../EVIDENCE.md)
