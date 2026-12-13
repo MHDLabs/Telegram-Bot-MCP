@@ -14,7 +14,7 @@ test("migration SQL splitter ignores comments and semicolons inside quoted value
     "-- a comment with a semicolon; it is not a statement",
     "CREATE TABLE sample (value TEXT DEFAULT 'alpha;beta'); /* another ; comment */",
     "INSERT INTO sample (value) VALUES ('-- not a comment; still text');",
-  ].join("\\n");
+  ].join("\n");
   const statements = splitSqlStatements(sql);
   assert.equal(statements.length, 2);
   assert.match(statements[0], /^CREATE TABLE sample/u);
