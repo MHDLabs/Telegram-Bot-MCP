@@ -497,7 +497,10 @@ test("CIMD clients are fetched, validated, and can complete the flow", async () 
     redirect_uris: [REDIRECT],
     grant_types: ["authorization_code", "refresh_token"],
     response_types: ["code"],
-    token_endpoint_auth_method: "none",
+    // ChatGPT supports both methods and can express private_key_jwt as its
+    // preference. This Worker must negotiate the shared "none" method.
+    token_endpoint_auth_methods_supported: ["none", "private_key_jwt"],
+    token_endpoint_auth_method: "private_key_jwt",
   };
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (url) => {
@@ -512,6 +515,43 @@ test("CIMD clients are fetched, validated, and can complete the flow", async () 
     assert.ok(code);
     const tokens = await exchange(env, { code, verifier, clientId: docUrl });
     assert.equal(tokens.status, 200);
+
+    // A public CIMD client negotiated "none": credentials must not be
+    // accepted or silently ignored at the token endpoint.
+    const assertion = await worker.fetch(
+      new Request(ORIGIN + "/oauth/token", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: form({
+          grant_type: "refresh_token",
+          client_id: docUrl,
+          refresh_token: "unused",
+          client_assertion_type: "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+          client_assertion: "not-a-valid-assertion",
+        }),
+      }),
+      env,
+      {},
+    );
+    assert.equal(assertion.status, 401);
+
+    const secret = await worker.fetch(
+      new Request(ORIGIN + "/oauth/token", {
+        method: "POST",
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          authorization: "Basic " + btoa(docUrl + ":unexpected-secret"),
+        },
+        body: form({
+          grant_type: "refresh_token",
+          client_id: docUrl,
+          refresh_token: "unused",
+        }),
+      }),
+      env,
+      {},
+    );
+    assert.equal(secret.status, 401);
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -557,4 +597,34 @@ test("CIMD documents with mismatched client_id or private hosts are rejected", a
   const wrongType = await fetchClientMetadata("https://client.example/html", async () =>
     new Response("{}", { headers: { "content-type": "text/html" } }));
   assert.ok(wrongType.error);
+
+  const privateKeyOnlyUrl = "https://client.example/private-key-only";
+  const privateKeyOnly = await fetchClientMetadata(privateKeyOnlyUrl, async () =>
+    new Response(JSON.stringify({
+      client_id: privateKeyOnlyUrl,
+      client_name: "Private key only",
+      redirect_uris: [REDIRECT],
+      token_endpoint_auth_methods_supported: ["private_key_jwt"],
+      token_endpoint_auth_method: "private_key_jwt",
+    }), { headers: { "content-type": "application/json" } }));
+  assert.ok(privateKeyOnly.error);
+
+  const inconsistentPreferenceUrl = "https://client.example/inconsistent";
+  const inconsistentPreference = await fetchClientMetadata(inconsistentPreferenceUrl, async () =>
+    new Response(JSON.stringify({
+      client_id: inconsistentPreferenceUrl,
+      client_name: "Inconsistent methods",
+      redirect_uris: [REDIRECT],
+      token_endpoint_auth_methods_supported: ["none", "private_key_jwt"],
+      token_endpoint_auth_method: "client_secret_basic",
+    }), { headers: { "content-type": "application/json" } }));
+  assert.ok(inconsistentPreference.error);
+
+  const queryUrl = await fetchClientMetadata("https://client.example/client.json?version=1", async () =>
+    new Response(JSON.stringify({
+      client_id: "https://client.example/client.json?version=1",
+      client_name: "Query URL",
+      redirect_uris: [REDIRECT],
+    }), { headers: { "content-type": "application/json" } }));
+  assert.ok(queryUrl.error);
 });
