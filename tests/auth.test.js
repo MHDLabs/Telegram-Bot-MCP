@@ -157,6 +157,43 @@ test("logout revokes the session and requires CSRF + Origin", async () => {
   );
   assert.equal(wrongOrigin.status, 403);
 
+  // A valid session-bound token is accepted when an embedded user agent
+  // omits Origin, but explicit cross-site Fetch Metadata remains rejected.
+  const noOrigin = await worker.fetch(
+    new Request(ORIGIN + "/logout", {
+      method: "POST",
+      headers: { cookie, "content-type": "application/x-www-form-urlencoded" },
+      body: form({ csrf_token: csrf }),
+    }),
+    env,
+    {},
+  );
+  assert.equal(noOrigin.status, 302);
+
+  const loggedInAgain = await login(env);
+  const cookieAgain = (loggedInAgain.headers.get("set-cookie") ?? "").split(";")[0];
+  const dashboardAgain = await worker.fetch(
+    new Request(ORIGIN + "/dashboard", { headers: { cookie: cookieAgain } }),
+    env,
+    {},
+  );
+  const htmlAgain = await dashboardAgain.text();
+  const csrfAgain = htmlAgain.match(/name="csrf_token" value="([^"]+)"/u)[1];
+  const crossSite = await worker.fetch(
+    new Request(ORIGIN + "/logout", {
+      method: "POST",
+      headers: {
+        cookie: cookieAgain,
+        "sec-fetch-site": "cross-site",
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      body: form({ csrf_token: csrfAgain }),
+    }),
+    env,
+    {},
+  );
+  assert.equal(crossSite.status, 403);
+
   // Valid CSRF + Origin: logged out, session no longer works.
   const ok = await worker.fetch(
     new Request(ORIGIN + "/logout", {
