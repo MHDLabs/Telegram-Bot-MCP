@@ -122,15 +122,18 @@ export async function endSession(db, request) {
   }
 }
 
-// State-changing browser requests need both a CSRF token bound to the
-// session and a matching Origin header. SameSite cookies alone are not
-// treated as sufficient.
+// State-changing browser requests always require a session-bound CSRF token.
+// Enforce Origin and Fetch Metadata when browsers provide them, but do not
+// reject privacy-focused/in-app user agents solely because Origin is absent.
+// The session cookie is SameSite=Lax, so it is not sent on cross-site POSTs.
 export function validateCsrf(request, session, form) {
+  if (!session) return false;
   const origin = request.headers.get("origin");
-  if (!origin) return false;
-  if (origin !== new URL(request.url).origin) return false;
+  if (origin && origin !== new URL(request.url).origin) return false;
+  const fetchSite = request.headers.get("sec-fetch-site");
+  if (fetchSite && fetchSite !== "same-origin") return false;
   const submitted = form?.csrf_token;
-  if (typeof submitted !== "string" || !session) return false;
+  if (typeof submitted !== "string") return false;
   return timingSafeEqual(submitted, session.csrf_token);
 }
 
