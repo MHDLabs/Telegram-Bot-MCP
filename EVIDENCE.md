@@ -8,11 +8,11 @@ The M0–M7 implementation is on `main`. The current source includes owner authe
 
 The only published release remains **v1.0.0**, an older unauthenticated messaging prototype. It is not equivalent to the current source and must not be used for public or sensitive access.
 
-Latest source commit recorded here: `791576a0219ba198a436d94221ee101066a76081` (13 December 2026).
+Last source revision covered by the recorded cross-version checks: `791576a0219ba198a436d94221ee101066a76081` (13 December 2026). The documentation-only follow-up `080af78b522da101d6df00a45a541016bcf50590` also passed CI in run [49140343943](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/49140343943).
 
 ## Automated verification
 
-GitHub Actions run `49140178065` completed successfully for the latest source commit.
+GitHub Actions run [49140178065](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/49140178065) passed on the code revision above.
 
 | Check | Node.js 22 | Node.js 24 |
 | --- | ---: | ---: |
@@ -48,17 +48,17 @@ The configuration was corrected on `main`:
 
 A follow-up commit renamed the smoke script to keep Node's automatic test discovery from executing a live-deployment script during unit tests.
 
-**The corrected source has not yet been deployed.** The current Cloudflare Version ID above still identifies the older deployment. The post-deploy smoke test remains pending until the corrected version is manually deployed.
+The automatic deployment workflow is now configured to run on every push to `main`; it also retains manual `workflow_dispatch` redeploys. Each deployment run executes `npm run check`, `npm run compat`, D1 migrations, the Worker deploy and live smoke checks. The commit that introduces this trigger should itself start a production deployment. Verify that run and its smoke-test result before treating the 1101 incident as resolved.
 
 ## Remaining owner-operated verification
 
-- Deploy the current `main` commit through the manual Deploy Worker workflow and confirm the smoke-test step passes.
+- Confirm the automatic deployment run triggered by this change completed and its post-deploy smoke test passed.
 - Inspect `wrangler tail` / Workers Logs if Error 1101 persists; the invocation exception stack is needed to confirm any remaining runtime issue.
 - Complete OAuth authorization using a real third-party MCP client against the deployed Worker.
 - Verify bot identity, webhook delivery and outbound messages against a real Telegram bot.
 - Test D1 export, restore and rollback on a non-production database.
 - Run `npm audit` from a network that permits the npm audit endpoint. A previous attempt in the restricted build environment returned HTTP 403 `policy_denied`; this is not a passing audit.
-- Configure a GitHub Environment with required reviewers. The manual `workflow_dispatch` trigger is currently the only production deployment gate.
+- Protect `main` with required pull-request reviews and CI checks if direct pushes should not deploy without review. No GitHub Environment approval gate is configured.
 
 ## Scope and limits
 

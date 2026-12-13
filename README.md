@@ -35,7 +35,9 @@ npm run compat
 
 ## Deploy
 
-Production deployment is manual through GitHub Actions (`workflow_dispatch`). It uses Cloudflare Workers and D1 free-tier resources while usage stays within Cloudflare's published limits. Follow [Operations](docs/OPERATIONS.md) for database setup, secrets, owner bootstrap, webhook configuration and recovery.
+Production deploys automatically on every push to `main`. The GitHub Actions workflow runs the test suites, applies D1 migrations, deploys to Cloudflare Workers and verifies the live routes with a post-deploy smoke test. A manual `workflow_dispatch` trigger remains available for redeploys. Pull requests and pushes to other branches do not deploy to production.
+
+The repository must have `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and `TELEGRAM_BOT_TOKEN` configured as GitHub Actions secrets. Follow [Operations](docs/OPERATIONS.md) for database setup, secrets, owner bootstrap, webhook configuration and recovery.
 
 ## Docs
 

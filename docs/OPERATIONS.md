@@ -37,7 +37,7 @@ The Worker uses `agents@0.35.1` for MCP HTTP handling. Cloudflare's Agents SDK r
 
 ## Create the D1 database
 
-`wrangler.jsonc` ships with a placeholder `database_id`. The manual deploy workflow creates `telegram-bot-mcp` when it does not exist: `scripts/ensure-d1.mjs` lists the account's D1 databases, creates the database if absent and writes its ID into the workflow workspace. The repository keeps the placeholder.
+`wrangler.jsonc` ships with a placeholder `database_id`. The deploy workflow creates `telegram-bot-mcp` when it does not exist: `scripts/ensure-d1.mjs` lists the account's D1 databases, creates the database if absent and writes its ID into the workflow workspace. The repository keeps the placeholder.
 
 For local development, create the database once and replace the placeholder in your local `wrangler.jsonc`:
 
@@ -64,11 +64,17 @@ The deploy workflow passes only `TELEGRAM_BOT_TOKEN` from repository secrets. Co
 
 ## Production deployment
 
-Production deployment is not automatic. The workflow `.github/workflows/deploy.yml` runs only after a manual `workflow_dispatch` from the GitHub Actions tab. Pushes and pull requests never deploy.
+Production deploys automatically on every push to `main`. The workflow `.github/workflows/deploy.yml` also supports a manual `workflow_dispatch` for an intentional redeploy. Pull requests and pushes to other branches do not deploy to production.
 
-The manual trigger is the only deployment gate: a GitHub Environment with required reviewers is not configured. Treat every manual dispatch as a production change and configure environment protection before delegating deploy access.
+Each production push runs `npm run check` and `npm run compat` before applying D1 migrations and deploying the Worker. It then runs post-deploy smoke tests for `/health`, root redirection, D1-backed `/setup`, OAuth discovery and the anonymous MCP authorization challenge. A deployment is successful only when those checks pass. If any required repository secret is missing, the workflow fails instead of reporting a successful no-op.
 
-The workflow checks required repository secrets, prepares the Telegram token as a temporary secrets file, applies D1 migrations, deploys the Worker, runs post-deploy smoke tests and removes the temporary file. The smoke tests check `/health`, root redirection, D1-backed `/setup`, OAuth discovery and the anonymous MCP authorization challenge. A deployment is marked successful only after these requests pass.
+Configure these GitHub Actions repository secrets:
+
+- `CLOUDFLARE_API_TOKEN`
+- `CLOUDFLARE_ACCOUNT_ID`
+- `TELEGRAM_BOT_TOKEN`
+
+There is no GitHub Environment approval gate configured. Treat every push to `main` as a production change. Protect `main` with pull-request reviews and required CI checks if you do not want unreviewed commits to deploy.
 
 It does not configure owner bootstrap, recovery or webhook secrets.
 
@@ -111,8 +117,8 @@ Dashboard actions require an owner session, CSRF token and matching Origin:
 
 - **Backup:** export the D1 database before upgrades with `npx wrangler d1 export telegram-bot-mcp`. There is no automated backup.
 - **Restore:** restore procedures have not been verified end-to-end; test recovery on a non-production database before relying on it.
-- **Upgrade:** pull the new code, apply numbered migrations with `npx wrangler d1 migrations apply telegram-bot-mcp --remote`, then deploy manually.
-- **Rollback:** redeploy a previous Worker version with Wrangler. D1 schema changes are not rolled back automatically; restore or forward-fix decisions are owner-operated.
+- **Upgrade:** push the changes to `main`; the deployment workflow runs checks, applies numbered migrations and deploys automatically.
+- **Rollback:** revert the offending commit and push the revert to `main` to deploy the previous source state. D1 schema changes are not rolled back automatically; restore or forward-fix decisions are owner-operated.
 
 ## Troubleshooting
 

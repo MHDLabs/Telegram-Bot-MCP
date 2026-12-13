@@ -39,11 +39,13 @@ These checks are handler-level compatibility evidence. They are **not** a Worker
 
 ### Production smoke tests
 
-`npm run smoke` requires `WORKER_URL` and sends unauthenticated requests to the deployed Worker. It verifies health, the root redirect, the D1-backed setup page, OAuth discovery and that `/mcp` rejects anonymous requests with the OAuth challenge. The manual deploy workflow runs this after each deployment and fails if a route returns an unexpected status or runtime exception.
+`npm run smoke` requires `WORKER_URL` and sends unauthenticated requests to the deployed Worker. It verifies health, the root redirect, the D1-backed setup page, OAuth discovery and that `/mcp` rejects anonymous requests with the OAuth challenge. The production deploy workflow runs this after each deployment and fails if a route returns an unexpected status or runtime exception.
 
-## CI
+## CI and deployment
 
-GitHub Actions runs `npm run check` and `npm run compat` for pushes to `main` and pull requests, on Node.js 22 and 24. CI needs no production secrets and never deploys the Worker.
+GitHub Actions runs `npm run check` and `npm run compat` on pushes to `main` and pull requests, using Node.js 22 and 24. A separate production workflow automatically triggers on every push to `main` (and supports manual `workflow_dispatch` redeploys). It reruns both test suites on Node.js 22 before applying D1 migrations and deploying. The live smoke tests must pass for the deployment job to succeed.
+
+Pull requests and pushes to other branches do not deploy to production. CI itself needs no production secrets; the deployment workflow requires the Cloudflare API token, account ID and Telegram bot token as GitHub Actions secrets.
 
 ## Remaining verification
 

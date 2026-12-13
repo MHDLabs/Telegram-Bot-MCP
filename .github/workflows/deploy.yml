@@ -1,6 +1,9 @@
 name: Deploy Worker
 
 on:
+  push:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
@@ -25,7 +28,9 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
       - name: Run checks
-        run: npm run check
+        run: |
+          npm run check
+          npm run compat
       - name: Check deployment secrets
         id: setup
         env:
@@ -102,7 +107,8 @@ jobs:
         if: steps.setup.outputs.configured != 'true'
         run: |
           {
-            echo "## Checks passed, deployment not started"
+            echo "## Deployment blocked: required secrets are missing"
             echo
             echo "Add CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, and TELEGRAM_BOT_TOKEN repository secrets."
           } >> "$GITHUB_STEP_SUMMARY"
+          exit 1
