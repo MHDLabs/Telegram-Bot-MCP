@@ -51,7 +51,10 @@ export function timingSafeEqual(a, b) {
   return diff === 0;
 }
 
-export const PASSWORD_ITERATIONS = 210000;
+// Cloudflare Workers Web Crypto currently rejects PBKDF2 requests above
+// 100,000 iterations. Use the highest supported count so setup/login work
+// in the production runtime instead of throwing NotSupportedError.
+export const PASSWORD_ITERATIONS = 100000;
 const PASSWORD_KEY_BITS = 256;
 
 function encodePasswordHash(saltBytes, keyBytes) {
@@ -88,7 +91,7 @@ export async function verifyPassword(password, stored) {
     const parts = String(stored).split("$");
     if (parts.length !== 4 || parts[0] !== "pbkdf2") return false;
     const iterations = Number.parseInt(parts[1], 10);
-    if (!Number.isInteger(iterations) || iterations < 1) return false;
+    if (!Number.isInteger(iterations) || iterations < 1 || iterations > PASSWORD_ITERATIONS) return false;
     const salt = base64UrlDecode(parts[2]);
     const expected = base64UrlDecode(parts[3]);
     const key = await crypto.subtle.importKey(

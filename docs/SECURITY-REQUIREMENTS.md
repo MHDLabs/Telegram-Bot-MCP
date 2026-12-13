@@ -50,7 +50,7 @@ A public installation must not allow an unauthenticated visitor or an unapproved
 ## Operational requirements
 
 - Pull requests run checks without production credentials.
-- Production deployment currently requires a manual `workflow_dispatch` action. This is a manual gate, not a protected reviewer approval.
+- Production deploys automatically on every push to `main` and can also be started manually with `workflow_dispatch`. Protect `main` with required reviews and CI checks; no separate production approval environment is configured.
 - Configure a GitHub Environment with required reviewers before treating production deploys as protected.
 - Keep a known-good deployment and document rollback.
 - Back up D1 before risky migrations.

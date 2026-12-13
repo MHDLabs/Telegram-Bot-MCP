@@ -12,7 +12,7 @@ There is no public registration, multi-user account system or external identity-
 - Require a high-entropy, one-time bootstrap secret configured as a Worker secret.
 - Compare the submitted secret without leaking timing-sensitive detail where practical; never log it.
 - Require the owner to create a strong password during setup.
-- Store only a password verifier produced by a reviewed, Web Crypto-compatible password KDF. Use a maintained implementation if the platform does not provide a suitable KDF; document parameters and migration strategy.
+- Store only a PBKDF2-HMAC-SHA256 verifier with a random 32-byte salt and a 256-bit derived key. Cloudflare Workers Web Crypto rejects iteration counts above 100,000, so production uses 100,000 iterations (the platform maximum). Keep the encoded algorithm/iteration count in each stored verifier; reject unsupported higher counts rather than causing a Worker exception. Revisit the KDF parameters if the runtime limit changes.
 - Atomically create the owner and mark setup complete. A second setup attempt must fail.
 - Remove or rotate the bootstrap secret after setup. If automatic secret deletion is not available, document the required operator action and ensure the setup endpoint remains closed by persisted state.
 

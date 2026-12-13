@@ -4,55 +4,62 @@ Verification record for Telegram Bot MCP. This file separates automated checks, 
 
 ## Current source state
 
-The M0–M7 implementation is on `main`. The current source includes owner authentication, OAuth authorization, a protected MCP endpoint, 18 typed Telegram tools, webhook ingestion, D1 persistence and an owner dashboard.
+The current `main` branch contains the owner authentication flow, OAuth-protected MCP endpoint, D1 persistence, webhook ingestion and owner dashboard. The only published release remains the older unauthenticated `v1.0.0` prototype; do not use it for public or sensitive access.
 
-The only published release remains **v1.0.0**, an older unauthenticated messaging prototype. It is not equivalent to the current source and must not be used for public or sensitive access.
+## Production owner-setup incident — 13 December 2026
 
-Latest source commit recorded here: `d48b7d9569dca991f29f379cc3b0608be4145460` (13 December 2026).
-
-## Automated verification
-
-The latest CI checks passed on Node.js 22 and 24 for the production deployment workflow change:
-- `npm run check`: 83 tests passed before the migration correction.
-- `npm run compat`: 23 compatibility checks passed before the migration correction.
-
-A new regression test and parser tests have been added alongside the D1 fix; their CI run is the verification gate for this commit.
-
-## Production D1 migration incident — 13 December 2026
-
-The automatic deployment run [49141507091](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/49141507091) deployed Worker Version ID `eccc4819-e682-4c34-811a-038ff047c298`. The health endpoint returned HTTP 200, but the root route returned HTTP 500.
-
-Cloudflare runtime logs captured by the follow-up deployment run show the exact exception:
+After the D1 migration correction, production setup still returned HTTP 500 on `POST /setup`. Cloudflare runtime diagnostics identified the exact exception:
 
 ```text
-D1_EXEC_ERROR: Error in line 1:
--- 0001: Initial schema. D1 is the source of truth.:
-incomplete input: SQLITE_ERROR
-
-at applyMigrations (src/db.js:32:5)
-at Object.fetch (src/index.js:99:7)
+NotSupportedError:
+Pbkdf2 failed: iteration counts above 100000 are not supported
+(requested 210000)
 ```
 
-The exception occurred in `db.exec(migration.sql)`, before `isSetupComplete()` or any redirect logic. The migration script begins with SQL comment lines and contains a multi-line schema. Cloudflare's D1 `exec()` API has a documented parser limitation/bug with some multi-line scripts and comment-only lines; a comparable Cloudflare issue reports the same `incomplete input` failure for multi-line migrations. See [D1 exec API guidance](https://developers.cloudflare.com/d1/worker-api/d1-database/) and [Cloudflare issue #8](https://github.com/cloudflare/developer-platform/issues/8).
+The failure occurred in `hashPassword()` during `setupOwner()`, before `createOwner()` wrote the owner row to D1. Consequently, setup was not completed and the root route correctly continued redirecting to `/setup`.
 
 ### Correction
 
-Runtime migration handling now:
-- Parses the SQL script into individual statements, respecting quoted strings, quoted identifiers, line comments and block comments.
-- Executes each statement separately with `db.prepare(statement).run()`, avoiding multi-line script parsing by `D1Database.exec()`.
-- Records a migration version only after all statements succeed, while all current DDL remains idempotent with `IF NOT EXISTS`.
-- Tests comment handling, semicolons inside quoted values, malformed SQL comments/quotes, fresh installation and repeated application.
+- Set PBKDF2-HMAC-SHA256 to 100,000 iterations, the maximum supported by Cloudflare Workers Web Crypto.
+- Keep a fresh 32-byte random salt and a 256-bit derived key.
+- Reject stored iteration counts above the platform limit before invoking Web Crypto, avoiding runtime exceptions for unsupported hashes.
+- Add a regression test that verifies the chosen iteration count and rejects unsupported stored parameters.
+- Existing setup attempts that failed at password hashing did not create an owner record; the one-time setup can be retried with the already-configured `OWNER_BOOTSTRAP_SECRET`.
 
-The same migration SQL file remains the source of truth for Wrangler remote migrations.
+This is a platform-constrained KDF setting, not a claim that 100,000 iterations is the general recommended PBKDF2 cost for every environment. Reassess the parameter if the Workers runtime limit changes.
+
+## Previous production D1 migration incident — 13 December 2026
+
+The D1 migration error was independently captured in Cloudflare logs:
+
+```text
+D1_EXEC_ERROR: incomplete input: SQLITE_ERROR
+at applyMigrations (src/db.js:32:5)
+```
+
+Runtime migrations now split the SQL script into individual statements and execute each through `db.prepare(statement).run()`, instead of sending a comment-prefixed multi-line script to `D1Database.exec()`. Tests cover line/block comments, quoted semicolons, incomplete comments/quotes, fresh installation and idempotent application.
+
+## Production deployment verification
+
+The automatic deployment workflow runs tests, applies D1 migrations, deploys the Worker, captures runtime exceptions and runs live smoke tests. Confirm the latest Actions run on the current `main` head before treating a change as deployed.
+
+The smoke suite verifies:
+- `/health` returns HTTP 200.
+- `/` redirects to `/setup` or `/dashboard`.
+- `/setup` is served from the D1-backed handler.
+- OAuth authorization-server and protected-resource discovery return HTTP 200.
+- Anonymous `/mcp` calls receive HTTP 401 with an OAuth challenge.
+
+Passing these checks does not prove a third-party MCP client authorization or real Telegram delivery.
 
 ## Remaining owner-operated verification
 
-- Confirm the automatic deployment run for the migration correction completed and the complete live smoke test passed.
-- Complete OAuth authorization using a real third-party MCP client against the deployed Worker.
+- Complete the one-time owner setup and verify login on the live Worker.
+- Complete OAuth authorization using a real third-party MCP client.
 - Verify bot identity, webhook delivery and outbound messages against a real Telegram bot.
 - Test D1 export, restore and rollback on a non-production database.
 - Run `npm audit` from a network that permits the npm audit endpoint. A previous attempt in the restricted build environment returned HTTP 403 `policy_denied`; this is not a passing audit.
-- Protect `main` with required pull-request reviews and CI checks if direct pushes should not deploy without review. No GitHub Environment approval gate is configured.
+- Protect `main` with required pull-request reviews and CI checks if direct pushes should not deploy without review.
 
 ## Scope and limits
 
