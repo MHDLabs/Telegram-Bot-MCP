@@ -5,6 +5,7 @@ import { sha256Hex, timingSafeEqual } from "./crypto.js";
 import { nowSeconds } from "./db.js";
 import { errorResponse, jsonResponse, readBodyBytes } from "./http.js";
 import { handleBotUpdate } from "./bot.js";
+import { telegramRequest } from "./telegram.js";
 import {
   claimTelegramUpdate, completeTelegramUpdate, failTelegramUpdate,
   getTelegramUpdate, insertTelegramUpdate, logWebhookUpdate,
@@ -63,6 +64,49 @@ async function persistUser(db, user, now) {
     username: typeof user.username === "string" ? user.username : null,
     source: "webhook",
   }, now);
+}
+
+
+export async function handleWebhookSetup(request, env) {
+  if (request.method !== "POST") {
+    return new Response("Method Not Allowed", { status: 405, headers: { allow: "POST" } });
+  }
+  if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_WEBHOOK_SECRET) {
+    return errorResponse("server_error", 503, "Telegram bot secrets are not configured.");
+  }
+
+  const supplied = request.headers.get("x-telegram-setup-secret") ?? "";
+  const suppliedHash = await sha256Hex(supplied);
+  const expectedHash = await sha256Hex(env.TELEGRAM_WEBHOOK_SECRET);
+  if (!supplied || !timingSafeEqual(suppliedHash, expectedHash)) {
+    return errorResponse("unauthorized", 401, "Invalid setup secret.");
+  }
+
+  const webhookUrl = new URL("/webhook/telegram", request.url).toString();
+  const allowedUpdates = ["message", "callback_query"];
+  const fetchFn = env.__telegramFetch ?? fetch;
+  try {
+    await telegramRequest(env, "setWebhook", {
+      url: webhookUrl,
+      secret_token: env.TELEGRAM_WEBHOOK_SECRET,
+      allowed_updates: allowedUpdates,
+      drop_pending_updates: false,
+    }, fetchFn);
+    const info = await telegramRequest(env, "getWebhookInfo", {}, fetchFn);
+    const actualUpdates = Array.isArray(info?.allowed_updates) ? info.allowed_updates : [];
+    if (info?.url !== webhookUrl ||
+        !allowedUpdates.every((item) => actualUpdates.includes(item))) {
+      throw new Error("Telegram did not retain the expected webhook configuration.");
+    }
+    return jsonResponse({
+      ok: true,
+      webhook_url: webhookUrl,
+      allowed_updates: actualUpdates,
+    });
+  } catch (error) {
+    const description = String(error?.message ?? "Telegram webhook configuration failed.").slice(0, 240);
+    return errorResponse("server_error", 502, description);
+  }
 }
 
 export async function handleWebhook(request, env) {

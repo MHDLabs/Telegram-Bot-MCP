@@ -2,42 +2,11 @@ import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-const TELEGRAM_API = "https://api.telegram.org";
-
 export function deriveWebhookSecret(botToken) {
   if (typeof botToken !== "string" || botToken.length === 0) {
     throw new Error("TELEGRAM_BOT_TOKEN is required to derive the webhook secret.");
   }
   return createHash("sha256").update(botToken, "utf8").digest("hex");
-}
-
-async function telegramRequest(botToken, method, payload = {}) {
-  let response;
-  try {
-    response = await fetch(TELEGRAM_API + "/bot" + botToken + "/" + method, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(15000),
-    });
-  } catch {
-    throw new Error("Telegram " + method + " request failed before a response was received.");
-  }
-
-  let body;
-  try {
-    body = await response.json();
-  } catch {
-    throw new Error("Telegram " + method + " returned invalid JSON (HTTP " + response.status + ").");
-  }
-
-  if (!response.ok || body?.ok !== true) {
-    const description = String(body?.description ?? "request rejected")
-      .split(botToken).join("[redacted]")
-      .slice(0, 200);
-    throw new Error("Telegram " + method + " failed (HTTP " + response.status + "): " + description);
-  }
-  return body.result;
 }
 
 async function main() {
@@ -52,26 +21,33 @@ async function main() {
     throw new Error("WORKER_URL must be an HTTPS origin without a path, query or fragment.");
   }
 
-  const webhookUrl = new URL("/webhook/telegram", worker).toString();
-  const webhookSecret = deriveWebhookSecret(botToken);
-
-  await telegramRequest(botToken, "setWebhook", {
-    url: webhookUrl,
-    secret_token: webhookSecret,
-    allowed_updates: ["message", "callback_query"],
-    drop_pending_updates: false,
-  });
-
-  const info = await telegramRequest(botToken, "getWebhookInfo");
-  if (info?.url !== webhookUrl) {
-    throw new Error("Telegram did not retain the expected webhook URL.");
-  }
-  const allowed = Array.isArray(info.allowed_updates) ? info.allowed_updates : [];
-  if (!allowed.includes("message") || !allowed.includes("callback_query")) {
-    throw new Error("Telegram webhook is missing required message or callback_query updates.");
+  const endpoint = new URL("/internal/setup-telegram", worker);
+  let response;
+  try {
+    response = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "x-telegram-setup-secret": deriveWebhookSecret(botToken),
+      },
+      signal: AbortSignal.timeout(15000),
+    });
+  } catch (error) {
+    const code = String(error?.cause?.code ?? error?.name ?? "network error").slice(0, 80);
+    throw new Error("Worker webhook setup request failed (" + code + ").");
   }
 
-  console.log("Telegram webhook configured and verified.");
+  let body;
+  try {
+    body = await response.json();
+  } catch {
+    throw new Error("Worker webhook setup returned invalid JSON (HTTP " + response.status + ").");
+  }
+  if (!response.ok || body?.ok !== true) {
+    const description = String(body?.error_description ?? "request rejected").slice(0, 240);
+    throw new Error("Worker webhook setup failed (HTTP " + response.status + "): " + description);
+  }
+
+  console.log("Telegram webhook configured and verified by the Worker.");
   console.log("Webhook host: " + worker.host);
 }
 

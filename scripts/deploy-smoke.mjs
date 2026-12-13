@@ -41,6 +41,9 @@ console.log("PASS health response shape");
 const webhook = await request("/webhook/telegram");
 await expectStatus("Telegram webhook secret is configured", webhook, [405]);
 
+const setupWebhook = await request("/internal/setup-telegram", { method: "POST" });
+await expectStatus("Telegram webhook setup endpoint requires its secret", setupWebhook, [401]);
+
 const root = await request("/");
 await expectStatus("minimal root route", root, [200]);
 assert.match(await root.text(), /Manage this bot in Telegram/u);

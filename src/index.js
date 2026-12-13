@@ -21,7 +21,7 @@ import {
 } from "./oauth-server.js";
 import { authorizationWaitingPage, errorPage } from "./panel.js";
 import { requestAuthorizationApproval } from "./bot.js";
-import { handleWebhook } from "./webhook.js";
+import { handleWebhook, handleWebhookSetup } from "./webhook.js";
 import { getPendingAuthorization, expirePendingAuthorization } from "./store.js";
 
 function methodNotAllowed(allowed) {
@@ -69,6 +69,10 @@ export default {
         status: 200,
         headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
       });
+    }
+
+    if (pathname === "/internal/setup-telegram") {
+      return handleWebhookSetup(request, env);
     }
 
     if (
