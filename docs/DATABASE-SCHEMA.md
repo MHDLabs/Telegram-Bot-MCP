@@ -1,53 +1,33 @@
 # Database schema
 
-## Principles
+Cloudflare D1 is the persistent database. Timestamps use integer UTC Unix seconds. Migrations are numbered and append-only.
 
-Cloudflare D1 is the persistent source of truth. Use versioned SQL migrations committed to the repository. Do not add KV, R2, Queues or Durable Objects without a documented requirement and owner approval.
+## Current tables
 
-Use integer UTC Unix timestamps or a single consistent ISO-8601 UTC representation; choose one convention and apply it to every table. Prefer integer Unix seconds for indexed expiry comparisons. Enable foreign keys and define indexes for every lookup and cleanup path.
-
-Never store the Telegram bot token, raw session token, raw access token or raw refresh token in D1.
-
-## Initial logical tables
-
-The exact SQL names may follow the existing code style, but the schema must cover these records:
-
-| Table | Required purpose and fields |
+| Table | Purpose |
 | --- | --- |
-| `owner` | Single owner ID, password verifier, created/updated timestamps, setup-complete state |
-| `owner_sessions` | Session token hash, created/last-seen/idle-expiry/absolute-expiry, revoked timestamp |
-| `oauth_clients` | Client ID, display name, exact redirect URI set, client type, created/updated/last-used timestamps |
-| `oauth_authorization_codes` | Code hash, client ID, redirect URI, PKCE challenge, resource, approved scopes, expiry, consumed timestamp |
-| `oauth_grants` | Grant ID, client ID, scopes, consent timestamp, revoked timestamp |
-| `oauth_access_tokens` | Token hash, grant/client IDs, audience, scopes, issued/expiry/revocation timestamps |
-| `oauth_refresh_tokens` | Token hash, grant/client IDs, family ID, rotation/reuse metadata, expiry and revocation |
-| `telegram_updates` | Telegram update ID, update type, received/processed timestamps, bounded payload or normalized fields, processing status |
-| `telegram_chats` | Chat ID, type, title/username when observed, source, first/last-seen timestamps |
-| `telegram_contacts` | User ID and only supported observed profile fields, source and first/last-seen timestamps |
-| `audit_events` | Event type, actor category/ID, target, timestamp, outcome and redacted metadata |
+| `telegram_admin` | The single registered admin chat and Telegram user ID |
+| `oauth_clients` | Client ID, name, redirect URIs and last-use metadata |
+| `oauth_pending_authorizations` | Short-lived request details, status and callback URL for Telegram approval |
+| `telegram_menu_actions` | Short-lived IDs for Telegram menu callbacks |
+| `oauth_authorization_codes` | Hashed one-time authorization codes and PKCE binding |
+| `oauth_grants` | Approved client scopes and revocation state |
+| `oauth_access_tokens` | Hashed access tokens, audience, scopes and expiry |
+| `oauth_refresh_tokens` | Hashed refresh tokens and rotation state |
+| `telegram_updates` | Telegram update ID, type, status and processing timestamps |
+| `telegram_chats` | Observed Telegram chat metadata |
+| `telegram_contacts` | Observed Telegram user metadata |
+| `audit_events` | Recent system and OAuth events |
+| `rate_limits` | Small fixed-window counters for registration and metadata lookup |
 
-Do not create a speculative messages archive. Store message content only if a concrete feature requires it, the owner can understand the privacy impact, and retention/deletion behavior is defined.
+## Removed owner tables
 
-## Constraints and indexes
+Migration 0003 removes `owner`, `owner_sessions` and `login_attempts`. The old browser-based owner account system is no longer used. OAuth clients and grants are preserved during this migration.
 
-- Enforce one owner row.
-- Enforce unique hashes for session and OAuth tokens.
-- Enforce unique Telegram update IDs for deduplication.
-- Enforce foreign keys from codes/tokens/grants to clients and grants.
-- Index session expiry, authorization-code expiry, token expiry, grant/client lookups, update processing status and audit chronology.
-- Use transactions for one-time setup, code consumption, refresh rotation and grant revocation.
-- Delete expired transient records with bounded cleanup jobs.
-- Keep audit retention bounded and configurable only where necessary.
+## Pending approvals
+
+An OAuth request is stored for five minutes while the owner chooses Approve or Deny in Telegram. The browser polls the opaque request ID. The final callback URL is retained only with the pending-request record and is removed by bounded cleanup after expiry.
 
 ## Migration policy
 
-- Migrations are append-only and numbered.
-- Never edit a migration that may have been applied to a deployed database.
-- Every migration must have a test against a fresh database and an upgrade path from the previous schema.
-- Back up D1 before destructive schema changes.
-- Deploy additive schema changes before code that depends on them.
-- Document rollback limitations; do not promise rollback where data transformations are irreversible.
-
-## Data lifecycle
-
-Document purpose, collection source, retention and deletion for every table. Provide owner controls to revoke clients, clear observed metadata and delete event history. Deleting a client or grant must revoke its active tokens and authorization codes. Telegram updates are observations, not a complete record of Telegram activity.
+Never edit an applied migration. Add the next numbered SQL file and mirror it in `src/migrations.js` for runtime migration tests.
