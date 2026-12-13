@@ -32,7 +32,7 @@ npm run compat
 
 ## Deploy
 
-The GitHub Actions workflow deploys on every push to `main`. It runs unit and compatibility tests, applies D1 migrations, deploys the Worker and checks the live routes.
+The GitHub Actions workflow deploys on every push to `main`. It runs unit and compatibility tests, applies D1 migrations, deploys the Worker, configures the Telegram webhook and checks the live routes.
 
 Required GitHub Actions secrets:
 
@@ -40,25 +40,19 @@ Required GitHub Actions secrets:
 - `CLOUDFLARE_ACCOUNT_ID`
 - `TELEGRAM_BOT_TOKEN`
 
-Set `TELEGRAM_WEBHOOK_SECRET` on the Cloudflare Worker:
+No separate webhook secret is needed in GitHub. During deployment, the workflow derives `TELEGRAM_WEBHOOK_SECRET` from the bot token, passes it to the Worker, calls Telegram's `setWebhook`, and verifies the registered URL and allowed update types with `getWebhookInfo`.
+
+For a manual deployment outside GitHub Actions, derive and set the same secret before deploying:
 
 ```sh
-npx wrangler secret put TELEGRAM_WEBHOOK_SECRET
+TELEGRAM_WEBHOOK_SECRET="$(printf '%s' "$TELEGRAM_BOT_TOKEN" | sha256sum | cut -d' ' -f1)"
+printf '%s' "$TELEGRAM_WEBHOOK_SECRET" | npx wrangler secret put TELEGRAM_WEBHOOK_SECRET
+WORKER_URL="https://<worker-domain>" node scripts/configure-webhook.mjs
 ```
-
-The deploy workflow supplies `TELEGRAM_BOT_TOKEN` from the GitHub secret. The webhook secret is configured directly on the Worker.
 
 ## Connect the Telegram bot
 
-Configure the webhook once:
-
-```sh
-curl -X POST "https://api.telegram.org/bot<TOKEN>/setWebhook" \
-  -d "url=https://<worker-domain>/webhook/telegram" \
-  -d "secret_token=<TELEGRAM_WEBHOOK_SECRET>"
-```
-
-Open the bot in Telegram and send `/start` in a private chat. The first private account to start the bot is registered as the single admin. The bot replies with the interactive menu. Use `/menu` any time to reopen it.
+After the Deploy workflow succeeds, open the bot in Telegram and send `/start` in a private chat. The first private account to start the bot is registered as the single admin. The bot replies with the interactive menu. Use `/menu` any time to reopen it.
 
 ## Telegram menu
 

@@ -38,6 +38,9 @@ assert.equal(healthBody.service, "telegram-bot-mcp", "health response must ident
 assert.equal(healthBody.schema, 3, "health response must report schema version 3");
 console.log("PASS health response shape");
 
+const webhook = await request("/webhook/telegram");
+await expectStatus("Telegram webhook secret is configured", webhook, [405]);
+
 const root = await request("/");
 await expectStatus("minimal root route", root, [200]);
 assert.match(await root.text(), /Manage this bot in Telegram/u);

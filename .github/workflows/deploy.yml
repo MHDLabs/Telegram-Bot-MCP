@@ -52,8 +52,13 @@ jobs:
         run: |
           node --input-type=module <<'NODE'
           import fs from "node:fs";
+          import { createHash } from "node:crypto";
+          const webhookSecret = createHash("sha256")
+            .update(process.env.TELEGRAM_BOT_TOKEN, "utf8")
+            .digest("hex");
           fs.writeFileSync(".worker-secrets.json", JSON.stringify({
-            TELEGRAM_BOT_TOKEN: process.env.TELEGRAM_BOT_TOKEN
+            TELEGRAM_BOT_TOKEN: process.env.TELEGRAM_BOT_TOKEN,
+            TELEGRAM_WEBHOOK_SECRET: webhookSecret
           }), { mode: 0o600 });
           NODE
       - name: Apply D1 migrations
@@ -93,6 +98,12 @@ jobs:
             exit 1
           fi
           echo "worker_url=$worker_url" >> "$GITHUB_OUTPUT"
+      - name: Configure Telegram webhook
+        if: steps.setup.outputs.configured == 'true'
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          WORKER_URL: ${{ steps.deploy.outputs.worker_url }}
+        run: node scripts/configure-webhook.mjs
       - name: Capture sanitized Worker runtime exception metadata
         if: steps.setup.outputs.configured == 'true'
         env:
