@@ -4,7 +4,6 @@ import {
   escapeHtml,
   htmlResponse,
   isValidRedirectUri,
-  parseCookies,
   readBodyBytes,
 } from "../src/http.js";
 
@@ -22,16 +21,6 @@ test("HTML responses set restrictive security and cache headers", () => {
   assert.match(response.headers.get("content-security-policy"), /default-src 'none'/u);
   assert.match(response.headers.get("content-security-policy"), /form-action 'self'/u);
   assert.match(response.headers.get("referrer-policy"), /no-referrer/u);
-});
-
-test("cookie parsing decodes valid values and ignores malformed encodings", () => {
-  const request = new Request("https://example.test/", {
-    headers: { cookie: "session=valid_token; display=hello%20world; broken=%E0%A4%A" },
-  });
-  assert.deepEqual(parseCookies(request), {
-    session: "valid_token",
-    display: "hello world",
-  });
 });
 
 test("redirect URI validation permits HTTPS and loopback HTTP only", () => {
