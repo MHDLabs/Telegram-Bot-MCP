@@ -1,76 +1,50 @@
 # Architecture
 
-## Product and deployment model
+## Product model
 
-Each installation serves one owner and one Telegram bot from one isolated Cloudflare Worker. The panel, owner authentication, OAuth authorization server, MCP resource server and Telegram webhook share the installation's origin. This is a self-hosted single-owner product, not a hosted multi-tenant SaaS and not a Telegram userbot.
+One Cloudflare Worker serves one Telegram bot, one D1 database and one Telegram admin. Telegram is the only owner interface. The browser is used only for the OAuth handoff and a minimal waiting page.
 
 ## Runtime components
 
-- **HTTP router:** explicit route and method dispatch, security headers, request size limits and consistent error handling.
-- **Owner web panel:** setup, login, dashboard, bot connection, observed chats, OAuth clients, grants, events and settings.
-- **Owner authentication:** one-time bootstrap, password-based owner credential, secure server-side sessions and recovery controls.
-- **OAuth authorization server:** authorization code with PKCE S256, registered clients, consent, scoped grants, token rotation and revocation.
-- **MCP resource server:** validates bearer token, issuer and audience, expiry, revocation, client grant and required scopes on every request.
-- **Telegram adapter:** typed operations over the official Bot API. Never expose an arbitrary method proxy.
-- **Webhook receiver:** validates Telegram's webhook secret header, filters allowed updates and deduplicates update IDs.
-- **D1 persistence:** source of truth for owner state, sessions, OAuth clients and grants, webhook updates, observed chats and audit events.
-- **Background processing:** start with bounded synchronous work and D1-backed processing where practical. Add Queues or Durable Objects only when measured reliability or concurrency needs justify them.
+- **HTTP router:** health, OAuth, webhook and MCP routes.
+- **Telegram admin bot:** first private `/start` registers the admin chat; interactive menus manage the installation.
+- **OAuth authorization server:** validates authorization requests, sends approval messages to Telegram, issues authorization codes and handles tokens and revocation.
+- **OAuth waiting page:** polls a short-lived request ID and redirects after the Telegram decision.
+- **MCP resource server:** validates the OAuth access token and its grant scopes before serving a tool.
+- **Telegram adapter:** typed calls to the official Bot API.
+- **Webhook receiver:** accepts Telegram messages and inline-button callbacks.
+- **D1:** stores OAuth data, Telegram admin identity, pending approvals, menu actions, observed updates and audit events.
 
 ## Data flow
 
-### Browser
+### Admin interaction
 
-Browser requests pass through owner-session validation. Mutating requests additionally require CSRF protection and same-origin validation. The browser never receives the Telegram bot token, OAuth signing secrets or raw refresh tokens. Post-login navigation is restricted to same-origin paths.
+Telegram sends messages and inline-button callbacks to `/webhook/telegram`. The Worker compares the sender with the registered admin and renders the selected menu or applies the requested action.
+
+### OAuth authorization
+
+The browser opens `/oauth/authorize`. After validation, the Worker stores a five-minute pending request and sends the details to the admin chat. The waiting page polls `/oauth/poll/{id}`. Approve creates a code and stores the callback URL; deny stores an `access_denied` callback URL. The page then redirects automatically.
 
 ### MCP
 
-An MCP request must pass bearer-token validation, issuer and audience checks, expiry and revocation checks, grant lookup, scope authorization, input validation and operation-specific rate controls before any Telegram API call. Read-only and write operations are separate tools.
+Every MCP request passes through OAuth token validation and the required scope checks before tool execution.
 
-### Telegram updates
+## Storage
 
-The webhook validates the configured secret token before parsing an update. Updates are validated and deduplicated by Telegram update ID. Persist the accepted event before acknowledging it when durable processing is required. Do not promise complete chat history or a complete directory of Telegram users.
+D1 is the only persistent database. Migration 0003 adds Telegram admin and pending-request tables and removes the old owner/password/session tables. Existing OAuth clients and grants remain intact.
 
-### Outbound Telegram calls
-
-The typed Telegram adapter applies method-specific input validation, timeouts, response parsing, safe error mapping and rate-limit handling. It must not leak the bot token through URLs, logs, thrown errors or client responses.
-
-## Storage decisions
-
-- D1 is the only required persistent database and the source of truth.
-- Do not add KV for sessions, OAuth state or cache until a documented performance or consistency requirement exists.
-- Store hashes of session, authorization-code, access and refresh tokens, not their raw values.
-- Keep secrets in Worker secrets, never in D1 or static assets.
-- Add R2 only if a concrete file-storage requirement cannot be met with Telegram file identifiers and direct Bot API operations.
-
-## Route namespace
+## Routes
 
 | Route | Purpose |
 | --- | --- |
-| `/` | Owner panel entry |
-| `/setup` | One-time owner bootstrap |
-| `/login`, `/logout` | Owner authentication |
-| `/dashboard/*` | Owner-only panel views and actions |
-| `/oauth/authorize` | Authorization and consent |
-| `/oauth/token` | Token exchange and refresh |
-| `/oauth/revoke` | Token revocation |
-| `/.well-known/oauth-authorization-server` | Authorization server metadata |
-| `/.well-known/oauth-protected-resource` | Protected resource metadata |
-| `/mcp` | Authenticated MCP endpoint |
-| `/webhook/telegram` | Telegram update receiver |
-| `/health` | Minimal non-sensitive health status |
-
-Exact methods, status codes and response shapes are defined in [API contracts](API-CONTRACTS.md).
-
-## Deployment and compatibility
-
-CI runs syntax/unit checks and the handler-level compatibility suite on pushes to `main` and pull requests. These checks do not deploy production. The deploy workflow runs only when manually dispatched from GitHub Actions; the manual trigger is the only current production gate because no GitHub Environment reviewer rule is configured.
-
-The deployment workflow applies the numbered D1 migrations before deploying. The automated release builder creates a single `worker.js` bundle and checksum; migrations remain in the repository and must be applied through the documented deployment process. The historical v1.0.0 bundle is not the OAuth-protected current source.
-
-## Telegram constraints
-
-- Webhook delivery and `getUpdates` polling are mutually exclusive for a bot.
-- A bot cannot initiate a private conversation with a user who has not started it.
-- The Bot API does not expose arbitrary complete chat history or a complete historical member directory.
-- Visibility depends on privacy mode, chat membership, permissions and allowed update types.
-- Store observed facts with source and first/last-seen timestamps; never present observations as complete Telegram account data.
+| `/` | Minimal service information |
+| `/health` | Worker and schema status |
+| `/webhook/telegram` | Telegram messages and callbacks |
+| `/oauth/authorize` | Start Telegram approval |
+| `/oauth/poll/{id}` | Poll approval result |
+| `/oauth/token` | Exchange code or refresh token |
+| `/oauth/revoke` | Revoke OAuth token |
+| `/oauth/register` | Dynamic client registration |
+| `/mcp` | Protected MCP resource |
+| `/.well-known/oauth-authorization-server` | Authorization-server metadata |
+| `/.well-known/oauth-protected-resource` | Protected-resource metadata |
