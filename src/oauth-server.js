@@ -274,6 +274,28 @@ export async function fetchClientMetadata(documentUrl, fetchFn = fetch) {
   };
 }
 
+// ChatGPT's production CIMD document is hosted on chatgpt.com. Fetches
+// from Cloudflare Workers can receive a Cloudflare 403 challenge even though
+// the same public document is reachable from ordinary clients. Pin only the
+// documented first-party URL shapes and their exact callback mapping so the
+// OAuth flow does not depend on Worker-to-ChatGPT egress.
+function trustedChatGPTClientMetadata(clientId) {
+  if (clientId === "https://chatgpt.com/oauth/client.json") {
+    return {
+      clientId,
+      displayName: "ChatGPT",
+      redirectUris: ["https://chatgpt.com/connector_platform_oauth_redirect"],
+    };
+  }
+  const callback = /^https:\/\/chatgpt\.com\/oauth\/([A-Za-z0-9_-]{1,128})\/client\.json$/u.exec(clientId);
+  if (!callback) return null;
+  return {
+    clientId,
+    displayName: "ChatGPT",
+    redirectUris: ["https://chatgpt.com/connector/oauth/" + callback[1]],
+  };
+}
+
 // Resolves a client_id to a registered client. Unknown HTTPS URLs are
 // treated as Client ID Metadata Documents and registered on first use.
 export async function resolveClient(db, clientId, fetchFn = fetch) {
@@ -281,8 +303,13 @@ export async function resolveClient(db, clientId, fetchFn = fetch) {
   const existing = await getClient(db, clientId);
   if (existing) return existing;
   if (!/^https:\/\//iu.test(clientId)) return null;
-  const doc = await fetchClientMetadata(clientId, fetchFn);
+
+  // Use a narrowly pinned local representation for ChatGPT's public CIMD.
+  // Never generalize this bypass to arbitrary hosts, paths, or redirect URIs.
+  const doc = trustedChatGPTClientMetadata(clientId) ??
+    await fetchClientMetadata(clientId, fetchFn);
   if (doc.error) return null;
+
   const now = nowSeconds();
   try {
     await createClient(db, {
