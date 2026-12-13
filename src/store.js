@@ -95,6 +95,26 @@ export async function clearRateLimit(db, key) {
   await db.prepare("DELETE FROM rate_limits WHERE key = ?").bind(key).run();
 }
 
+export async function createClient(db, client) {
+  await db.prepare(
+    "INSERT INTO oauth_clients (client_id, display_name, redirect_uris, client_type, secret_hash, cimd_url, created_at, updated_at, last_used_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+  ).bind(
+    client.clientId,
+    client.displayName ?? null,
+    JSON.stringify(client.redirectUris),
+    client.clientType,
+    client.secretHash ?? null,
+    client.cimdUrl ?? null,
+    client.createdAt,
+    client.createdAt,
+  ).run();
+}
+
+export async function getClient(db, clientId) {
+  return db.prepare("SELECT * FROM oauth_clients WHERE client_id = ?")
+    .bind(clientId).first();
+}
+
 export async function listClients(db, limit = 100) {
   const result = await db.prepare("SELECT * FROM oauth_clients ORDER BY created_at DESC LIMIT ?")
     .bind(limit).all();
