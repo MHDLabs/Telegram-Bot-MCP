@@ -1,32 +1,31 @@
 # Telegram Bot MCP
 
-A self-hosted Telegram bot controller and OAuth-protected MCP server for Cloudflare Workers.
+A personal Telegram bot controller and OAuth-protected MCP server, built for one owner and one bot on Cloudflare Workers + D1.
 
-**MIT · Node.js 22+ · Workers + D1**
+**MIT · Node.js 22+ · Cloudflare Workers + D1**
 
-> [!WARNING]
-> The published `v1.0.0` release is an unauthenticated prototype. The current `main` branch adds OAuth protection, but has **not** been verified against a live deployment, a real Telegram bot, or a third-party MCP client. Do not expose the v1.0.0 endpoint to untrusted users or sensitive chats.
+## How it works
 
-## What it does
+- 🤖 **Telegram is the admin panel.** Open the bot and send `/start` once. The first private Telegram account becomes the owner of this installation.
+- 🔐 **OAuth approvals happen in Telegram.** When ChatGPT or another MCP client connects, the browser shows a small waiting page and the bot sends an approval message with **Approve** and **Deny** buttons.
+- ✅ **Approve** creates the OAuth authorization code and automatically returns the browser to the client. **Deny** returns the standard `access_denied` response.
+- 🧭 **The Telegram menu** manages pending requests, clients, active grants, bot status, observed chats, updates, event history and stored data.
+- 🧰 **18 typed MCP tools** expose Telegram Bot API operations according to the scopes granted to each client.
 
-- 🔐 Single-owner setup, secure sessions and an owner dashboard.
-- 🔑 OAuth authorization code flow with PKCE S256, scopes, token rotation and revocation.
-- 🤖 18 typed MCP tools for Telegram Bot API operations. No unrestricted API proxy.
-- 📥 Secret-validated webhook with update deduplication.
-- 🗄️ D1-backed state, audit events and migrations. Message text is not stored.
+There is no web admin dashboard, owner login, admin password, password hashing, browser session or web-based consent form.
 
-## Quick start
+## Run locally
 
 Requires Node.js 22 or newer.
 
 ```sh
 npm ci
 cp .dev.vars.example .dev.vars
-# Add a test bot token to .dev.vars.
+# Add TELEGRAM_BOT_TOKEN and TELEGRAM_WEBHOOK_SECRET to .dev.vars.
 npm run dev
 ```
 
-Run the checks:
+Run checks:
 
 ```sh
 npm run check
@@ -35,20 +34,35 @@ npm run compat
 
 ## Deploy
 
-Production deploys automatically on every push to `main`. The GitHub Actions workflow runs the test suites, applies D1 migrations, deploys to Cloudflare Workers and verifies the live routes with a post-deploy smoke test. A manual `workflow_dispatch` trigger remains available for redeploys. Pull requests and pushes to other branches do not deploy to production.
+Production deploys automatically on every push to `main`. GitHub Actions applies D1 migrations, deploys the Worker and runs the post-deploy smoke test.
 
-The repository must have `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and `TELEGRAM_BOT_TOKEN` configured as GitHub Actions secrets. Follow [Operations](docs/OPERATIONS.md) for database setup, secrets, owner bootstrap, webhook configuration and recovery.
+Configure these GitHub Actions repository secrets:
+
+- `CLOUDFLARE_API_TOKEN`
+- `CLOUDFLARE_ACCOUNT_ID`
+- `TELEGRAM_BOT_TOKEN`
+
+Set `TELEGRAM_WEBHOOK_SECRET` on the Cloudflare Worker as a Worker secret. Then configure the Telegram webhook:
+
+```sh
+curl -X POST "https://api.telegram.org/bot<TOKEN>/setWebhook" \
+  -d "url=https://<worker-domain>/webhook/telegram" \
+  -d "secret_token=<TELEGRAM_WEBHOOK_SECRET>"
+```
+
+Open your bot in Telegram and send `/start`. That private chat becomes the single admin chat. Use `/menu` to open the controls.
+
+## OAuth connection
+
+Connect an MCP client using the Worker URL and its normal OAuth flow. During authorization, keep the browser page open and approve or deny the request from Telegram. The browser continues automatically after the decision.
 
 ## Docs
 
-- [Product and architecture](docs/PRODUCT-SPEC.md) · [Architecture](docs/ARCHITECTURE.md)
-- [MCP tools](docs/MCP-TOOLS.md) · [OAuth](docs/OAUTH-ARCHITECTURE.md)
-- [Security requirements](docs/SECURITY-REQUIREMENTS.md) · [Operations](docs/OPERATIONS.md)
-- [Testing](docs/TESTING.md) · [Verification evidence](EVIDENCE.md)
-- [Roadmap](docs/ROADMAP.md) · [Changelog](CHANGELOG.md)
+- [Architecture](docs/ARCHITECTURE.md) · [Product](docs/PRODUCT-SPEC.md)
+- [OAuth flow](docs/OAUTH-ARCHITECTURE.md) · [Telegram admin](docs/AUTHENTICATION.md)
+- [Operations](docs/OPERATIONS.md) · [Database](docs/DATABASE-SCHEMA.md)
+- [MCP tools](docs/MCP-TOOLS.md) · [Testing](docs/TESTING.md)
 
 ## License
 
 MIT. See [LICENSE](LICENSE).
-
-A small bot can still make a big difference. ✨
