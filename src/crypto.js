@@ -1,5 +1,4 @@
-// Cryptographic helpers built only on Web Crypto / platform randomness.
-// No token, secret, or password value is ever logged by these helpers.
+// OAuth token, PKCE and webhook helpers built on Web Crypto / platform randomness.
 
 const encoder = new TextEncoder();
 
@@ -13,15 +12,6 @@ export function base64UrlEncode(bytes) {
     );
   }
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/u, "");
-}
-
-export function base64UrlDecode(text) {
-  const normalized = String(text).replace(/-/g, "+").replace(/_/g, "/");
-  const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
-  const binary = atob(padded);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-  return bytes;
 }
 
 export function randomToken(byteLength = 32) {
@@ -49,71 +39,6 @@ export function timingSafeEqual(a, b) {
     diff |= left.charCodeAt(i) ^ right.charCodeAt(i);
   }
   return diff === 0;
-}
-
-// Cloudflare Workers Web Crypto currently rejects PBKDF2 requests above
-// 100,000 iterations. Use the highest supported count so setup/login work
-// in the production runtime instead of throwing NotSupportedError.
-export const PASSWORD_ITERATIONS = 100000;
-const PASSWORD_KEY_BITS = 256;
-
-function encodePasswordHash(saltBytes, keyBytes) {
-  return (
-    "pbkdf2$" +
-    PASSWORD_ITERATIONS +
-    "$" +
-    base64UrlEncode(saltBytes) +
-    "$" +
-    base64UrlEncode(keyBytes)
-  );
-}
-
-export async function hashPassword(password) {
-  const salt = new Uint8Array(32);
-  crypto.getRandomValues(salt);
-  const key = await crypto.subtle.importKey(
-    "raw",
-    encoder.encode(password),
-    "PBKDF2",
-    false,
-    ["deriveBits"],
-  );
-  const bits = await crypto.subtle.deriveBits(
-    { name: "PBKDF2", salt, iterations: PASSWORD_ITERATIONS, hash: "SHA-256" },
-    key,
-    PASSWORD_KEY_BITS,
-  );
-  return encodePasswordHash(salt, new Uint8Array(bits));
-}
-
-export async function verifyPassword(password, stored) {
-  try {
-    const parts = String(stored).split("$");
-    if (parts.length !== 4 || parts[0] !== "pbkdf2") return false;
-    const iterations = Number.parseInt(parts[1], 10);
-    if (!Number.isInteger(iterations) || iterations < 1 || iterations > PASSWORD_ITERATIONS) return false;
-    const salt = base64UrlDecode(parts[2]);
-    const expected = base64UrlDecode(parts[3]);
-    const key = await crypto.subtle.importKey(
-      "raw",
-      encoder.encode(password),
-      "PBKDF2",
-      false,
-      ["deriveBits"],
-    );
-    const bits = await crypto.subtle.deriveBits(
-      { name: "PBKDF2", salt, iterations, hash: "SHA-256" },
-      key,
-      expected.length * 8,
-    );
-    const actual = new Uint8Array(bits);
-    if (actual.length !== expected.length) return false;
-    let diff = 0;
-    for (let i = 0; i < actual.length; i += 1) diff |= actual[i] ^ expected[i];
-    return diff === 0;
-  } catch {
-    return false;
-  }
 }
 
 // PKCE S256: challenge = BASE64URL(SHA-256(ASCII verifier)).
