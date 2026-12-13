@@ -2,7 +2,7 @@
 
 ## Role
 
-The Worker hosts both the OAuth authorization server and the protected MCP resource server. OAuth client authorization is independent from owner-panel authentication. Each client receives its own grant and can be revoked without affecting other clients.
+The Worker hosts both the OAuth authorization server and the protected MCP resource server. OAuth consent is handled by the single registered Telegram admin. Each client receives its own grant and can be revoked without affecting other clients.
 
 Follow the current MCP authorization specification and applicable OAuth security best practices. Do not implement a home-grown token protocol.
 
@@ -21,9 +21,9 @@ Follow the current MCP authorization specification and applicable OAuth security
 
 ## Client registration
 
-Support Client ID Metadata Documents as the preferred registration mechanism when the authorization-server metadata advertises it, with Dynamic Client Registration retained as a fallback. CIMD fetches require a public HTTPS document URL with a non-root document path, no query/fragment/userinfo/dot segments, reject redirects, enforce a streaming 64 KiB limit and require a matching client_id, client_name and strict redirect URIs. For client authentication, negotiate the intersection of token_endpoint_auth_methods_supported and the methods actually implemented by this server. The singular token_endpoint_auth_method is a legacy preference and must be present in the advertised list when both fields exist; it must not cause rejection when another advertised method is mutually supported. This Worker currently selects public-client authentication (none) for CIMD and does not claim private_key_jwt support. Public clients authenticated with none must not send a client secret or client assertion. ChatGPT's documented first-party CIMD URL shapes are pinned locally to their documented exact redirect URI mappings because Cloudflare Workers may receive an outbound 403 challenge when fetching chatgpt.com metadata; this exception is limited to the exact stable URL and callback-ID URL pattern and must never be generalized to arbitrary hosts. Other first-use CIMD fetches require an authenticated owner session and are rate-limited per source IP. DCR remains available as a compatibility fallback.
+Support Client ID Metadata Documents as the preferred registration mechanism when the authorization-server metadata advertises it, with Dynamic Client Registration retained as a fallback. CIMD fetches require a public HTTPS document URL with a non-root document path, no query/fragment/userinfo/dot segments, reject redirects, enforce a streaming 64 KiB limit and require a matching client_id, client_name and strict redirect URIs. For client authentication, negotiate the intersection of token_endpoint_auth_methods_supported and the methods actually implemented by this server. The singular token_endpoint_auth_method is a legacy preference and must be present in the advertised list when both fields exist; it must not cause rejection when another advertised method is mutually supported. This Worker currently selects public-client authentication (none) for CIMD and does not claim private_key_jwt support. Public clients authenticated with none must not send a client secret or client assertion. ChatGPT's documented first-party CIMD URL shapes are pinned locally to their documented exact redirect URI mappings because Cloudflare Workers may receive an outbound 403 challenge when fetching chatgpt.com metadata; this exception is limited to the exact stable URL and callback-ID URL pattern and must never be generalized to arbitrary hosts. Other first-use CIMD fetches are rate-limited per source IP. DCR remains available as a compatibility fallback.
 
-The owner panel lists registered clients, redirect URIs, creation time, last use, grants and revocation controls. A client cannot grant itself additional scopes or modify its redirect URIs without owner approval.
+The Telegram menu lists registered clients and active grants and provides revoke actions. A client cannot grant itself additional scopes or modify its redirect URIs without owner approval.
 
 ## Resource and metadata
 
@@ -72,4 +72,6 @@ Cover metadata correctness, PKCE S256, state mismatch, invalid or reused authori
 Before implementation, compare this design with the current MCP authorization specification and the client interoperability targets. Record any deliberate deviation and its compatibility impact. Do not claim conformance solely because the endpoints exist.
 
 
-Browser CSRF validation always requires a session-bound token. When present, Origin must exactly match the Worker origin. Sec-Fetch-Site rejects "cross-site" and unknown values; "same-origin", "same-site" and "none" are accepted only with the valid session-bound token. Origin may be absent for embedded or privacy-focused user agents. SameSite=Lax remains defense in depth, not a substitute for token validation.
+## Telegram consent
+
+The authorization endpoint sends validated requests to the registered Telegram admin chat. The browser receives a minimal waiting page and polls a short-lived request ID. Approve issues an authorization code and redirects to the registered callback; Deny redirects with `access_denied`. Pending requests expire after five minutes.
