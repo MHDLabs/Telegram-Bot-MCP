@@ -34,6 +34,7 @@ import {
   recoverInstallation,
   setupOwner,
   startSession,
+  csrfFailureReason,
   validateCsrf,
   validateSession,
 } from "./auth.js";
@@ -350,8 +351,12 @@ export default {
       if (!session) {
         return Response.redirect(new URL("/login", request.url), 302);
       }
-      if (!validateCsrf(request, session, form)) {
-        return htmlResponse(errorPage("Authorization error", "CSRF validation failed."), 403);
+      const csrfFailure = csrfFailureReason(request, session, form);
+      if (csrfFailure) {
+        return htmlResponse(
+          errorPage("Authorization error", "CSRF validation failed (" + csrfFailure + ")."),
+          403,
+        );
       }
       const validated = await validateAuthorizeParams(db, form, origin, fetch, request);
       if (validated.error) {
