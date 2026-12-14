@@ -34,7 +34,7 @@ is sent or changed.
 | `send_document` | `sendDocument` | Document by Telegram `file_id`, optional caption and filename. |
 | `send_location` | `sendLocation` | Latitude/longitude. |
 | `send_poll` | `sendPoll` | Poll question and 2–10 options. |
-| `forward_message` | `forwardMessage` | Forward a message from one observed chat to another. |
+| `forward_message` | `forwardMessage` | Forward a message using explicit numeric source and destination chat IDs. |
 
 Send tools use D1-backed fixed-window rate limits per grant and tool: 30 calls per minute for send tools. Other tool scopes are limited to 120 calls per minute per grant and tool. See `docs/SPEC-NOTES.md`.
 
