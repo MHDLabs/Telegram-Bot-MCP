@@ -1,37 +1,44 @@
 # Changelog
 
-All notable public changes to this project are documented here. Changes on `main` that have not been released are listed under **Unreleased**.
+All notable public changes to this project are documented here.
 
-## Unreleased
+## [2.0.0] - Unreleased
 
-- Fix owner setup on Cloudflare Workers by limiting PBKDF2-HMAC-SHA256 to the Workers Web Crypto maximum of 100,000 iterations; reject unsupported stored iteration counts cleanly.
+This is the next major version, prepared from the current `main` source. It replaces the unauthenticated `v1.0.0` prototype with a single-owner, OAuth-protected Telegram MCP service.
 
-- Fix runtime D1 migrations by splitting SQL scripts into individual prepared statements instead of passing comment-prefixed multi-line scripts to `D1Database.exec()`.
-- Deploy production automatically on every push to `main`, retain manual `workflow_dispatch` redeploys, and require unit, compatibility and post-deploy smoke checks.
-- Enable the Agents SDK-required `nodejs_compat` runtime flag and upload Worker source maps for production diagnostics.
-- Add a Wrangler configuration regression test and post-deploy smoke checks for health, root routing, D1-backed setup, OAuth discovery and anonymous MCP authorization.
-- Contain the legacy public MCP route: unauthenticated requests are rejected before tool execution.
-- Add D1 persistence, numbered migrations, a committed lockfile and reproducible installs with `npm ci`.
-- Add one-time owner bootstrap, PBKDF2-SHA256 password hashing, hashed server-side sessions, CSRF and Origin checks, login throttling and recovery.
-- Add OAuth discovery, Dynamic Client Registration, Client ID Metadata Documents, authorization code with mandatory PKCE S256, explicit consent, refresh-token rotation, replay detection and revocation.
-- Add 18 scoped MCP tools over an allowlisted Telegram Bot API adapter.
-- Add a secret-validated Telegram webhook, bounded request bodies, update deduplication and message-text-free persistence.
-- Add an owner dashboard for bot status, OAuth clients/grants, observed chats, updates, audit events and maintenance actions.
-- Add unit, security-regression and handler-level compatibility coverage; run both unit and compatibility checks in CI on Node.js 22 and 24.
-- Restrict post-login redirects to same-origin paths, ignore malformed cookie encodings, validate explicitly supplied OAuth grant/response metadata, and redact bot tokens echoed in Telegram error descriptions.
+### Added
+
+- Telegram-based owner administration with interactive menus, pending OAuth approvals, client/grant management, bot status, observed chats, update summaries and audit history.
+- Browser waiting page for OAuth consent, with approval and denial handled from the Telegram admin chat.
+- OAuth authorization server with discovery metadata, Client ID Metadata Documents, Dynamic Client Registration fallback, authorization code + PKCE S256, state validation, scoped grants, refresh-token rotation, replay detection and revocation.
+- D1 persistence with numbered SQL migrations for OAuth state, Telegram admin state, observed chats/contacts, webhook update metadata and audit events.
+- 18 typed MCP tools across read, send, manage and admin scopes, backed by an allowlisted Telegram Bot API adapter.
+- Telegram webhook validation, bounded request bodies, update deduplication and retryable processing leases.
+- Unit, security-regression and handler-level MCP/Worker compatibility tests.
+- Automated D1 setup/migrations, Worker deployment, Telegram webhook registration and production smoke tests through GitHub Actions.
+
+### Changed
+
+- Telegram is the only owner administration interface. The old browser-based owner account, password login, browser sessions and web admin dashboard are not part of the current product.
+- MCP requests require OAuth authorization; each tool enforces its declared scope. Destructive and administrative operations require explicit confirmation.
+- The project targets one owner, one bot and one Cloudflare Worker + D1 installation. It is not a multi-tenant hosted service or an unrestricted Telegram Bot API proxy.
+- Cloudflare Workers and D1 Free plans can be used, subject to their usage limits; unlimited free operation is not promised.
+
+### Security and compatibility
+
+- The old public `v1.0.0` endpoint is unauthenticated and must not be used for public or sensitive access.
+- The new source is not considered fully release-verified until a third-party MCP client completes OAuth and a tool call against a deployed Worker, and backup/restore and rollback checks are completed.
 
 ## [1.0.0] - 2026-12-10
 
-First public release baseline.
+First public prototype release.
 
 - Provide a stateless HTTP MCP endpoint on Cloudflare Workers.
-- Expose Telegram `send_message` for plain text and HTML messages.
-- Validate numeric chat IDs and Telegram message text.
+- Expose Telegram text and Rich Message sending through a minimal unauthenticated tool surface.
+- Validate numeric chat IDs and message payloads.
 - Build a single-file `worker.js` bundle and attach its SHA-256 checksum to the GitHub Release.
 - License the project under MIT.
 
 ### Security status
 
-This release is intentionally unauthenticated. It has no OAuth, API-key authentication, recipient allowlist, application-level rate limit, database or inbound Telegram update handling. It is not safe for public multi-user or sensitive use.
-
-Public versioning starts at 1.0.0. The earlier 2.0.0 value was used during initial development and was not published as a GitHub Release.
+This release is intentionally unauthenticated. It has no OAuth, API-key authentication, recipient allowlist, application-level rate limits, database or inbound Telegram webhook handling. It is not safe for public, shared or sensitive use.

@@ -18,34 +18,31 @@ is sent or changed.
 | Tool | Bot API method | Description |
 | --- | --- | --- |
 | `get_bot_info` | `getMe` | Bot identity (id, username, name). |
-| `get_webhook_info` | `getWebhookInfo` | Current webhook URL and pending update count. |
+| `get_webhook_info` | `getWebhookInfo` | Current webhook URL presence and pending update count; secret and full URL are not returned. |
 | `get_chat_info` | `getChat` | Chat title, type and metadata for a chat id. |
 | `get_chat_member_count` | `getChatMemberCount` | Member count for a chat id. |
 | `list_observed_chats` | — (D1) | Chats and contacts observed through the webhook, with provenance and first/last-seen timestamps. No message text is returned. |
-
-Read tools cause no Telegram side effects.
 
 ## Send tools — scope `telegram:send`
 
 | Tool | Bot API method | Description |
 | --- | --- | --- |
-| `send_message` | `sendMessage` | Plain text or HTML message. Optional `parse_mode`, `thread_id`, `disable_notification`. |
-| `send_rich_message` | `sendRichMessage` | Telegram Rich Message (HTML up to 32,768 Unicode code points, optional RTL layout, optional entity detection). |
+| `send_message` | `sendMessage` | Plain text or HTML message. Optional `parse_mode`. |
+| `send_rich_message` | `sendRichMessage` | Telegram Rich Message (HTML up to 32,768 Unicode code points, optional RTL layout and entity-detection control). |
 | `send_photo` | `sendPhoto` | Photo by Telegram `file_id`, optional caption. |
 | `send_video` | `sendVideo` | Video by Telegram `file_id`, optional caption. |
 | `send_document` | `sendDocument` | Document by Telegram `file_id`, optional caption and filename. |
-| `send_location` | `sendLocation` | Latitude/longitude, optional live period and accuracy. |
-| `send_poll` | `sendPoll` | Poll question, options (2–10), optional anonymity and type. |
+| `send_location` | `sendLocation` | Latitude/longitude. |
+| `send_poll` | `sendPoll` | Poll question and 2–10 options. |
 | `forward_message` | `forwardMessage` | Forward a message from one observed chat to another. |
 
-Send tools are rate-limited per grant (30 per minute per tool, in
-memory per isolate; see `docs/SPEC-NOTES.md`).
+Send tools use D1-backed fixed-window rate limits per grant and tool: 30 calls per minute for send tools. Other tool scopes are limited to 120 calls per minute per grant and tool. See `docs/SPEC-NOTES.md`.
 
 ## Manage tools — scope `telegram:manage`, `confirm: true` required
 
 | Tool | Bot API method | Description |
 | --- | --- | --- |
-| `edit_message_text` | `editMessageText` | Replace the text of a sent message. |
+| `edit_message_text` | `editMessageText` | Replace the text of a message the bot sent. |
 | `delete_message` | `deleteMessage` | Delete a message. |
 | `pin_message` | `pinChatMessage` | Pin a message in a chat, optionally without notification. |
 
@@ -53,23 +50,16 @@ memory per isolate; see `docs/SPEC-NOTES.md`).
 
 | Tool | Bot API method | Description |
 | --- | --- | --- |
-| `set_webhook` | `setWebhook` | Set the webhook URL and optional secret token. The URL must be HTTPS. |
+| `set_webhook` | `setWebhook` | Set the webhook URL and optional allowed update types. URL must be this Worker's exact HTTPS origin and webhook path. |
 | `delete_webhook` | `deleteWebhook` | Remove the webhook. |
 
 ## Failure handling
 
-- A Telegram `429` response surfaces `retry_after` in the error;
-  the server does **not** retry blindly.
-- Telegram API errors are reported without the bot token and
-  without request bodies that could contain secrets.
-- Validation failures (bad chat id, text too long, missing
-  confirmation, missing scope) fail before any Telegram call.
-- The tool result for a successful send includes the Telegram
-  `message_id`; for `forward_message`, the forwarded message id.
+- A Telegram `429` response surfaces `retry_after` in the error; the server does not retry blindly.
+- Telegram API errors are reported without the bot token and without request bodies that could contain secrets.
+- Validation failures (bad chat id, text too long, missing confirmation, missing scope) fail before any Telegram call.
+- Successful send results include the Telegram `message_id`; `forward_message` returns the forwarded message id.
 
 ## Not exposed
 
-Audio, voice, animation, stickers, media groups, keyboards, reply
-markup, file upload/download, `getUpdates` polling and all other
-Bot API methods are not exposed as tools. See
-`docs/SPEC-NOTES.md`.
+Audio, voice, animation, stickers, media groups, keyboards, reply markup, file upload/download, `getUpdates` polling, poll-vote retrieval and all other Bot API methods are not exposed as MCP tools. Media sending accepts Telegram `file_id` only. See `docs/SPEC-NOTES.md` and `docs/TELEGRAM-CAPABILITIES.md`.

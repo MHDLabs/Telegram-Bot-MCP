@@ -1,68 +1,65 @@
-# Evidence
+# Verification evidence
 
-Verification record for Telegram Bot MCP. This file separates automated checks, deployment observations and outstanding live verification.
+This file separates automated checks, live deployment observations and manual Telegram API tests. It deliberately does not treat one category as proof of another.
 
-## Current source state
+## Source and release state — 14 December 2026
 
-The current `main` branch contains the owner authentication flow, OAuth-protected MCP endpoint, D1 persistence, webhook ingestion and owner dashboard. The only published release remains the older unauthenticated `v1.0.0` prototype; do not use it for public or sensitive access.
+- The current implementation is on `main`, with Telegram-only administration, OAuth-protected MCP access, 18 typed tools, D1 persistence and webhook processing.
+- The most recently verified source before this documentation/release-preparation update was commit `f9f4506cb0ac5a4cec57480dd93e3df741a014a9`.
+- The published `v1.0.0` release is the older unauthenticated messaging prototype. Do not deploy its Worker bundle for public or sensitive use.
+- The working tree is being prepared for `v2.0.0`; a version bump does not mean that a tag or release has been published.
 
-## Production owner-setup incident — 13 December 2026
+## Automated CI and deployment
 
-After the D1 migration correction, production setup still returned HTTP 500 on `POST /setup`. Cloudflare runtime diagnostics identified the exact exception:
+For source commit `f9f4506cb0ac5a4cec57480dd93e3df741a014a9`:
 
-```text
-NotSupportedError:
-Pbkdf2 failed: iteration counts above 100000 are not supported
-(requested 210000)
-```
+- [CI run 49172488317](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/49172488317) completed successfully. Both Node.js 22 and Node.js 24 jobs passed syntax checks, unit tests and MCP/Worker compatibility checks.
+- [Deploy run 49172488314](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/49172488314) completed successfully. Its steps for dependency installation, checks, D1 creation/resolution, remote migrations, Worker deployment, webhook configuration and production smoke tests all passed.
+- The production smoke test checked the health response and schema version, webhook-secret configuration, removed legacy web routes, OAuth discovery, and rejection of unauthenticated MCP requests with an OAuth challenge.
+- The deployment workflow's sanitized runtime-diagnostic step completed. Its success is not a substitute for application-level end-to-end testing.
 
-The failure occurred in `hashPassword()` during `setupOwner()`, before `createOwner()` wrote the owner row to D1. Consequently, setup was not completed and the root route correctly continued redirecting to `/setup`.
+## Live Telegram verification
 
-### Correction
+On 14 December 2026, the connected bot integration reported:
 
-- Set PBKDF2-HMAC-SHA256 to 100,000 iterations, the maximum supported by Cloudflare Workers Web Crypto.
-- Keep a fresh 32-byte random salt and a 256-bit derived key.
-- Reject stored iteration counts above the platform limit before invoking Web Crypto, avoiding runtime exceptions for unsupported hashes.
-- Add a regression test that verifies the chosen iteration count and rejects unsupported stored parameters.
-- Existing setup attempts that failed at password hashing did not create an owner record; the one-time setup can be retried with the already-configured `OWNER_BOOTSTRAP_SECRET`.
+- Bot identity: `@MHDLabsMCP_Bot`.
+- A webhook URL is registered.
+- `pending_update_count` was 0.
+- `last_error_date` was absent.
+- The configured update types were `message` and `callback_query`.
 
-This is a platform-constrained KDF setting, not a claim that 100,000 iterations is the general recommended PBKDF2 cost for every environment. Reassess the parameter if the Workers runtime limit changes.
+The following real Telegram Bot API operations also returned successful responses through the connected Telegram bot integration:
 
-## Previous production D1 migration incident — 13 December 2026
+- Read bot identity and webhook status.
+- Send a regular text message.
+- Send a Telegram Rich Message.
+- Forward a message between chats.
+- Send a poll.
+- Send a location.
 
-The D1 migration error was independently captured in Cloudflare logs:
+**Important distinction:** these manual operations verified the connected Telegram bot and its Bot API delivery. They were not invoked through a third-party MCP client's OAuth session against this Worker's `/mcp` endpoint. They therefore do not complete the MCP/OAuth interoperability test, and they do not prove that every one of the 18 MCP tools has been exercised live.
 
-```text
-D1_EXEC_ERROR: incomplete input: SQLITE_ERROR
-at applyMigrations (src/db.js:32:5)
-```
+## What the automated tests prove
 
-Runtime migrations now split the SQL script into individual statements and execute each through `db.prepare(statement).run()`, instead of sending a comment-prefixed multi-line script to `D1Database.exec()`. Tests cover line/block comments, quoted semicolons, incomplete comments/quotes, fresh installation and idempotent application.
+- `npm run check` performs JavaScript syntax checks and runs the Node test suite.
+- `npm run compat` exercises the Worker fetch handler and MCP JSON-RPC HTTP transport using a SQLite-backed D1 adapter and Telegram test doubles.
+- The production smoke test verifies selected deployed HTTP routes and authorization behavior without creating a real OAuth grant or sending Telegram messages.
 
-## Production deployment verification
+See [Testing](docs/TESTING.md) and [Acceptance criteria](docs/ACCEPTANCE-CRITERIA.md).
 
-The automatic deployment workflow runs tests, applies D1 migrations, deploys the Worker, captures runtime exceptions and runs live smoke tests. Confirm the latest Actions run on the current `main` head before treating a change as deployed.
+## Outstanding release verification
 
-The smoke suite verifies:
-- `/health` returns HTTP 200.
-- `/` redirects to `/setup` or `/dashboard`.
-- `/setup` is served from the D1-backed handler.
-- OAuth authorization-server and protected-resource discovery return HTTP 200.
-- Anonymous `/mcp` calls receive HTTP 401 with an OAuth challenge.
+The following items remain open and must not be described as passed:
 
-Passing these checks does not prove a third-party MCP client authorization or real Telegram delivery.
+- Complete OAuth discovery, consent, token exchange and a real MCP tool call using a supported third-party MCP client against the deployed Worker.
+- Exercise all 18 MCP tools through an authorized MCP session, including permission/error paths where practical.
+- Verify D1 export, restore and rollback on a non-production database.
+- Verify production rollback against a known-good Worker deployment.
+- Complete a dependency audit from a network that permits the npm audit endpoint. A previous attempt in a restricted environment returned HTTP 403 `policy_denied`; that was not a passing audit.
+- Add protected deployment approval/branch rules if reviewed releases are required. The current workflow deploys automatically on pushes to `main`.
 
-## Remaining owner-operated verification
+## Scope and operational limits
 
-- Complete the one-time owner setup and verify login on the live Worker.
-- Complete OAuth authorization using a real third-party MCP client.
-- Verify bot identity, webhook delivery and outbound messages against a real Telegram bot.
-- Test D1 export, restore and rollback on a non-production database.
-- Run `npm audit` from a network that permits the npm audit endpoint. A previous attempt in the restricted build environment returned HTTP 403 `policy_denied`; this is not a passing audit.
-- Protect `main` with required pull-request reviews and CI checks if direct pushes should not deploy without review.
+The deployment is designed for one owner, one bot, Cloudflare Workers and D1. It uses no paid Cloudflare product as a required dependency, but Cloudflare Free plan usage limits apply.
 
-## Scope and limits
-
-The deployment is designed for Cloudflare Workers and D1 free-tier resources, subject to Cloudflare's published usage limits. No unlimited-free-operation guarantee is made.
-
-The implementation does not claim complete Telegram chat history or a complete member directory. See [Specification notes](docs/SPEC-NOTES.md) and [Operations](docs/OPERATIONS.md).
+The project does not provide complete Telegram chat history, a complete directory of all users/groups, or visibility into updates Telegram does not deliver. The current default webhook configuration requests only `message` and `callback_query`. Poll-vote collection is not exposed as an MCP tool.

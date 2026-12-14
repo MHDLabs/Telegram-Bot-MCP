@@ -13,40 +13,65 @@ npm run check
 npm run compat
 ```
 
+For the deployed HTTP smoke checks:
+
+```sh
+WORKER_URL=https://<worker-domain>.workers.dev npm run smoke
+```
+
 ## Test layers
 
-### Unit and handler tests
+### Syntax and unit tests
 
-`npm run check` runs syntax checks and then `node --test`. The suite uses Node's built-in test runner and a SQLite-backed D1 adapter. Telegram calls are stubbed; tests do not contact Telegram.
+`npm run check` runs syntax checks for the application/deployment modules and then the Node built-in test runner.
 
-Coverage includes:
+The test suite includes coverage for:
 
-- Password hashing, PKCE, random tokens and constant-time comparisons.
-- Owner setup, login throttling, session cookies, CSRF, recovery and session expiry.
-- Same-origin redirect handling, HTML escaping, response headers, cookie parsing and request-body limits.
-- OAuth discovery, registration, redirect validation, consent, authorization-code exchange, token expiry, refresh rotation, replay detection and revocation.
-- MCP tool schemas, scope enforcement, confirmation gates, rate limits and Telegram method allowlisting.
-- D1 schema creation, migration idempotency, SQL statement splitting and uniqueness constraints.
-- Webhook secret checks, body limits, duplicate updates and privacy of stored records.
-- Telegram API error handling, rate limits and bot-token redaction.
-- Wrangler configuration requirements, including the Agents SDK's `nodejs_compat` flag and source-map upload setting.
+- Cryptographic token generation, PKCE helpers and safe comparisons.
+- OAuth registration, authorization parameters, state, PKCE, code exchange, token expiry, refresh rotation, replay detection, revocation and scope enforcement.
+- Telegram admin commands, menu callbacks and owner-identity gates.
+- MCP tool schemas, scope checks, confirmation requirements, rate limits and Telegram method allowlisting.
+- Telegram API request handling, upstream errors, timeouts, rate limits and bot-token redaction.
+- D1 schema creation, numbered migrations, idempotency, SQL statement handling and persistence.
+- Webhook secret checks, request limits, duplicate updates, retryable processing and safe stored metadata.
+- HTTP helpers, response headers, escaping and request validation.
+
+The tests use a SQLite-backed D1 adapter where persistence is needed. Telegram API calls are stubbed; unit tests do not contact Telegram.
 
 ### Worker/MCP compatibility checks
 
-`npm run compat` runs the real Worker fetch handler and MCP JSON-RPC HTTP transport through a local Node HTTP server. It uses a SQLite-backed D1 test adapter and a stubbed Telegram API. It checks metadata discovery, anonymous request rejection, OAuth setup/consent/token flow, MCP initialization, tool listing/calling, scope enforcement, refresh/revocation, webhook processing and dashboard actions.
+`npm run compat` runs the real Worker fetch handler and MCP JSON-RPC HTTP transport through a local Node HTTP server. It uses the SQLite-backed D1 adapter and a stubbed Telegram API.
 
-These checks are handler-level compatibility evidence. They are **not** a Workerd/Cloudflare deployment test, a real Telegram Bot API test or a third-party MCP client test.
+It checks metadata discovery, anonymous request rejection, OAuth setup/consent/token flow, MCP initialization, tool listing/calling, scope enforcement, refresh/revocation, webhook processing and Telegram admin menu actions.
+
+These are handler-level compatibility checks. They are **not** a Workerd deployment test, a real Telegram Bot API test or a third-party MCP client interoperability test.
 
 ### Production smoke tests
 
-`npm run smoke` requires `WORKER_URL` and sends unauthenticated requests to the deployed Worker. It verifies health, the root redirect, the D1-backed setup page, OAuth discovery and that `/mcp` rejects anonymous requests with the OAuth challenge. The production deploy workflow runs this after each deployment and fails if a route returns an unexpected status or runtime exception.
+`npm run smoke` requires `WORKER_URL` and sends unauthenticated requests to the deployed Worker. It verifies:
+
+- `/health` returns the expected service and D1 schema version.
+- The minimal root route is available.
+- The Telegram webhook route is configured and enforces its secret.
+- The internal webhook setup route rejects requests without its setup secret.
+- Removed web admin routes return 404.
+- OAuth authorization-server and protected-resource discovery return valid JSON.
+- Anonymous `/mcp` calls receive HTTP 401 with the OAuth resource metadata challenge.
+
+The smoke test does not create an OAuth grant, invoke a protected MCP tool or send a Telegram message.
 
 ## CI and deployment
 
-GitHub Actions runs `npm run check` and `npm run compat` on pushes to `main` and pull requests, using Node.js 22 and 24. A separate production workflow automatically triggers on every push to `main` (and supports manual `workflow_dispatch` redeploys). It reruns both test suites on Node.js 22 before applying D1 migrations and deploying. The live smoke tests must pass for the deployment job to succeed.
+GitHub Actions runs `npm run check` and `npm run compat` on pushes to `main` and pull requests, using Node.js 22 and 24.
 
-Pull requests and pushes to other branches do not deploy to production. CI itself needs no production secrets; the deployment workflow requires the Cloudflare API token, account ID and Telegram bot token as GitHub Actions secrets.
+A separate production workflow triggers on every push to `main` and supports manual `workflow_dispatch` runs. It reruns checks on Node.js 22, creates/resolves the D1 database, applies remote migrations, deploys the Worker, registers and verifies the Telegram webhook, then runs the production smoke test.
+
+The release workflow validates the tag against both `package.json` and `package-lock.json`, runs unit and compatibility checks, builds the Worker bundle and attaches its SHA-256 checksum to the matching GitHub Release.
+
+## Live verification
+
+Live Bot API checks and deployment results are recorded separately in [Evidence](../EVIDENCE.md). A successful message sent using a connected Telegram bot integration proves Bot API delivery, not OAuth interoperability through this Worker's MCP endpoint.
 
 ## Remaining verification
 
-A release still requires live D1 migration and backup/restore checks, OAuth authorization through a third-party MCP client, real Telegram webhook and message delivery, and a dependency audit from a network that permits the npm audit endpoint. See [EVIDENCE.md](../EVIDENCE.md) and [Acceptance criteria](ACCEPTANCE-CRITERIA.md).
+A release still requires a real third-party MCP client to complete OAuth and invoke a protected tool against the deployed Worker, all tools to be exercised through the authorized MCP path, D1 backup/restore and rollback checks, and dependency auditing from a network that permits the npm audit endpoint.

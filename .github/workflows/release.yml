@@ -16,7 +16,7 @@ jobs:
   build:
     name: Build and attach Worker bundle
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     env:
       GH_TOKEN: ${{ github.token }}
       TAG_NAME: ${{ github.ref_name }}
@@ -30,33 +30,46 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version: "22"
+          cache: npm
 
-      - name: Validate release tag and package version
+      - name: Validate release tag and package versions
         run: |
           node --input-type=module <<'NODE'
           import fs from "node:fs";
 
           const tag = process.env.TAG_NAME;
           const packageJson = JSON.parse(fs.readFileSync("package.json", "utf8"));
+          const packageLock = JSON.parse(fs.readFileSync("package-lock.json", "utf8"));
+          const version = tag.slice(1);
 
           if (!/^v\d+\.\d+\.\d+$/.test(tag)) {
             throw new Error("Release tags must use the vMAJOR.MINOR.PATCH format.");
           }
 
-          if (packageJson.version !== tag.slice(1)) {
-            throw new Error(
-              `Tag ${tag} does not match package.json version ${packageJson.version}.`
-            );
+          if (packageJson.version !== version) {
+            throw new Error(`Tag ${tag} does not match package.json version ${packageJson.version}.`);
           }
 
-          console.log(`Building Telegram Bot MCP ${tag}`);
+          if (packageLock.version !== version || packageLock.packages?.[""]?.version !== version) {
+            throw new Error("package-lock.json version metadata does not match the release tag.");
+          }
+
+          const changelog = fs.readFileSync("CHANGELOG.md", "utf8");
+          if (!changelog.includes(`## [${version}] - Unreleased`)) {
+            throw new Error(`CHANGELOG.md must contain a [${version}] - Unreleased section.`);
+          }
+
+          console.log(`Validated Telegram Bot MCP ${tag}`);
           NODE
 
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
-      - name: Run checks
+      - name: Run syntax checks and unit tests
         run: npm run check
+
+      - name: Run MCP and Worker compatibility checks
+        run: npm run compat
 
       - name: Bundle Worker with Wrangler
         run: |
@@ -102,15 +115,25 @@ jobs:
             gh release create "$TAG_NAME" \
               --verify-tag \
               --draft \
-              --title "$TAG_NAME" \
-              --notes "Automated draft release for $TAG_NAME.
+              --title "Telegram Bot MCP $TAG_NAME" \
+              --notes "Telegram Bot MCP $TAG_NAME
 
-          The worker.js bundle and its SHA-256 checksum are attached by GitHub Actions.
+          This release contains the Worker bundle and its SHA-256 checksum.
 
-          SECURITY: The MCP endpoint requires OAuth authorization. Apply the D1 migrations in migrations/ before deploying a release bundle, and complete owner setup at /setup.
+          ## Features
+          - Telegram-only administration for one owner and one bot.
+          - OAuth approval and denial through the Telegram admin chat.
+          - OAuth-protected MCP endpoint with 18 typed, scoped Telegram tools.
+          - D1 persistence, webhook validation and automated deployment support.
 
-          Review the project README and Cloudflare Dashboard deployment guide before publishing."
+          ## Deployment
+          The worker.js file is a build artifact, not a complete standalone deployment. Deploy from the full source archive or a Git checkout and follow docs/OPERATIONS.md so the D1 database, migrations, Worker secrets and Telegram webhook are configured correctly. After deployment, send /start to the bot in a private chat and use /menu for administration.
+
+          ## Security
+          The MCP endpoint requires OAuth. The older v1.0.0 release is an unauthenticated prototype and must not be used for public or sensitive access.
+
+          Review the README, verification evidence and documented limitations before publishing this draft."
           fi
 
           gh release upload "$TAG_NAME" dist/worker.js dist/worker.js.sha256 --clobber
-          echo "Uploaded worker.js to release $TAG_NAME."
+          echo "Uploaded worker.js and its SHA-256 checksum to release $TAG_NAME."

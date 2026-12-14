@@ -1,18 +1,20 @@
 # Project documentation
 
-Telegram Bot MCP is a single-owner Telegram bot controller and OAuth-protected MCP server for Cloudflare Workers.
+Telegram Bot MCP is a single-owner Telegram Bot API controller and OAuth-protected MCP server for Cloudflare Workers + D1.
 
 ## Current status
 
-The `main` branch contains the M0–M7 implementation: owner authentication, OAuth, a protected MCP endpoint, typed Telegram tools, webhook ingestion, a D1 data layer and an owner dashboard.
+The current `main` source uses Telegram as its only administration interface. It includes OAuth approval through Telegram, a protected MCP endpoint with 18 typed tools, a secret-validated webhook, D1 persistence and automated deployment.
 
-The only published release is still **v1.0.0**, an unauthenticated messaging prototype. The current `main` implementation is not production-verified: a live Cloudflare deployment, a real Telegram Bot API session and authorization through a third-party MCP client remain outstanding. See [verification evidence](../EVIDENCE.md).
+The current source was deployed successfully and passed the production smoke checks on 13 December 2026. Selected Telegram Bot API operations were manually verified on 14 December. However, a complete OAuth flow and tool call through a third-party MCP client against the deployed Worker is still outstanding. See [verification evidence](../EVIDENCE.md).
+
+The only published GitHub Release is **v1.0.0**, an older unauthenticated prototype. Do not use its Worker bundle for public or sensitive access. The current source is being prepared as **v2.0.0**, which has not yet been tagged or published.
 
 ## Product and engineering
 
 - [Product specification](PRODUCT-SPEC.md)
 - [Architecture](ARCHITECTURE.md)
-- [Implementation plan](IMPLEMENTATION-PLAN.md)
+- [Implementation plan and status](IMPLEMENTATION-PLAN.md)
 - [Roadmap and release readiness](ROADMAP.md)
 - [Acceptance criteria](ACCEPTANCE-CRITERIA.md)
 
@@ -20,7 +22,7 @@ The only published release is still **v1.0.0**, an unauthenticated messaging pro
 
 - [Security model](SECURITY-MODEL.md)
 - [Security requirements](SECURITY-REQUIREMENTS.md)
-- [Owner authentication](AUTHENTICATION.md)
+- [Telegram administration](AUTHENTICATION.md)
 - [OAuth architecture](OAUTH-ARCHITECTURE.md)
 - [Database schema](DATABASE-SCHEMA.md)
 - [HTTP and MCP API contracts](API-CONTRACTS.md)

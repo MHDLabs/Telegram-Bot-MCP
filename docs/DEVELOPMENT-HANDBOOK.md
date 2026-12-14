@@ -2,16 +2,17 @@
 
 ## Current implementation
 
-The default branch, `main`, contains the M0–M7 implementation:
+The default branch, `main`, contains:
 
-- One-time owner setup, password authentication, secure sessions, CSRF and recovery.
-- OAuth authorization server with PKCE S256, DCR, consent, refresh-token rotation and revocation.
-- An OAuth-protected stateless MCP endpoint with 18 typed, scoped tools.
-- A typed, allowlisted Telegram Bot API adapter.
-- A secret-validated Telegram webhook with update deduplication.
-- D1 persistence, append-only SQL migrations, audit records and an owner dashboard.
+- Telegram-only administration for one owner and one bot, using `/start`, `/menu` and interactive callbacks.
+- OAuth authorization with PKCE S256, client registration, Telegram consent, refresh-token rotation and revocation.
+- An OAuth-protected Streamable HTTP MCP endpoint with 18 typed, scoped tools.
+- An allowlisted Telegram Bot API adapter with validation and safe error mapping.
+- A secret-validated Telegram webhook with bounded bodies, deduplication and retryable update processing.
+- D1 persistence, numbered SQL migrations, observed chat/contact metadata and audit events.
+- CI, automated D1 migration/deployment, webhook registration and production smoke checks.
 
-The only published release is **v1.0.0**. That release is an older, unauthenticated messaging prototype and must not be confused with the current source. The current implementation has not been verified live; read [EVIDENCE.md](../EVIDENCE.md) before making deployment or release claims.
+The only published release is **v1.0.0**, an older unauthenticated messaging prototype. The current source is being prepared as **v2.0.0**, but that tag/release has not been published. Read [Evidence](../EVIDENCE.md) before making deployment or release claims.
 
 ## Required reading
 
@@ -21,8 +22,6 @@ Before changing a feature, read:
 - The relevant product, architecture and security documents.
 - [Implementation plan](IMPLEMENTATION-PLAN.md) and [acceptance criteria](ACCEPTANCE-CRITERIA.md).
 - The source, callers, tests, configuration and workflows affected.
-
-Use the [Ponytail workflow](PONYTAIL-WORKFLOW.md) at the full level.
 
 ## Runtime and dependencies
 
@@ -46,14 +45,15 @@ npm run compat
 
 - `npm run check` runs syntax checks and the Node test suite.
 - `npm run compat` exercises the Worker handler and MCP HTTP transport through a local HTTP server, with D1 and Telegram test doubles.
-- CI runs both commands on pushes to `main` and pull requests, using Node.js 22 and 24.
+- `npm run smoke` checks selected HTTP routes on a deployed Worker and requires `WORKER_URL`.
+- CI runs syntax/unit and compatibility checks on pushes to `main` and pull requests, using Node.js 22 and 24.
 
-The compatibility suite is not a Workerd deployment test or a third-party MCP client test. Those remain release-readiness tasks. See [Testing](TESTING.md).
+The compatibility suite is not a Workerd deployment test or a third-party MCP client test. See [Testing](TESTING.md) and [Evidence](../EVIDENCE.md).
 
 ## Engineering discipline
 
 - Keep D1 as the persistent source of truth.
-- Add numbered, append-only SQL migrations. Test fresh installation and repeat application.
+- Add numbered, append-only SQL migrations. Test fresh installation and repeated application.
 - Use conditional writes for single-use authorization codes and refresh-token rotation.
 - Do not store message bodies or add a message archive by default.
 - Validate all untrusted inputs and enforce request-size limits.
@@ -64,9 +64,9 @@ The compatibility suite is not a Workerd deployment test or a third-party MCP cl
 
 ## Deployment and release
 
-- Pushes and pull requests run CI only; they do not deploy production.
-- Production deployment uses the manual `workflow_dispatch` workflow.
-- The workflow's manual trigger is the current gate. A GitHub Environment with required reviewers is not configured.
-- The deployment workflow creates the D1 database when needed, applies migrations and deploys the Worker when its required repository secrets are present. Owner-only secrets must still be configured directly on the Worker.
-- Do not use the published v1.0.0 bundle as a substitute for the current OAuth-protected source.
+- Pushes and pull requests run CI. Production deployment runs automatically on pushes to `main` and can also be started manually with `workflow_dispatch`.
+- The deployment workflow resolves or creates the D1 database, applies migrations, configures Worker secrets, deploys the Worker, registers the Telegram webhook and runs live smoke checks.
+- Required GitHub Actions secrets are `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and `TELEGRAM_BOT_TOKEN`. The workflow derives `TELEGRAM_WEBHOOK_SECRET` from the bot token; it is not a separate repository secret.
+- The current workflow does not use a protected GitHub Environment with required reviewers, and `main` branch protection must be checked separately.
+- The old v1.0.0 Worker bundle is not a substitute for deploying the current OAuth-protected source and its D1 migrations.
 - Never create or publish tags or releases without explicit owner approval.
