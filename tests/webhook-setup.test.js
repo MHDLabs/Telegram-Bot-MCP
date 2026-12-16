@@ -36,10 +36,10 @@ test("internal webhook setup configures and verifies Telegram webhook", async ()
   const result = await response.json();
   assert.equal(result.ok, true);
   assert.equal(result.webhook_url, ORIGIN + "/webhook/telegram");
-  assert.deepEqual(calls.map((call) => call.method), ["setWebhook", "getWebhookInfo"]);
-  assert.deepEqual(calls[0].body.allowed_updates, ["message", "callback_query"]);
-  assert.equal(calls[0].body.secret_token, SECRET);
-  assert.equal(calls[0].body.drop_pending_updates, false);
+  assert.deepEqual(calls.map((call) => call.method), ["getWebhookInfo", "setWebhook", "getWebhookInfo"]);
+  assert.deepEqual(calls[1].body.allowed_updates, ["message", "callback_query"]);
+  assert.equal(calls[1].body.secret_token, SECRET);
+  assert.equal(calls[1].body.drop_pending_updates, false);
 });
 
 test("internal webhook setup rejects missing and incorrect setup secrets", async () => {

@@ -51,7 +51,11 @@ function telegramStub(url, options = {}) {
   if (method === "getMe") {
     result = { id: 1, is_bot: true, first_name: "Bot", username: "testbot" };
   } else if (method === "getWebhookInfo") {
-    result = { url: ORIGIN + "/webhook/telegram", pending_update_count: 0 };
+    result = {
+      url: ORIGIN + "/webhook/telegram",
+      allowed_updates: ["message", "callback_query"],
+      pending_update_count: 0,
+    };
   } else if (method === "answerCallbackQuery") {
     result = true;
   } else if (method === "sendMessage") {
@@ -347,7 +351,7 @@ async function main() {
       jsonrpc: "2.0", id: 2, method: "tools/list", params: {},
     });
     const toolNames = (listed.data?.result?.tools ?? []).map((tool) => tool.name);
-    check("13 tools/list returns 18 tools", toolNames.length === 18,
+    check("13 tools/list returns 19 tools", toolNames.length === 19,
       "got " + toolNames.length + ": " + toolNames.join(","));
 
     // 14. Tool call through the real MCP transport.
