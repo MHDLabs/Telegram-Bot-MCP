@@ -23,7 +23,7 @@ Depending on Bot API permissions and methods, a bot may inspect its own identity
 
 The webhook recognizes and records these Bot API update families: messages and edits, channel posts and edits, business connections/messages/deletions, guest messages, message reactions and reaction counts, inline/chosen-inline results, callback queries, widget/shared-widget queries, shipping and pre-checkout queries, paid-media purchases, polls and poll answers, bot/chat membership, join requests, chat boosts, managed-bot changes, subscription changes and stopped message generation.
 
-Only update ID/type, chat ID, user IDs, derived chat/contact metadata and audit provenance are stored. Raw update JSON, message text, callback payloads, widget data and payment details are not persisted. An unrecognized update is recorded as `unsupported` and acknowledged.
+Only update ID/type, chat ID, user IDs, derived chat/contact metadata and audit provenance are stored. Raw update JSON, message text, callback payloads, widget data and payment details are not persisted. Admin commands and menu callbacks are recorded as `handled`; supported update families without an application handler are recorded as `observed`; unknown update types are recorded as `unsupported`. All three terminal states are acknowledged and deduplicated.
 
 Telegram does not deliver every update by default. In particular, `chat_member`, `message_reaction` and `message_reaction_count` must be included explicitly in `allowed_updates`; relevant bot permissions are also required. The MCP `set_webhook` tool accepts up to 30 allowed update types. Group privacy mode and bot permissions still control what can be observed.
 

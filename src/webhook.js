@@ -83,9 +83,17 @@ export async function handleWebhookSetup(request, env) {
   }
 
   const webhookUrl = new URL("/webhook/telegram", request.url).toString();
-  const allowedUpdates = ["message", "callback_query"];
   const fetchFn = env.__telegramFetch ?? fetch;
   try {
+    const previousInfo = await telegramRequest(env, "getWebhookInfo", {}, fetchFn);
+    const previousUpdates = Array.isArray(previousInfo?.allowed_updates)
+      ? previousInfo.allowed_updates
+      : [];
+    const allowedUpdates = [...new Set([
+      ...previousUpdates,
+      "message",
+      "callback_query",
+    ])];
     await telegramRequest(env, "setWebhook", {
       url: webhookUrl,
       secret_token: env.TELEGRAM_WEBHOOK_SECRET,
@@ -149,7 +157,7 @@ export async function handleWebhook(request, env) {
   const attempt = await claimTelegramUpdate(db, update.update_id, now);
   if (attempt === null) {
     const existing = await getTelegramUpdate(db, update.update_id);
-    if (existing && ["processed", "unsupported"].includes(existing.status)) {
+    if (existing && ["handled", "observed", "processed", "unsupported"].includes(existing.status)) {
       return jsonResponse({ ok: true, duplicate: true });
     }
     return errorResponse("temporarily_unavailable", 503, "Update is already being processed; retry later.");
@@ -166,14 +174,15 @@ export async function handleWebhook(request, env) {
       }, now);
     }
     for (const user of users) await persistUser(db, user, now);
-    await handleBotUpdate(db, env, update);
+    const handling = await handleBotUpdate(db, env, update);
+    const status = !supported ? "unsupported" : handling === "handled" ? "handled" : "observed";
     await logWebhookUpdate(db, {
-      updateId: update.update_id, outcome: supported ? "success" : "unsupported",
+      updateId: update.update_id, outcome: status,
       metadata: { update_type: type, chat_id: chatId, user_ids: users.map((u) => String(u.id)) },
       createdAt: now,
     });
     const completed = await completeTelegramUpdate(
-      db, update.update_id, supported ? "processed" : "unsupported", now, attempt,
+      db, update.update_id, status, now, attempt,
     );
     if (!completed) throw new Error("Webhook processing lease was lost.");
     return jsonResponse({ ok: true });

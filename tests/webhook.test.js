@@ -131,7 +131,7 @@ test("new Bot API update families are recognized and observed", async () => {
   for (const item of cases) assert.equal((await send(env, item)).status, 200);
   const rows = await env.DB.prepare("SELECT status FROM telegram_updates WHERE update_id IN (107, 108, 109, 112, 113) ORDER BY update_id").all();
   assert.deepEqual(rows.results.map((row) => row.status), [
-    "processed", "processed", "processed", "processed", "processed",
+    "observed", "observed", "observed", "observed", "observed",
   ]);
 });
 
@@ -147,7 +147,7 @@ test("partial webhook processing failures can be retried", async () => {
   const retry = await send(env, messageUpdate(110));
   assert.equal(retry.status, 200);
   const completed = await env.DB.prepare("SELECT status, attempts FROM telegram_updates WHERE update_id = 110").first();
-  assert.equal(completed.status, "processed");
+  assert.equal(completed.status, "observed");
   assert.equal(completed.attempts, 2);
   const audits = await env.DB.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE target = '110' AND event_type = 'telegram.update_received'").first();
   assert.equal(audits.n, 1);

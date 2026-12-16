@@ -4,6 +4,15 @@ All notable public changes to this project are documented here.
 
 ## [2.0.0] - Unreleased
 
+### Phase-one maintenance (2026-12-17)
+
+- Enforce Telegram's 1024-code-point caption limit before calling the Bot API.
+- Accept `file_id` as a direct alias for media identifiers and raise the defensive identifier ceiling.
+- Add searchable, paginated observed-contact results and offset pagination for observed chats.
+- Preserve custom Telegram `allowed_updates` when deployment reconfigures the webhook.
+- Distinguish handled admin updates from merely observed supported updates.
+- Schedule daily D1 retention cleanup and align the advertised MCP server version with v2.
+
 This is the next major version, prepared from the current `main` source. It replaces the unauthenticated `v1.0.0` prototype with a single-owner, OAuth-protected Telegram MCP service.
 
 ### Added
@@ -12,7 +21,9 @@ This is the next major version, prepared from the current `main` source. It repl
 - Browser waiting page for OAuth consent, with approval and denial handled from the Telegram admin chat.
 - OAuth authorization server with discovery metadata, Client ID Metadata Documents, Dynamic Client Registration fallback, authorization code + PKCE S256, state validation, scoped grants, refresh-token rotation, replay detection and revocation.
 - D1 persistence with numbered SQL migrations for OAuth state, Telegram admin state, observed chats/contacts, webhook update metadata and audit events.
-- 18 typed MCP tools across read, send, manage and admin scopes, backed by an allowlisted Telegram Bot API adapter.
+- 19 typed MCP tools across read, send, manage and admin scopes, backed by an allowlisted Telegram Bot API adapter.
+- Paginated observed-chat listing and searchable observed-contact lookup.
+- Daily D1 retention cleanup through a Cloudflare Cron Trigger.
 - Telegram webhook validation, bounded request bodies, update deduplication and retryable processing leases.
 - Unit, security-regression and handler-level MCP/Worker compatibility tests.
 - Automated D1 setup/migrations, Worker deployment, Telegram webhook registration and production smoke tests through GitHub Actions.
@@ -27,7 +38,7 @@ This is the next major version, prepared from the current `main` source. It repl
 ### Security and compatibility
 
 - The old public `v1.0.0` endpoint is unauthenticated and must not be used for public or sensitive access.
-- The new source is not considered fully release-verified until a third-party MCP client completes OAuth and a tool call against a deployed Worker, and backup/restore and rollback checks are completed.
+- Owner-confirmed live testing on commit `e93689d` passed for the existing tool surface except photo/video delivery using Telegram `file_id`; this remains a known issue to isolate. The phase-one changes add regression coverage but do not claim a new live Telegram test.
 
 ## [1.0.0] - 2026-12-10
 

@@ -5,15 +5,35 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { telegramRequest, validateFileId } from "./telegram.js";
-import { validateRichMessageHtml, validateTelegramText } from "./validation.js";
+import { validateRichMessageHtml, validateTelegramCaption, validateTelegramText } from "./validation.js";
 import { hasScope } from "./oauth.js";
 import { nowSeconds } from "./db.js";
-import { checkRateLimit, listChats } from "./store.js";
+import { checkRateLimit, listChats, listContacts } from "./store.js";
 
 const chatIdSchema = z.string().regex(
   /^-?\d{1,20}$/u,
   "chat_id must be a numeric Telegram user or chat ID.",
 );
+
+const captionSchema = z.string().min(1).refine(
+  (value) => Array.from(value).length <= 1024,
+  "caption must not exceed Telegram's 1024-character limit.",
+);
+
+function mediaInputSchema(field) {
+  return z.object({
+    chat_id: chatIdSchema,
+    [field]: z.string().min(1).max(1024).optional(),
+    file_id: z.string().min(1).max(1024).optional(),
+    caption: captionSchema.optional(),
+  }).refine(
+    (value) => Boolean(value[field] || value.file_id),
+    { message: "Provide the media field or file_id." },
+  ).refine(
+    (value) => !(value[field] && value.file_id),
+    { message: "Provide either the media field or file_id, not both." },
+  );
+}
 
 function textResult(text) {
   return { content: [{ type: "text", text }] };
@@ -38,7 +58,7 @@ async function sendMedia(env, auth, args, method, mediaField, fetchFn) {
   if (fileError) return errorResult(fileError);
   const payload = { chat_id: args.chat_id, [mediaField]: args[mediaField] };
   if (args.caption) {
-    const captionError = validateTelegramText(args.caption);
+    const captionError = validateTelegramCaption(args.caption);
     if (captionError) return errorResult(captionError);
     payload.caption = args.caption;
   }
@@ -129,9 +149,12 @@ export const TOOL_DEFS = [
     name: "list_observed_chats",
     scope: "telegram:read",
     description: "List chats observed through the webhook, with provenance and first/last-seen timestamps. Read-only; observations are not a complete directory.",
-    inputSchema: z.object({ limit: z.number().int().min(1).max(100).optional() }),
+    inputSchema: z.object({
+      limit: z.number().int().min(1).max(100).optional(),
+      offset: z.number().int().min(0).max(10000).optional(),
+    }),
     async handler(env, auth, args) {
-      const chats = await listChats(env.DB, args.limit ?? 50);
+      const chats = await listChats(env.DB, args.limit ?? 50, args.offset ?? 0);
       return textResult(JSON.stringify(chats.map((c) => ({
         chat_id: c.chat_id,
         type: c.type,
@@ -140,6 +163,28 @@ export const TOOL_DEFS = [
         source: c.source,
         first_seen_at: c.first_seen_at,
         last_seen_at: c.last_seen_at,
+      }))));
+    },
+  },
+  {
+    name: "search_observed_contacts",
+    scope: "telegram:read",
+    description: "Search or list contacts observed through Telegram webhook updates. Results are only observed contacts, not a complete Telegram directory. Supports limit and offset pagination.",
+    inputSchema: z.object({
+      query: z.string().trim().min(1).max(128).optional(),
+      limit: z.number().int().min(1).max(100).optional(),
+      offset: z.number().int().min(0).max(10000).optional(),
+    }),
+    async handler(env, auth, args) {
+      const contacts = await listContacts(env.DB, args.query ?? null, args.limit ?? 50, args.offset ?? 0);
+      return textResult(JSON.stringify(contacts.map((contact) => ({
+        user_id: contact.user_id,
+        first_name: contact.first_name,
+        last_name: contact.last_name,
+        username: contact.username,
+        source: contact.source,
+        first_seen_at: contact.first_seen_at,
+        last_seen_at: contact.last_seen_at,
       }))));
     },
   },
@@ -208,39 +253,36 @@ export const TOOL_DEFS = [
     name: "send_photo",
     scope: "telegram:send",
     description: "Send a photo by Telegram file_id to a numeric chat ID (sendPhoto). URLs are not accepted. Only send media the user explicitly requests.",
-    inputSchema: z.object({
-      chat_id: chatIdSchema,
-      photo: z.string().min(1).max(256),
-      caption: z.string().min(1).max(4096).optional(),
-    }),
+    inputSchema: mediaInputSchema("photo"),
     async handler(env, auth, args, fetchFn) {
-      return sendMedia(env, auth, args, "sendPhoto", "photo", fetchFn);
+      return sendMedia(env, auth, {
+        ...args,
+        photo: args.photo ?? args.file_id,
+      }, "sendPhoto", "photo", fetchFn);
     },
   },
   {
     name: "send_video",
     scope: "telegram:send",
     description: "Send a video by Telegram file_id to a numeric chat ID (sendVideo). URLs are not accepted. Only send media the user explicitly requests.",
-    inputSchema: z.object({
-      chat_id: chatIdSchema,
-      video: z.string().min(1).max(256),
-      caption: z.string().min(1).max(4096).optional(),
-    }),
+    inputSchema: mediaInputSchema("video"),
     async handler(env, auth, args, fetchFn) {
-      return sendMedia(env, auth, args, "sendVideo", "video", fetchFn);
+      return sendMedia(env, auth, {
+        ...args,
+        video: args.video ?? args.file_id,
+      }, "sendVideo", "video", fetchFn);
     },
   },
   {
     name: "send_document",
     scope: "telegram:send",
     description: "Send a document by Telegram file_id to a numeric chat ID (sendDocument). URLs are not accepted. Only send files the user explicitly requests.",
-    inputSchema: z.object({
-      chat_id: chatIdSchema,
-      document: z.string().min(1).max(256),
-      caption: z.string().min(1).max(4096).optional(),
-    }),
+    inputSchema: mediaInputSchema("document"),
     async handler(env, auth, args, fetchFn) {
-      return sendMedia(env, auth, args, "sendDocument", "document", fetchFn);
+      return sendMedia(env, auth, {
+        ...args,
+        document: args.document ?? args.file_id,
+      }, "sendDocument", "document", fetchFn);
     },
   },
   {
@@ -471,7 +513,7 @@ export async function executeTool(name, env, auth, rawArgs, fetchFn = fetch, con
 export function createMcpServer(env, auth, options = {}) {
   const server = new McpServer({
     name: "telegram-bot-mcp",
-    version: "1.0.0",
+    version: env.APP_VERSION ?? "2.0.0",
   });
   const fetchFn = options.fetchFn ?? fetch;
   for (const def of TOOL_DEFS) {

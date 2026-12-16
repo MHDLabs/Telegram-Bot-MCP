@@ -22,13 +22,6 @@ file records what the code actually does.
   RFC 7009 (revocation), RFC 8414, RFC 9728, RFC 7591.
 - **Token lifetimes:** access tokens 600 seconds, refresh tokens
   30 days, authorization codes 120 seconds and single-use.
-- **Owner password hashing:** PBKDF2-HMAC-SHA256 uses 100,000 iterations
-  because Cloudflare Workers Web Crypto rejects larger values. This is
-  below OWASP's current 600,000-iteration recommendation. Workers Free
-  also imposes a 10 ms CPU budget per request, so increasing the cost
-  without a real production CPU measurement risks breaking owner login.
-  Use a long, unique passphrase; do not describe this setting as meeting
-  OWASP's recommended PBKDF2 work factor.
 - **OAuth issuer identification:** metadata advertises
   `authorization_response_iss_parameter_supported: true`; successful
   and redirectable error responses include the server's `iss` value.
@@ -36,11 +29,10 @@ file records what the code actually does.
   (`https://<worker-domain>`); the protected resource is
   `{origin}/mcp`. Access tokens are bound to that audience; a token
   issued for any other audience is rejected.
-- **Storage:** only SHA-256 hashes of session tokens, authorization
-  codes, access tokens and refresh tokens are stored in D1. Plain
-  token values exist only in transit (cookies, request bodies,
-  response bodies) and are never written to D1, logs or error
-  messages.
+- **Storage:** only SHA-256 hashes of authorization codes, access
+  tokens and refresh tokens are stored in D1. Plain token values exist
+  only in transit (request/response bodies) and are never written to D1,
+  logs or error messages.
 
 ## Dynamic Client Registration and Client ID Metadata Documents
 
@@ -60,9 +52,10 @@ CIMD fetching is constrained: public HTTPS only, default HTTPS port,
 no credentials/fragments/private literal hosts, no redirects, 5 second
 timeout, streaming 64 KiB response cap, JSON content type, mandatory
 client_name, exact client_id URL match, strict redirect URI validation,
-and public-client token authentication. An authenticated owner session
-is required before first-use fetch, and per-IP D1 rate limiting applies.
-The Worker enables Cloudflare's `global_fetch_strictly_public` flag so
+and public-client token authentication. First-use metadata retrieval is
+public and does not grant access. The resulting authorization request
+still requires explicit approval in the Telegram admin chat before a
+grant or token is issued. Per-IP D1 rate limiting applies. The Worker enables Cloudflare's `global_fetch_strictly_public` flag so
 global outbound fetches use public-Internet routing instead of private
 origin routing. DNS names are not resolved in application code; this
 platform routing is an additional boundary, not a custom DNS allowlist.
@@ -83,21 +76,20 @@ never executed.
 
 ## D1-backed rate limits
 
-MCP per-grant/per-tool limits (send tools 30/min, other tools 120/min),
-DCR and CIMD per-IP registration/fetch limits, and owner login throttling
-(5 attempts per 15 minutes per IP) use a single conditional D1 UPSERT.
-Reservations are atomic across concurrent Worker isolates. Expired
-rate-limit and login-attempt rows are pruned opportunistically.
+MCP per-grant/per-tool limits (send tools 30/min, other tools 120/min)
+and DCR/CIMD per-IP registration/fetch limits use a conditional D1
+UPSERT. Reservations are atomic across concurrent Worker isolates.
+Expired rate-limit rows are pruned by scheduled and opportunistic cleanup.
 
 ## Session, token and observed-data retention
 
-Expired tokens/codes, expired or revoked sessions, old rate-limit/login
-rows, audit events older than 90 days, webhook updates older than 30 days,
-and chats/contacts not seen for 180 days are pruned opportunistically.
+Expired tokens/codes, old rate-limit rows, pending approvals, expired
+menu actions, audit events older than 90 days, webhook updates older
+than 30 days, and chats/contacts not seen for 180 days are pruned.
+Cleanup runs daily through a Cloudflare Cron Trigger at 03:17 UTC and
+also runs opportunistically on OAuth registration/token endpoints.
 Client and active grant records are retained for owner visibility.
-There is no scheduled cleanup job; cleanup runs on registration and
-token endpoints. Every authorization decision independently checks
-expiry and revocation.
+Every authorization decision independently checks expiry and revocation.
 
 ## Unimplemented Telegram features
 

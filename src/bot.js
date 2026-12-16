@@ -471,14 +471,14 @@ async function handleStart(db, env, message) {
 export async function handleBotUpdate(db, env, update) {
   if (update.callback_query) {
     await handleCallback(db, env, update.callback_query);
-    return;
+    return "handled";
   }
   const message = update.message;
-  if (typeof message?.text !== "string") return;
+  if (typeof message?.text !== "string") return "observed";
   const command = message.text.trim().split(/\s+/u, 1)[0].split("@", 1)[0].toLowerCase();
   if (command === "/start") {
     await handleStart(db, env, message);
-    return;
+    return "handled";
   }
   if (command === "/menu" || command === "/help") {
     const chatId = message.chat?.id;
@@ -486,8 +486,10 @@ export async function handleBotUpdate(db, env, update) {
     if (chatId === undefined || userId === undefined ||
         !(await isAdmin(db, chatId, userId))) {
       await sendMessage(env, chatId, "ابتدا در گفت‌وگوی خصوصی با ربات /start را بزن.");
-      return;
+      return "handled";
     }
     await showHome(db, env, chatId, null);
+    return "handled";
   }
+  return "observed";
 }

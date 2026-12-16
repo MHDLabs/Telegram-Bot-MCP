@@ -98,8 +98,8 @@ export async function telegramRequest(env, method, payload = {}, fetchFn = fetch
 // Media arguments accept Telegram file_id values only. URLs are rejected
 // so tools cannot turn the bot into an arbitrary file fetcher.
 export function validateFileId(value) {
-  if (typeof value !== "string" || value.length === 0 || value.length > 256) {
-    return "A Telegram file_id is required.";
+  if (typeof value !== "string" || value.length === 0 || value.length > 1024) {
+    return "A Telegram file_id is required (maximum 1024 characters).";
   }
   if (/^https?:\/\//iu.test(value)) return "URLs are not accepted; use a Telegram file_id.";
   return null;

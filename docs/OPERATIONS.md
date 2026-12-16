@@ -40,7 +40,7 @@ Required GitHub Actions secrets:
 - `CLOUDFLARE_ACCOUNT_ID`
 - `TELEGRAM_BOT_TOKEN`
 
-No separate webhook secret is needed in GitHub. During deployment, the workflow derives `TELEGRAM_WEBHOOK_SECRET` from the bot token, passes it to the Worker, calls Telegram's `setWebhook`, and verifies the registered URL and allowed update types with `getWebhookInfo`.
+No separate webhook secret is needed in GitHub. During deployment, the workflow derives `TELEGRAM_WEBHOOK_SECRET` from the bot token, passes it to the Worker, calls Telegram's `setWebhook`, and verifies the registered URL and allowed update types with `getWebhookInfo`. Existing `allowed_updates` are preserved across deployment; the required `message` and `callback_query` updates are always retained.
 
 For a manual deployment outside GitHub Actions, derive and set the same secret before deploying:
 
@@ -69,6 +69,14 @@ The menu includes:
 ## OAuth approval
 
 When an MCP client starts OAuth, the Worker validates the request and sends its details to the admin chat. The browser displays a waiting page and polls the request state. Approval issues the authorization code and the page redirects to the registered callback. Denial returns `access_denied`. Pending requests expire after five minutes.
+
+## Scheduled maintenance
+
+A Cloudflare Cron Trigger runs D1 retention cleanup daily at 03:17 UTC.
+It removes expired OAuth records, stale rate-limit rows, old audit/update
+records, expired menu actions, and observed chats/contacts beyond their
+retention window. OAuth endpoints also perform opportunistic cleanup.
+The scheduled handler does not require Queues, Durable Objects, KV or R2.
 
 ## Database migration
 

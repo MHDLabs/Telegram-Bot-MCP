@@ -23,12 +23,12 @@ const sendAuth = { grantId: "g2", clientId: "c1", scopes: ["telegram:read", "tel
 const manageAuth = { grantId: "g3", clientId: "c1", scopes: ["telegram:manage"] };
 const adminAuth = { grantId: "g4", clientId: "c1", scopes: ["telegram:admin"] };
 
-test("the tool set has 18 typed tools with declared scopes", () => {
-  assert.equal(TOOL_DEFS.length, 18);
+test("the tool set has 19 typed tools with declared scopes", () => {
+  assert.equal(TOOL_DEFS.length, 19);
   const names = new Set(TOOL_DEFS.map((d) => d.name));
   for (const expected of [
     "get_bot_info", "get_webhook_info", "get_chat_info", "get_chat_member_count",
-    "list_observed_chats", "send_message", "send_rich_message", "send_photo",
+    "list_observed_chats", "search_observed_contacts", "send_message", "send_rich_message", "send_photo",
     "send_video", "send_document", "send_location", "send_poll", "forward_message",
     "edit_message_text", "delete_message", "pin_message", "set_webhook", "delete_webhook",
   ]) {

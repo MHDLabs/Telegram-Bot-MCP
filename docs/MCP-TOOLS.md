@@ -1,6 +1,6 @@
 # MCP tools
 
-The MCP server exposes exactly 18 tools over Streamable HTTP at
+The MCP server exposes exactly 19 tools over Streamable HTTP at
 `/mcp`. Every request must carry a valid OAuth access token bound to
 the `{origin}/mcp` audience, an active grant, and the scope listed
 for the tool. Scope checks run server-side in `executeTool` before
@@ -21,7 +21,8 @@ is sent or changed.
 | `get_webhook_info` | `getWebhookInfo` | Current webhook URL presence and pending update count; secret and full URL are not returned. |
 | `get_chat_info` | `getChat` | Chat title, type and metadata for a chat id. |
 | `get_chat_member_count` | `getChatMemberCount` | Member count for a chat id. |
-| `list_observed_chats` | — (D1) | Chats and contacts observed through the webhook, with provenance and first/last-seen timestamps. No message text is returned. |
+| `list_observed_chats` | — (D1) | Chats observed through the webhook, with provenance and first/last-seen timestamps. Supports limit/offset pagination. |
+| `search_observed_contacts` | — (D1) | Search or list observed contacts by user ID, name or username. Supports limit/offset pagination; this is not a complete Telegram directory. |
 
 ## Send tools — scope `telegram:send`
 
@@ -29,9 +30,9 @@ is sent or changed.
 | --- | --- | --- |
 | `send_message` | `sendMessage` | Plain text or HTML message. Optional `parse_mode`. |
 | `send_rich_message` | `sendRichMessage` | Telegram Rich Message (HTML up to 32,768 Unicode code points, optional RTL layout and entity-detection control). |
-| `send_photo` | `sendPhoto` | Photo by Telegram `file_id`, optional caption. |
-| `send_video` | `sendVideo` | Video by Telegram `file_id`, optional caption. |
-| `send_document` | `sendDocument` | Document by Telegram `file_id`, optional caption and filename. |
+| `send_photo` | `sendPhoto` | Photo by Telegram `file_id`; provide it as `photo` or `file_id`. Optional caption (up to 1024 Unicode code points). |
+| `send_video` | `sendVideo` | Video by Telegram `file_id`; provide it as `video` or `file_id`. Optional caption (up to 1024 Unicode code points). |
+| `send_document` | `sendDocument` | Document by Telegram `file_id`; provide it as `document` or `file_id`. Optional caption (up to 1024 Unicode code points). The original file name is retained for file IDs. |
 | `send_location` | `sendLocation` | Latitude/longitude. |
 | `send_poll` | `sendPoll` | Poll question and 2–10 options. |
 | `forward_message` | `forwardMessage` | Forward a message using explicit numeric source and destination chat IDs. |

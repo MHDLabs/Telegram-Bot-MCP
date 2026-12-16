@@ -396,11 +396,38 @@ export async function upsertContact(db, contact, now) {
     .run();
 }
 
-export async function listChats(db, limit = 100) {
+export async function listChats(db, limit = 100, offset = 0) {
+  const result = await db
+    .prepare("SELECT * FROM telegram_chats ORDER BY last_seen_at DESC LIMIT ? OFFSET ?")
+    .bind(limit, offset)
+    .all();
+  return result.results ?? [];
+}
+
+export async function listContacts(db, query = null, limit = 50, offset = 0) {
+  const normalized = typeof query === "string" ? query.trim() : "";
+  if (!normalized) {
+    const result = await db.prepare(
+      "SELECT * FROM telegram_contacts ORDER BY last_seen_at DESC LIMIT ? OFFSET ?",
+    ).bind(limit, offset).all();
+    return result.results ?? [];
+  }
+
+  const pattern = "%" + normalized.replace(/[\\%_]/gu, "\\export async function listChats(db, limit = 100) {
   const result = await db
     .prepare("SELECT * FROM telegram_chats ORDER BY last_seen_at DESC LIMIT ?")
     .bind(limit)
     .all();
+  return result.results ?? [];
+}") + "%";
+  const result = await db.prepare(
+    "SELECT * FROM telegram_contacts WHERE " +
+    "CAST(user_id AS TEXT) LIKE ? ESCAPE '\\\\' OR " +
+    "COALESCE(first_name, '') LIKE ? ESCAPE '\\\\' OR " +
+    "COALESCE(last_name, '') LIKE ? ESCAPE '\\\\' OR " +
+    "COALESCE(username, '') LIKE ? ESCAPE '\\\\' " +
+    "ORDER BY last_seen_at DESC LIMIT ? OFFSET ?",
+  ).bind(pattern, pattern, pattern, pattern, limit, offset).all();
   return result.results ?? [];
 }
 

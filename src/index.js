@@ -1,6 +1,6 @@
 import { createMcpHandler } from "agents/mcp/server";
 import { createMcpServer } from "./mcp.js";
-import { applyMigrations, nowSeconds, requireDb, SCHEMA_VERSION } from "./db.js";
+import { applyMigrations, cleanupExpired, nowSeconds, requireDb, SCHEMA_VERSION } from "./db.js";
 import {
   canonicalResource,
   errorResponse,
@@ -49,6 +49,17 @@ function waitingResponse(requestId) {
 }
 
 export default {
+  async scheduled(controller, env, context) {
+    const db = requireDb(env);
+    if (!db) throw new Error("Database is not configured for scheduled cleanup.");
+    const cleanup = (async () => {
+      await applyMigrations(db);
+      return cleanupExpired(db, nowSeconds());
+    })();
+    if (context?.waitUntil) context.waitUntil(cleanup);
+    else await cleanup;
+  },
+
   async fetch(request, env, context) {
     const url = new URL(request.url);
     const pathname = url.pathname;
