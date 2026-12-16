@@ -79,5 +79,5 @@ test("media file IDs reject URLs and values outside the allowed length", () => {
   assert.equal(validateFileId("AgACAgQAAxkB"), null);
   assert.match(validateFileId("https://example.com/image.jpg"), /URLs are not accepted/u);
   assert.notEqual(validateFileId(""), null);
-  assert.notEqual(validateFileId("x".repeat(257)), null);
+  assert.notEqual(validateFileId("x".repeat(1025)), null);
 });

@@ -1,6 +1,6 @@
 import { createMcpHandler } from "agents/mcp/server";
 import { createMcpServer } from "./mcp.js";
-import { applyMigrations, cleanupExpired, nowSeconds, requireDb, SCHEMA_VERSION } from "./db.js";
+import { applyMigrations, nowSeconds, requireDb, SCHEMA_VERSION } from "./db.js";
 import {
   canonicalResource,
   errorResponse,
@@ -22,7 +22,7 @@ import {
 import { authorizationWaitingPage, errorPage } from "./panel.js";
 import { requestAuthorizationApproval } from "./bot.js";
 import { handleWebhook, handleWebhookSetup } from "./webhook.js";
-import { getPendingAuthorization, expirePendingAuthorization } from "./store.js";
+import { getPendingAuthorization, expirePendingAuthorization, cleanupExpired } from "./store.js";
 
 function methodNotAllowed(allowed) {
   return new Response("Method Not Allowed", {
