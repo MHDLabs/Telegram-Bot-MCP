@@ -413,19 +413,14 @@ export async function listContacts(db, query = null, limit = 50, offset = 0) {
     return result.results ?? [];
   }
 
-  const pattern = "%" + normalized.replace(/[\\%_]/gu, "\\export async function listChats(db, limit = 100) {
-  const result = await db
-    .prepare("SELECT * FROM telegram_chats ORDER BY last_seen_at DESC LIMIT ?")
-    .bind(limit)
-    .all();
-  return result.results ?? [];
-}") + "%";
+  const escaped = normalized.replace(/[\\%_]/gu, (character) => "\\" + character);
+  const pattern = "%" + escaped + "%";
   const result = await db.prepare(
     "SELECT * FROM telegram_contacts WHERE " +
-    "CAST(user_id AS TEXT) LIKE ? ESCAPE '\\\\' OR " +
-    "COALESCE(first_name, '') LIKE ? ESCAPE '\\\\' OR " +
-    "COALESCE(last_name, '') LIKE ? ESCAPE '\\\\' OR " +
-    "COALESCE(username, '') LIKE ? ESCAPE '\\\\' " +
+    "CAST(user_id AS TEXT) LIKE ? ESCAPE '\\' OR " +
+    "COALESCE(first_name, '') LIKE ? ESCAPE '\\' OR " +
+    "COALESCE(last_name, '') LIKE ? ESCAPE '\\' OR " +
+    "COALESCE(username, '') LIKE ? ESCAPE '\\' " +
     "ORDER BY last_seen_at DESC LIMIT ? OFFSET ?",
   ).bind(pattern, pattern, pattern, pattern, limit, offset).all();
   return result.results ?? [];
