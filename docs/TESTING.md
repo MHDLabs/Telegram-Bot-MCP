@@ -30,7 +30,8 @@ The test suite includes coverage for:
 - Cryptographic token generation, PKCE helpers and safe comparisons.
 - OAuth registration, authorization parameters, state, PKCE, code exchange, token expiry, refresh rotation, replay detection, revocation and scope enforcement.
 - Telegram admin commands, menu callbacks and owner-identity gates.
-- MCP tool schemas, scope checks, confirmation requirements, rate limits and Telegram method allowlisting.
+- MCP tool schemas, scope checks, confirmation requirements, rate limits, Telegram method allowlisting, media `file_id` aliases and 1024-code-point caption validation.
+- Observed-contact search, chat/contact pagination, webhook update outcome states, preservation of configured webhook update types and scheduled retention cleanup.
 - Telegram API request handling, upstream errors, timeouts, rate limits and bot-token redaction.
 - D1 schema creation, numbered migrations, idempotency, SQL statement handling and persistence.
 - Webhook secret checks, request limits, duplicate updates, retryable processing and safe stored metadata.
@@ -70,8 +71,10 @@ The release workflow validates the tag against both `package.json` and `package-
 
 ## Live verification
 
-Live Bot API checks and deployment results are recorded separately in [Evidence](../EVIDENCE.md). A successful message sent using a connected Telegram bot integration proves Bot API delivery, not OAuth interoperability through this Worker's MCP endpoint.
+The repository owner reports that live testing of the previous latest commit passed for all existing functionality except photo/video delivery using Telegram `file_id`. The current phase-one code adds a direct `file_id` argument alias and unit coverage, but real photo/video delivery remains unverified. See [Evidence](../EVIDENCE.md) for the exact distinction.
+
+The phase-one CI run passed 94 tests on each supported Node.js runtime and 32 compatibility checks. The production deployment and smoke test also passed. Those automated checks do not prove Telegram media delivery.
 
 ## Remaining verification
 
-A release still requires a real third-party MCP client to complete OAuth and invoke a protected tool against the deployed Worker, all tools to be exercised through the authorized MCP path, D1 backup/restore and rollback checks, and dependency auditing from a network that permits the npm audit endpoint.
+A release still needs a successful live photo/video test with reusable file IDs, D1 backup/restore and rollback checks, and dependency auditing from a network that permits the npm audit endpoint.
