@@ -106,8 +106,8 @@ any MCP tool:
 - Poll-vote retrieval, quizzes, contact/venue messages, inline mode,
   payments, business messaging, reactions and most chat/member administration.
 - Reply keyboards beyond text/contact/location buttons, advanced inline
-  button action types, and callback payload persistence. Only minimal callback
-  identifiers/routing metadata are retained for 24 hours.
+  button action types, and callback payload persistence. Only callback queries whose data starts with `mcp:` are exposed; their
+  routing data is retained for 24 hours. Do not encode secrets in callback data.
 - Polling with `getUpdates` (the webhook is the only inbound path), complete
   chat-history retrieval and arbitrary Bot API methods outside the allowlist.
 
