@@ -169,6 +169,19 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_webhook_audit_update
 
 export const MIGRATION_3_SQL = "-- 0003: move owner control into the Telegram bot.\n-- Existing OAuth clients and grants are preserved. Web-panel credentials and\n-- sessions are no longer part of the application.\nCREATE TABLE IF NOT EXISTS telegram_admin (\n  id INTEGER PRIMARY KEY CHECK (id = 1),\n  chat_id TEXT NOT NULL,\n  user_id TEXT NOT NULL,\n  created_at INTEGER NOT NULL\n);\n\nCREATE TABLE IF NOT EXISTS oauth_pending_authorizations (\n  id TEXT PRIMARY KEY,\n  request_json TEXT NOT NULL,\n  status TEXT NOT NULL DEFAULT 'pending',\n  redirect_url TEXT,\n  created_at INTEGER NOT NULL,\n  expires_at INTEGER NOT NULL,\n  resolved_at INTEGER\n);\nCREATE INDEX IF NOT EXISTS idx_oauth_pending_status_expiry\n  ON oauth_pending_authorizations (status, expires_at);\n\nCREATE TABLE IF NOT EXISTS telegram_menu_actions (\n  id TEXT PRIMARY KEY,\n  action TEXT NOT NULL,\n  target TEXT,\n  created_at INTEGER NOT NULL,\n  expires_at INTEGER NOT NULL\n);\n\nDROP TABLE IF EXISTS login_attempts;\nDROP TABLE IF EXISTS owner_sessions;\nDROP TABLE IF EXISTS owner;\n";
 
-export const MIGRATION_4_SQL = "-- 0004: retain short-lived callback-query metadata for MCP callbacks.\\nCREATE TABLE IF NOT EXISTS telegram_callback_queries (\\n  callback_query_id TEXT PRIMARY KEY,\\n  chat_id TEXT,\\n  user_id TEXT,\\n  message_id INTEGER,\\n  received_at INTEGER NOT NULL,\\n  answered_at INTEGER\\n);\\nCREATE INDEX IF NOT EXISTS idx_callback_queries_pending\\n  ON telegram_callback_queries (answered_at, received_at);\\n";
+export const MIGRATION_4_SQL = `-- 0004: retain short-lived callback-query metadata for MCP callbacks.
+CREATE TABLE IF NOT EXISTS telegram_callback_queries (
+  callback_query_id TEXT PRIMARY KEY,
+  chat_id TEXT,
+  user_id TEXT,
+  message_id INTEGER,
+  received_at INTEGER NOT NULL,
+  answered_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_callback_queries_pending
+  ON telegram_callback_queries (answered_at, received_at);
+`;
 
-export const MIGRATION_5_SQL = "-- 0005: persist namespaced callback payloads for MCP callback routing.\\nALTER TABLE telegram_callback_queries ADD COLUMN callback_data TEXT;\\n";
+export const MIGRATION_5_SQL = `-- 0005: persist namespaced callback payloads for MCP callback routing.
+ALTER TABLE telegram_callback_queries ADD COLUMN callback_data TEXT;
+`;
