@@ -375,6 +375,7 @@ export const TOOL_DEFS = [
       chat_id: chatIdSchema,
       latitude: z.number().min(-90).max(90),
       longitude: z.number().min(-180).max(180),
+      ...threadOptions,
     }),
     async handler(env, auth, args, fetchFn) {
       try {
@@ -382,6 +383,7 @@ export const TOOL_DEFS = [
           chat_id: args.chat_id,
           latitude: args.latitude,
           longitude: args.longitude,
+          ...Object.fromEntries(["message_thread_id", "reply_parameters", "reply_markup"].filter((key) => args[key] !== undefined).map((key) => [key, args[key]])),
         }, fetchFn);
         return textResult("Location sent successfully. Message ID: " + message.message_id);
       } catch (error) {
@@ -397,6 +399,7 @@ export const TOOL_DEFS = [
       chat_id: chatIdSchema,
       question: z.string().min(1).max(300),
       options: z.array(z.string().min(1).max(100)).min(2).max(10),
+      ...threadOptions,
     }),
     async handler(env, auth, args, fetchFn) {
       try {
@@ -404,6 +407,7 @@ export const TOOL_DEFS = [
           chat_id: args.chat_id,
           question: args.question,
           options: args.options,
+          ...Object.fromEntries(["message_thread_id", "reply_parameters", "reply_markup"].filter((key) => args[key] !== undefined).map((key) => [key, args[key]])),
         }, fetchFn);
         return textResult("Poll sent successfully. Message ID: " + message.message_id);
       } catch (error) {
@@ -419,14 +423,11 @@ export const TOOL_DEFS = [
       chat_id: chatIdSchema,
       from_chat_id: chatIdSchema,
       message_id: z.number().int().positive(),
+      message_thread_id: z.number().int().positive().optional(),
     }),
     async handler(env, auth, args, fetchFn) {
       try {
-        const message = await telegramRequest(env, "forwardMessage", {
-          chat_id: args.chat_id,
-          from_chat_id: args.from_chat_id,
-          message_id: args.message_id,
-        }, fetchFn);
+        const message = await telegramRequest(env, "forwardMessage", args, fetchFn);
         return textResult("Message forwarded successfully. Message ID: " + message.message_id);
       } catch (error) {
         return errorResult("Message was not forwarded: " + error.message);
@@ -530,8 +531,8 @@ export const TOOL_DEFS = [
     scope: "telegram:read",
     description: "List unacknowledged callback-query IDs received by this bot in the last 24 hours. Callback payloads are deliberately not stored.",
     inputSchema: z.object({ limit: z.number().int().min(1).max(100).optional(), offset: z.number().int().min(0).max(10000).optional() }),
-    async handler(env) {
-      const items = await listPendingCallbackQueries(env.DB, args?.limit ?? 50, args?.offset ?? 0);
+    async handler(env, auth, args) {
+      const items = await listPendingCallbackQueries(env.DB, args.limit ?? 50, args.offset ?? 0);
       return textResult(JSON.stringify(items));
     },
   },
