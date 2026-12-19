@@ -168,6 +168,10 @@ test("OAuth approval acknowledges the Telegram callback before issuing the autho
   }, ORIGIN);
   calls.length = 0;
 
+  // OAuth consent must remain functional even if optional MCP callback
+  // telemetry storage is unavailable.
+  env.DB.exec("CREATE TRIGGER fail_callback_telemetry BEFORE INSERT ON telegram_callback_queries BEGIN SELECT RAISE(FAIL, 'injected telemetry failure'); END;");
+
   const response = await sendUpdate(env, {
     update_id: 31,
     callback_query: {
