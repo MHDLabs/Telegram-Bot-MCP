@@ -78,7 +78,7 @@ function appendMessageOptions(payload, args) {
   return payload;
 }
 
-function fileIdTool(name, method, field, description) {
+function fileIdTool(name, method, field, description, allowCaption = true) {
   return {
     name,
     scope: "telegram:send",
@@ -87,7 +87,7 @@ function fileIdTool(name, method, field, description) {
       chat_id: chatIdSchema,
       [field]: z.string().min(1).max(1024).optional(),
       file_id: z.string().min(1).max(1024).optional(),
-      caption: z.string().max(1024).optional(),
+      ...(allowCaption ? { caption: z.string().max(1024).optional() } : {}),
       ...threadOptions,
     }).refine((value) => Boolean(value[field] || value.file_id), { message: "Provide the media field or file_id." })
       .refine((value) => !(value[field] && value.file_id), { message: "Provide either the media field or file_id, not both." }),
@@ -438,7 +438,7 @@ export const TOOL_DEFS = [
   fileIdTool("send_audio", "sendAudio", "audio", "Send an audio track by Telegram file_id. Supports MP3/M4A, captions, forum topics and reply markup."),
   fileIdTool("send_voice", "sendVoice", "voice", "Send a voice message by Telegram file_id. Supports OGG/OPUS, MP3 or M4A, captions, forum topics and reply markup."),
   fileIdTool("send_animation", "sendAnimation", "animation", "Send an animation (GIF or silent MPEG-4) by Telegram file_id, with optional caption and reply options."),
-  fileIdTool("send_sticker", "sendSticker", "sticker", "Send a Telegram sticker by file_id. URLs and arbitrary file paths are not accepted."),
+  fileIdTool("send_sticker", "sendSticker", "sticker", "Send a Telegram sticker by file_id. URLs and arbitrary file paths are not accepted.", false),
   {
     name: "send_media_group",
     scope: "telegram:send",
@@ -451,7 +451,8 @@ export const TOOL_DEFS = [
         caption: z.string().max(1024).optional(),
         parse_mode: z.enum(["HTML"]).optional(),
       })).min(2).max(10),
-      ...threadOptions,
+      message_thread_id: z.number().int().positive().optional(),
+      reply_parameters: replyParametersSchema.optional(),
     }).refine((value) => {
       const types = new Set(value.media.map((item) => item.type));
       return !(types.has("document") && types.size > 1) && !(types.has("audio") && types.size > 1);
@@ -626,6 +627,7 @@ export const TOOL_DEFS = [
       message_id: z.number().int().positive(),
       text: z.string().min(1).max(4096),
       parse_mode: z.enum(["HTML"]).optional(),
+      reply_markup: inlineKeyboardSchema.optional(),
       confirm: z.boolean(),
     }),
     async handler(env, auth, args, fetchFn) {
@@ -634,6 +636,7 @@ export const TOOL_DEFS = [
       const validationError = validateTelegramText(args.text);
       if (validationError) return errorResult(validationError);
       const payload = { chat_id: args.chat_id, message_id: args.message_id, text: args.text };
+      if (args.reply_markup) payload.reply_markup = args.reply_markup;
       if (args.parse_mode) payload.parse_mode = args.parse_mode;
       try {
         const message = await telegramRequest(env, "editMessageText", payload, fetchFn);
