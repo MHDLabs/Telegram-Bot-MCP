@@ -1,52 +1,53 @@
 # Roadmap
 
-## Current status
+## Current release and source status
 
-The current `main` branch contains the single-owner Telegram administration flow, OAuth authorization server, protected MCP endpoint, 32 typed tools, Telegram webhook ingestion and D1 persistence.
+- **Published:** [v2.0.0](https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v2.0.0), published 14 December 2026.
+- **Immutable tag:** `v2.0.0` → `e93689d686550f24181b155a30946a552170b3e1`.
+- The released v2.0.0 baseline includes the OAuth-protected architecture, Telegram-only owner approval, scoped MCP access and the security controls documented in the security files. It contains 18 MCP tools.
+- **Older release:** v1.0.0 is an unauthenticated prototype; do not use it for public or sensitive access.
+- **Current mainline:** 61 commits ahead of v2.0.0 at `22fb3bdc1350d6654552f6a1edbbc0433d88e0ad`. Post-release phases one and two add 32 tools, D1 schema v4, advanced media, keyboards, callbacks and bounded file transfer. These are not part of the published v2.0.0 tag.
+- Mainline CI and production deployment passed on 19 December 2026. Real-client OAuth interoperability, complete live tool coverage, D1 recovery drills and the next security/release gates remain open. See [Evidence](../EVIDENCE.md).
 
-The phase-two source adds advanced messaging, a callback-query metadata migration and bounded file transfer. Validation commit `46b0e6f` passed CI on Node.js 22/24 (104 unit tests and 32 compatibility checks per runtime) and deployed successfully with production smoke tests. Third-party MCP client OAuth interoperability, D1 backup/restore and rollback remain separate release gates.
-
-The only published release is the older unauthenticated `v1.0.0` prototype. The current source is being prepared for `v2.0.0`; no new tag or release has been published.
-
-## Implemented milestones
+## Implemented and released in v2.0.0
 
 | Milestone | Scope | Status |
 | --- | --- | --- |
-| M0 | Reproducible install, D1 foundation, CI and deploy workflows | Implemented |
-| M1 | Single Telegram admin identity and interactive bot menu | Implemented |
-| M2 | OAuth metadata, registration, PKCE, Telegram consent, rotation and revocation | Implemented; third-party live interoperability test open |
-| M3 | OAuth-protected MCP endpoint and scoped tool registry | Implemented; full live MCP tool exercise open |
-| M4 | Secret-validated webhook, update deduplication and observed records | Implemented |
-| M5 | 32 typed Telegram tools, including advanced media, keyboards, callbacks, message edits/copy and bounded file transfer | Implemented; automated coverage expanded, live verification still separate |
-| M6 | D1 persistence, audit events, cleanup controls and operational diagnostics | Implemented |
-| M7 | Compatibility tests, operations documentation and deployment smoke checks | Implemented; release verification remains open |
+| M0 | Reproducible install, D1 foundation, CI and deploy workflows | Released |
+| M1 | Single Telegram admin identity and interactive bot menu | Released |
+| M2 | OAuth metadata, registration, PKCE, Telegram consent, rotation and revocation | Released; third-party live interoperability still needs verification |
+| M3 | OAuth-protected MCP endpoint and scoped 18-tool registry | Released |
+| M4 | Secret-validated webhook, update deduplication and observed records | Released |
+| M5 | Typed Telegram read/send/manage/admin tools | Released |
+| M6 | D1 persistence, audit events, cleanup controls and operational diagnostics | Released |
+| M7 | Compatibility tests, operations documentation and deployment smoke checks | Released; additional release verification remains open |
 
-## Implemented phase-two scope
+## Post-release mainline phases one and two
 
-- Validated inline and reply keyboards, callback-query discovery and acknowledgement.
-- Reply parameters and forum topic threading on supported send operations.
-- Audio, voice, animation, sticker and media-group sending by Telegram file IDs.
-- Message copy, caption editing and inline-keyboard editing/removal.
-- Multipart document upload capped at 8 MiB, file metadata lookup and base64 download capped at 4 MiB.
-- Callback-query metadata retention for 24 hours; only explicitly namespaced `mcp:` routing data (maximum 64 UTF-8 bytes) is persisted.
+- Phase one added caption validation, direct `file_id` aliases, observed-contact search/pagination, webhook update-type preservation, update outcome states and daily retention cleanup.
+- Phase two added advanced media, albums, inline/reply keyboards, callback discovery/acknowledgement, message copy/edit, bounded document upload/download and D1 migration 0004.
+- Current mainline capability count: 32 MCP tools; current D1 schema version: 4.
+- CI on Node.js 22 and 24 and the production deploy/smoke workflow passed for the 19 December mainline commit. Automated tests use Telegram test doubles and are not proof of live Telegram delivery.
 
-## Release-readiness work
+## Planned execution phases
 
-Before publishing `v2.0.0`:
+Detailed agent instructions and acceptance gates are in [Agent Handoff: Phases 3–6](AGENT-HANDOFF-PHASES.md).
 
-1. Complete OAuth discovery, consent, token exchange and a real tool call using a supported third-party MCP client against the deployed Worker.
-2. Exercise all 18 MCP tools through an authorized MCP session, prioritizing untested methods and permission/error handling.
-3. Verify D1 export, restore and rollback on a non-production database.
-4. Verify production rollback against a known-good deployment.
-5. Complete dependency and secret scanning from an unrestricted environment.
-6. Confirm the release bundle and source-based deployment instructions are unambiguous.
-7. Recheck README, changelog, capability documentation and release notes against the exact tagged commit.
-8. Obtain explicit owner approval before creating the tag or publishing the release.
+| Phase | Focus | Status |
+| --- | --- | --- |
+| 3 | Real third-party MCP OAuth interoperability and live testing of all 32 tools, especially photo/video file IDs and file transfer | Planned |
+| 4 | D1 backup/export, isolated restore, Worker rollback, migration compatibility and recovery runbooks | Planned |
+| 5 | Dependency/secret scanning, security review, regression remediation and production deployment safeguards | Planned |
+| 6 | Safe retry policy, admin transfer/recovery, operational runbooks and next-release preparation | Planned |
+
+## Next release
+
+The next release is tentatively `v2.1.0`, subject to scope and semver review. It must include the post-v2.0.0 mainline changes only after Phases 3–6 pass against the same release-candidate SHA. The owner must explicitly approve tag creation and publication.
 
 ## Scope boundaries
 
 - One installation, one owner and one Telegram bot.
-- Cloudflare Workers and D1 only; add other Cloudflare products only for a demonstrated need.
+- Cloudflare Workers and D1 only; add other Cloudflare products only for a demonstrated need and owner approval.
 - No unrestricted Telegram Bot API proxy or Telegram userbot behavior.
 - No claim of complete Telegram history, complete user/member discovery or access to updates Telegram does not deliver.
-- No automatic release tag creation. Release publication remains an explicit owner decision.
+- Published release tags and assets are immutable project history; never rewrite them.
