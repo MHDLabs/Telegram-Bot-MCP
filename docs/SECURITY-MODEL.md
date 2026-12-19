@@ -1,23 +1,70 @@
 # Security model
 
-This is a single-owner personal installation. The owner interface is the private Telegram chat registered by the first `/start`.
+## Product and trust boundaries
+
+This is a single-owner personal installation: one Cloudflare Worker, one D1 database, one Telegram bot and one registered private Telegram admin chat. It is not a multi-tenant SaaS service or a Telegram userbot.
+
+The published `v2.0.0` release (tag `e93689d`) introduced the OAuth-protected architecture and the security baseline described here. The current `main` branch adds post-release capabilities; use the exact ref when assessing controls.
 
 ## Control boundaries
 
-- Telegram admin actions are accepted only from the registered admin chat and user.
-- OAuth clients receive separate grants and only the scopes approved through Telegram.
-- The MCP endpoint requires an OAuth access token.
-- The Telegram webhook requires the configured webhook secret.
-- The bot token remains a Worker secret and is never returned to the browser or MCP client.
+- **Owner control:** administrative actions are accepted only from the registered Telegram admin chat and user. OAuth approval and denial happen through Telegram inline buttons.
+- **MCP access:** the `/mcp` endpoint requires OAuth. Unauthenticated requests are rejected before tool execution.
+- **Per-client authorization:** each client has its own grant and approved scopes. Every tool declares and enforces the required scope.
+- **High-impact operations:** destructive and administrative tools require an explicit `confirm: true` argument in addition to the required scope.
+- **Webhook trust:** Telegram webhook requests are authenticated with the configured secret token before update processing.
+- **Secret boundary:** the Telegram bot token and webhook secret remain Worker secrets. They are not returned by tools or exposed in normal responses.
+- **API boundary:** Telegram methods are called through a typed allowlist. The MCP server is not an arbitrary Bot API method/body proxy.
 
-## OAuth behavior
+## OAuth security controls
 
-The authorization server uses authorization code + PKCE S256, state, exact redirect URI matching, short-lived single-use authorization codes, scoped grants, token expiry and revocation.
+The implemented authorization server includes:
 
-## Admin behavior
+- Authorization Code grant with PKCE S256 and required state binding.
+- Exact registered redirect URI matching; no wildcard/prefix redirect matching.
+- Short-lived, single-use authorization codes bound to client, redirect URI, PKCE challenge, resource audience and approved scopes.
+- Audience-bound access tokens with expiry, active-grant and scope validation on every MCP request.
+- Cryptographically random opaque tokens; token and authorization-code hashes, not plaintext credentials, are persisted.
+- Refresh-token rotation. Reuse of a rotated refresh token revokes its token family and records an audit event.
+- Token revocation and owner-controlled client/grant revocation.
+- OAuth issuer identification and protocol metadata.
+- Client ID Metadata Documents as the preferred supported path where advertised, with Dynamic Client Registration fallback. CIMD retrieval is bounded, HTTPS-only, rejects redirects, enforces document constraints and applies lookup rate limits. The server does not claim unsupported private-key client authentication.
+
+## HTTP and request protections
+
+- Production routes use HTTPS.
+- Redirect URIs and canonical origin are validated; arbitrary forwarded host headers are not trusted as the canonical issuer.
+- Request bodies and external metadata documents are bounded before parsing/processing.
+- Authentication, OAuth, MCP and owner-related responses use no-store behavior where applicable.
+- Security headers include content-type protection and a restrictive Content Security Policy on relevant HTML responses.
+- CORS is disabled by default for the MCP transport.
+- Errors are normalized and sensitive upstream details are not returned as raw responses.
+
+## Telegram and webhook protections
+
+- Webhook secret validation occurs before update parsing.
+- Update IDs are deduplicated and processing uses retryable claim leases.
+- Stored observations retain metadata/provenance, not raw message bodies.
+- Telegram API methods, destinations and method-specific payloads are validated.
+- Telegram 429 responses surface `retry_after`; non-idempotent operations are not blindly retried.
+- Upload/download sizes are bounded. The current mainline limits document upload to 8 MiB and file download to 4 MiB.
+- Callback query records expire after 24 hours. Only callback data prefixed with `mcp:` and no larger than 64 UTF-8 bytes is retained. Secrets must never be placed in callback data.
+- Bot tokens are redacted from errors/logging paths.
+
+## Owner administration limitations
 
 There is no web dashboard, password login, owner-password hashing, browser session or browser consent form. The browser waiting page only polls the result of a Telegram approval request.
 
-## Telegram behavior
+The first private account to send `/start` during initial bootstrap becomes the admin. This is not a complete admin transfer or account-recovery mechanism. Safe transfer/recovery is explicitly deferred to Phase 6; do not add an unauthenticated takeover path.
 
-The bot uses the official Telegram Bot API. Menu actions are handled from Telegram inline-button callbacks. Message text is not stored as part of the observed update records.
+## Security assurance still required
+
+The presence of the controls above does not mean the current mainline has completed an independent security audit. The following remain separate Phase 5/6 work:
+
+- Full dependency and secret scanning.
+- Review of current OAuth/MCP/Telegram/Worker boundaries and CI/CD permissions.
+- Production deployment approval and branch protection, if required.
+- Admin recovery/transfer threat model and implementation.
+- Verified backup/restore and rollback procedures.
+
+See [Security Requirements](SECURITY-REQUIREMENTS.md), [Agent Handoff: Phases 3–6](AGENT-HANDOFF-PHASES.md) and [Verification Evidence](../EVIDENCE.md).
