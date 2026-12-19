@@ -155,6 +155,9 @@ test("OAuth approval acknowledges the Telegram callback before issuing the autho
       text: "/start",
     },
   });
+  await env.DB.prepare(
+    "INSERT INTO oauth_clients (client_id, display_name, redirect_uris, client_type, created_at, updated_at) VALUES (?, ?, ?, 'public', ?, ?)",
+  ).bind("test-client", "Test Client", JSON.stringify(["https://client.example/callback"]), 1, 1).run();
   const pendingId = await requestAuthorizationApproval(env.DB, env, {
     client: { client_id: "test-client", display_name: "Test Client" },
     scopes: ["telegram:read"],
