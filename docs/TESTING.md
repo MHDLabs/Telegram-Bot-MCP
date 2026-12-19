@@ -30,8 +30,8 @@ The test suite includes coverage for:
 - Cryptographic token generation, PKCE helpers and safe comparisons.
 - OAuth registration, authorization parameters, state, PKCE, code exchange, token expiry, refresh rotation, replay detection, revocation and scope enforcement.
 - Telegram admin commands, menu callbacks and owner-identity gates.
-- MCP tool schemas, scope checks, confirmation requirements, rate limits, Telegram method allowlisting, media `file_id` aliases and 1024-code-point caption validation.
-- Observed-contact search, chat/contact pagination, webhook update outcome states, preservation of configured webhook update types and scheduled retention cleanup.
+- MCP tool schemas, scope checks, confirmation requirements, rate limits, Telegram method allowlisting, media `file_id` aliases, keyboard/reply markup validation, callback query capture/acknowledgement, media albums, file upload/download bounds and caption validation.
+- Observed-contact search, chat/contact/callback-query pagination, webhook update outcome states, callback payload privacy, preservation of configured webhook update types and scheduled retention cleanup.
 - Telegram API request handling, upstream errors, timeouts, rate limits and bot-token redaction.
 - D1 schema creation, numbered migrations, idempotency, SQL statement handling and persistence.
 - Webhook secret checks, request limits, duplicate updates, retryable processing and safe stored metadata.
@@ -73,8 +73,8 @@ The release workflow validates the tag against both `package.json` and `package-
 
 The repository owner reports that live testing of the previous latest commit passed for all existing functionality except photo/video delivery using Telegram `file_id`. The current phase-one code adds a direct `file_id` argument alias and unit coverage, but real photo/video delivery remains unverified. See [Evidence](../EVIDENCE.md) for the exact distinction.
 
-The phase-one CI run passed 94 tests on each supported Node.js runtime and 32 compatibility checks. The production deployment and smoke test also passed. Those automated checks do not prove Telegram media delivery.
+Phase-one verification is recorded separately in [Evidence](../EVIDENCE.md). Phase-two CI must pass the expanded test suite and the 32-tool Worker/MCP compatibility checks on both supported Node.js runtimes. Automated tests use Telegram test doubles and do not prove real Telegram delivery or file interoperability.
 
 ## Remaining verification
 
-A release still needs a successful live photo/video test with reusable file IDs, D1 backup/restore and rollback checks, and dependency auditing from a network that permits the npm audit endpoint.
+A release still needs live verification of media/file operations, a supported third-party MCP client run, D1 backup/restore and rollback checks, and dependency auditing from a network that permits the npm audit endpoint.
