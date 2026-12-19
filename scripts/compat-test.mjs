@@ -248,7 +248,7 @@ async function main() {
     const health = await worker.fetch(new Request(ORIGIN + "/health"), env, {});
     const healthBody = await health.json();
     check("1 health shape and schema", health.status === 200 &&
-      healthBody.ok === true && healthBody.schema === 3 &&
+      healthBody.ok === true && healthBody.schema === 4 &&
       !("configured" in healthBody));
 
     const root = await worker.fetch(new Request(ORIGIN + "/"), env, {});
@@ -351,7 +351,7 @@ async function main() {
       jsonrpc: "2.0", id: 2, method: "tools/list", params: {},
     });
     const toolNames = (listed.data?.result?.tools ?? []).map((tool) => tool.name);
-    check("13 tools/list returns 19 tools", toolNames.length === 19,
+    check("13 tools/list returns 32 tools", toolNames.length === 32,
       "got " + toolNames.length + ": " + toolNames.join(","));
 
     // 14. Tool call through the real MCP transport.
