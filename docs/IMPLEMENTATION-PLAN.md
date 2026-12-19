@@ -11,7 +11,7 @@ Provide a personal Telegram Bot API controller and OAuth-protected MCP server fo
 | M0 — Foundation | Reproducible npm install, D1 schema/migrations, CI, deployment and smoke checks | Implemented |
 | M1 — Telegram administration | Single admin identity, `/start`, `/menu`, interactive owner controls and OAuth approval callbacks | Implemented |
 | M2 — OAuth | Discovery, client registration, PKCE S256, state validation, Telegram consent, token rotation and revocation | Implemented; live third-party client verification open |
-| M3 — MCP resource server | OAuth-protected Streamable HTTP endpoint, 18 typed tools, scopes, validation and confirmation gates | Implemented; full live tool exercise open |
+| M3 — MCP resource server | OAuth-protected Streamable HTTP endpoint, 32 typed tools, scopes, validation and confirmation gates | Implemented; full live tool exercise open |
 | M4 — Webhook | Secret validation, configured update types, bounded bodies, deduplication and observed metadata | Implemented |
 | M5 — Telegram tools | Read, send, manage and admin tool groups over an allowlisted Bot API adapter | Implemented; only selected live operations verified |
 | M6 — Persistence and operations | D1 persistence, audit events, retention, migrations and deployment diagnostics | Implemented |
@@ -25,6 +25,14 @@ Provide a personal Telegram Bot API controller and OAuth-protected MCP server fo
 - The browser waiting page polls the short-lived authorization request and redirects after a decision.
 - The MCP endpoint requires OAuth and enforces scopes per tool.
 - The Telegram adapter exposes only typed allowlisted Bot API calls; it is not a generic method proxy.
+
+## Phase-two delivery
+
+- Typed send tools for audio, voice, animation, stickers and media albums.
+- Inline and reply keyboards, callback-query discovery/acknowledgement, reply parameters and forum topic IDs.
+- Message copying, caption editing and inline-keyboard editing/removal.
+- Multipart document upload with an 8 MiB cap; file metadata lookup and download with a 4 MiB cap.
+- D1 migration 0004 stores callback-query identifiers and minimal routing metadata for at most 24 hours; callback data and raw update bodies remain excluded.
 
 ## Remaining release work
 
