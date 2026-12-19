@@ -223,9 +223,15 @@ export async function fetchClientMetadata(documentUrl, fetchFn = fetch) {
   }
   if (doc.grant_types !== undefined) {
     const grants = doc.grant_types;
-    if (!Array.isArray(grants) || !grants.includes("authorization_code") ||
-        !grants.every((g) => g === "authorization_code" || g === "refresh_token")) {
-      return { error: "Client metadata document must support authorization_code and optional refresh_token grants." };
+    // CIMD describes the client's capabilities, not a demand that this
+    // authorization server implement every grant the client supports.
+    // Require a well-formed authorization-code flow, but tolerate additional
+    // registered grant identifiers (for example Claude's jwt-bearer entry).
+    // The token endpoint remains authoritative and rejects unsupported grants.
+    if (!Array.isArray(grants) || grants.length === 0 || grants.length > 10 ||
+        !grants.includes("authorization_code") ||
+        !grants.every((grant) => typeof grant === "string" && grant.trim())) {
+      return { error: "Client metadata document must include authorization_code and only non-empty grant type strings." };
     }
   }
   if (doc.response_types !== undefined) {
