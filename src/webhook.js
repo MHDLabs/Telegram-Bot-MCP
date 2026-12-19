@@ -8,7 +8,7 @@ import { handleBotUpdate } from "./bot.js";
 import { telegramRequest } from "./telegram.js";
 import {
   claimTelegramUpdate, completeTelegramUpdate, failTelegramUpdate,
-  getTelegramUpdate, insertTelegramUpdate, logWebhookUpdate,
+  getTelegramUpdate, insertTelegramUpdate, logWebhookUpdate, recordCallbackQuery,
   upsertChat, upsertContact,
 } from "./store.js";
 
@@ -174,6 +174,9 @@ export async function handleWebhook(request, env) {
       }, now);
     }
     for (const user of users) await persistUser(db, user, now);
+    if (type === "callback_query" && update.callback_query?.id) {
+      await recordCallbackQuery(db, update.callback_query, now);
+    }
     const handling = await handleBotUpdate(db, env, update);
     const status = !supported ? "unsupported" : handling === "handled" ? "handled" : "observed";
     await logWebhookUpdate(db, {
