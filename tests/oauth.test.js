@@ -482,12 +482,17 @@ test("revocation rejects the revoked access token; unknown tokens return 200", a
 test("CIMD clients are fetched, validated, and can complete the flow", async () => {
   const env = await testEnv();
   const cookie = await setupAndLogin(env);
-  const docUrl = "https://client.example/.well-known/oauth-client";
+  const docUrl = "https://claude.ai/oauth/mcp-oauth-client-metadata";
+  const redirectUri = "https://claude.ai/api/mcp/auth_callback";
   const doc = {
     client_id: docUrl,
-    client_name: "CIMD Client",
-    redirect_uris: [REDIRECT],
-    grant_types: ["authorization_code", "refresh_token"],
+    client_name: "Claude",
+    redirect_uris: [redirectUri],
+    grant_types: [
+      "authorization_code",
+      "refresh_token",
+      "urn:ietf:params:oauth:grant-type:jwt-bearer",
+    ],
     response_types: ["code"],
     // ChatGPT supports both methods and can express private_key_jwt as its
     // preference. This Worker must negotiate the shared "none" method.
@@ -503,10 +508,28 @@ test("CIMD clients are fetched, validated, and can complete the flow", async () 
   };
   try {
     const verifier = randomToken(32);
-    const { code } = await authorize(env, cookie, docUrl, { verifier });
+    const { code } = await authorize(env, cookie, docUrl, { verifier, redirectUri });
     assert.ok(code);
-    const tokens = await exchange(env, { code, verifier, clientId: docUrl });
+    const tokens = await exchange(env, { code, verifier, clientId: docUrl, redirectUri });
     assert.equal(tokens.status, 200);
+
+    // Claude advertises jwt-bearer in its CIMD document, but this server
+    // intentionally supports only authorization_code and refresh_token.
+    const unsupportedGrant = await worker.fetch(
+      new Request(ORIGIN + "/oauth/token", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: form({
+          grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+          client_id: docUrl,
+          assertion: "not-supported",
+        }),
+      }),
+      env,
+      {},
+    );
+    assert.equal(unsupportedGrant.status, 400);
+    assert.equal((await unsupportedGrant.json()).error, "unsupported_grant_type");
 
     // A public CIMD client negotiated "none": credentials must not be
     // accepted or silently ignored at the token endpoint.
