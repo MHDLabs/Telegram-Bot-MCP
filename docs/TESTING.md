@@ -4,22 +4,9 @@
 
 - Node.js 22 or newer.
 - Dependencies installed from the committed lockfile.
+- Use GitHub Actions for project CI/build verification. Do not run project installs or tests on the repository owner's Arch machine.
 
-## Run locally
-
-```sh
-npm ci
-npm run check
-npm run compat
-```
-
-For the deployed HTTP smoke checks:
-
-```sh
-WORKER_URL=https://<worker-domain>.workers.dev npm run smoke
-```
-
-## Test layers
+## Automated test layers
 
 ### Syntax and unit tests
 
@@ -61,20 +48,57 @@ These are handler-level compatibility checks. They are **not** a Workerd deploym
 
 The smoke test does not create an OAuth grant, invoke a protected MCP tool or send a Telegram message.
 
-## CI and deployment
+## Recorded current-mainline CI and deployment
 
-GitHub Actions runs `npm run check` and `npm run compat` on pushes to `main` and pull requests, using Node.js 22 and 24.
+For mainline commit `22fb3bdc1350d6654552f6a1edbbc0433d88e0ad`:
 
-A separate production workflow triggers on every push to `main` and supports manual `workflow_dispatch` runs. It reruns checks on Node.js 22, creates/resolves the D1 database, applies remote migrations, deploys the Worker, registers and verifies the Telegram webhook, then runs the production smoke test.
+- [CI run 50498637572](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/50498637572) passed on Node.js 22 and 24. Both jobs passed the 32 MCP/Worker compatibility checks. The Node.js 22 job recorded 104 passing unit tests.
+- [Deploy run 50498637618](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/50498637618) completed successfully: D1 migration 0004, Worker deployment, Telegram webhook registration, sanitized runtime diagnostics and production smoke tests passed.
 
-The release workflow validates the tag against both `package.json` and `package-lock.json`, runs unit and compatibility checks, builds the Worker bundle and attaches its SHA-256 checksum to the matching GitHub Release.
+## Release workflow and immutable tags
 
-## Live verification
+The published `v2.0.0` release points to `e93689d686550f24181b155a30946a552170b3e1` and shipped 18 tools. Current `main` is ahead of that tag and contains 32 tools. The release workflow validates tags against package metadata, runs checks, builds the Worker bundle and attaches its SHA-256 checksum. Never edit the published v2.0.0 tag/release to include later code.
 
-The repository owner reports that live testing of the previous latest commit passed for all existing functionality except photo/video delivery using Telegram `file_id`. The current phase-one code adds a direct `file_id` argument alias and unit coverage, but real photo/video delivery remains unverified. See [Evidence](../EVIDENCE.md) for the exact distinction.
+## Phase 3 — Real integration test plan
 
-Phase-one verification is recorded separately in [Evidence](../EVIDENCE.md). Phase-two CI passed 104 unit tests and 32 Worker/MCP compatibility checks on each supported Node.js runtime. Production deployment, D1 migration 0004 and smoke tests also passed. Automated tests use Telegram test doubles and do not prove real Telegram delivery or file interoperability.
+Phase 3 must use a supported third-party MCP client and the deployed Worker:
 
-## Remaining verification
+1. Verify OAuth metadata and the client registration method actually selected (CIMD or DCR).
+2. Complete Authorization Code + PKCE S256, Telegram approval, redirect, token exchange, refresh and revocation through the client. Do not inject a manually created token.
+3. Initialize MCP and list tools, then exercise all 32 tools through the authenticated session.
+4. Record each tool's scope, input, Telegram bot permission, result and negative/confirmation case.
+5. Live-test photo/video using reusable `file_id` values from the same bot. Do not confuse `file_id` with `file_unique_id`.
+6. Test media albums, document upload/download bounds, callback routing, keyboards, reply parameters and forum topics where supported.
+7. Verify webhook secret rejection, update deduplication and admin/non-admin callback behavior.
+8. Redact tokens, authorization codes, bot tokens, personal message content and private chat identifiers from evidence.
 
-A release still needs live verification of media/file operations, a supported third-party MCP client run, D1 backup/restore and rollback checks, and dependency auditing from a network that permits the npm audit endpoint.
+Use [Agent Handoff: Phases 3–6](AGENT-HANDOFF-PHASES.md) for detailed acceptance and stop conditions. Real tests that send messages or mutate production state require the owner's explicit approval and a safe test recipient.
+
+## Phase 4 — Recovery drills
+
+- Export D1 using the repository-pinned Wrangler version.
+- Restore only to an isolated non-production D1 database.
+- Verify schema, migrations, indexes, representative row counts and application compatibility.
+- Test Worker rollback to a known-good deployment and run smoke checks.
+- Do not perform production restore/rollback without explicit owner approval.
+
+## Phase 5 — Security assurance
+
+- Run dependency and secret scans from a network that permits the required registry endpoints.
+- Review OAuth, MCP, webhook, Telegram, HTTP, data retention and CI/CD controls.
+- Add regression tests for verified findings.
+- Do not claim an audit passed if the scanner was blocked or did not complete.
+
+## Phase 6 — Reliability and release
+
+- Test operation-specific retry policy and duplicate prevention.
+- Test admin transfer/recovery against takeover scenarios.
+- Complete operational runbooks and a release-candidate verification on one exact SHA.
+- Publish a new tag/release only after explicit owner approval.
+
+## Existing live verification and known limitation
+
+The repository owner reported that live testing of commit `e93689d686550f24181b155a30946a552170b3e1` passed for the then-existing functionality except photo/video delivery using Telegram `file_id`. Later mainline changes add a direct `file_id` alias and mocked payload tests, but real photo/video delivery has not yet been independently verified. Do not describe the issue as fixed until Phase 3 confirms it against the same bot.
+
+The following real Telegram Bot API operations were separately recorded on 14 December 2026 through the connected Telegram bot integration: bot identity/webhook status, text, Rich Message, forward, poll and location. These do not prove OAuth interoperability through this Worker's `/mcp` endpoint or live coverage of all 32 tools.
+
