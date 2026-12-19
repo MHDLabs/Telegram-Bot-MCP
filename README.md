@@ -10,6 +10,7 @@ A personal Telegram Bot API controller and OAuth-protected MCP server for one ow
 ## How it works
 
 - 🤖 **Telegram is the only admin interface.** Open the bot and send `/start` in a private chat. The first private account to start the bot becomes the single admin for that installation. Use `/menu` to reopen the controls.
+- 🧾 **Message and file ID inspector.** In private chats, send text or media to receive its message/chat/user IDs and available `file_id` / `file_unique_id` metadata. In groups, reply to a message with `/id` or `/fileid` to inspect it without echoing every group message.
 - 🔐 **OAuth approvals happen in Telegram.** When ChatGPT or another MCP client connects, the browser shows a small waiting page and the bot sends an approval message with **Approve** and **Deny** buttons.
 - ✅ **Approve** creates the OAuth authorization code and automatically returns the browser to the client. **Deny** returns the standard `access_denied` response.
 - 🧭 **The Telegram menu** manages pending requests, clients, active grants, bot status, observed chats, recent updates, event history and stored data.
