@@ -84,7 +84,7 @@ The scheduled handler does not require Queues, Durable Objects, KV or R2.
 
 The current schema version is 4. Migration `0003_telegram_admin.sql` creates the Telegram admin, pending authorization and menu-action tables, then removes the old owner, login-attempt and browser-session tables. Migration `0004_callback_queries.sql` adds minimal callback-query metadata for the advanced messaging tools. Existing OAuth clients and grants are preserved.
 
-Migrations are append-only. Do not edit an applied migration. Back up D1 before making manual database changes.
+Migrations are append-only. Do not edit an applied migration. Back up D1 before making manual database changes. The repeatable export/restore drill, backup retention policy and Worker rollback runbook are Phase 4 work; do not assume production recovery has been validated.
 
 For local database setup:
 
@@ -106,6 +106,10 @@ npx wrangler d1 migrations apply telegram-bot-mcp --remote
 - `/.well-known/oauth-authorization-server` and `/.well-known/oauth-protected-resource` — OAuth discovery.
 
 There are no `/setup`, `/login`, `/dashboard` or `/recover` routes.
+
+## Recovery status
+
+D1 export/restore and Worker rollback have not yet been verified end-to-end. Follow [Agent Handoff: Phase 4](AGENT-HANDOFF-PHASES.md#phase-4--d1-backup-restore-and-rollback). Use an isolated non-production database for drills. Production restore or rollback requires explicit owner approval.
 
 ## Troubleshooting
 
