@@ -87,7 +87,7 @@ test("migration 5 upgrades an existing v4 callback table without losing rows", a
   const row = await db.prepare(
     "SELECT callback_query_id, chat_id, user_id, message_id, callback_data FROM telegram_callback_queries WHERE callback_query_id = ?",
   ).bind("existing-callback").first();
-  assert.deepEqual(row, {
+  assert.deepEqual({ ...row }, {
     callback_query_id: "existing-callback",
     chat_id: "123",
     user_id: "44",
