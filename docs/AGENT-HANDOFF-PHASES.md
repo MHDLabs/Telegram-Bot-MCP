@@ -1,0 +1,169 @@
+# Agent Handoff: Phases 3–6
+
+This document is the execution contract for the next agents working on Telegram Bot MCP. It is intentionally separate from the already published `v2.0.0` release and from the implementation already merged to `main`.
+
+## Baseline and release boundaries
+
+- Published GitHub Release: [v2.0.0](https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v2.0.0), published 14 December 2026.
+- Immutable release tag: `v2.0.0` → `e93689d686550f24181b155a30946a552170b3e1`.
+- The released v2.0.0 baseline includes the OAuth-protected MCP architecture, Telegram-only owner approval, scoped tools, token handling, webhook validation and the security controls implemented at that tag. It shipped 18 MCP tools.
+- `main` is 61 commits ahead of that tag at the documentation baseline commit `22fb3bdc1350d6654552f6a1edbbc0433d88e0ad`. It contains the post-release phase-one and phase-two work and exposes 32 MCP tools with D1 schema version 4.
+- Do not rewrite, move, force-push, retag or replace `v2.0.0`. Do not edit the published GitHub Release body or its attached assets. Post-release work belongs to the next release candidate, tentatively `v2.1.0`; confirm the final version only after all gates pass.
+- The package currently still declares `2.0.0`. Do not assume that this makes the post-release `main` changes part of the published tag. Version and release packaging are handled in Phase 6 with explicit owner approval.
+
+## Agent operating rules
+
+1. Read `AGENTS.md`, this document, the implementation plan, roadmap, acceptance criteria, security model, security requirements, operations, testing guide and verification evidence before implementation.
+2. Work only on the assigned phase. Do not silently expand scope or start a later phase while an earlier phase has a blocking failure.
+3. Keep the product single-owner, single-bot and Cloudflare Workers + D1. No web admin dashboard, browser owner login, multi-tenant SaaS model or unrestricted Telegram Bot API proxy.
+4. Preserve the security model already shipped in v2.0.0. Do not remove OAuth, PKCE, audience/scope enforcement, Telegram owner consent, webhook secret validation, confirmation gates, rate limits, input validation or secret redaction to make tests easier.
+5. Application code, tests, manifests, lockfiles, workflows and generated artifacts are owned by the implementation agent (Muse) unless the repository owner explicitly changes that boundary. Documentation agents must not edit them.
+6. Use GitHub Actions for builds, tests and CI verification. Do not use the owner's Arch machine or run commands, installs, experiments or tests on it.
+7. Never use production Telegram chats or the production D1 database for destructive, bulk, ambiguous or recovery tests. Prefer a dedicated test bot, test chat and isolated D1 database. Obtain explicit owner approval before any real message is sent to a non-test recipient, before production data is changed, or before a production rollback.
+8. Keep evidence separate: unit/mock tests, Worker compatibility tests, deployed smoke tests, real Telegram Bot API tests, third-party MCP client tests, backup/restore drills and security audits are different evidence classes.
+9. Record exact commit SHA, workflow run URLs, environment, test account/bot identity (non-secret), test cases, outcomes and known limitations. Never claim a test or audit passed unless its result exists.
+10. Keep migrations append-only. Never edit an applied migration or run an unreviewed destructive migration against production.
+11. Do not publish a release or create/move a tag without explicit owner approval. Never rewrite a published release to make later code appear included.
+
+## Phase 3 — Real integration and MCP interoperability
+
+**Goal:** prove that the deployed `main` implementation works end-to-end with the real Telegram Bot API and at least one supported third-party MCP client, rather than only with mocks.
+
+### Work
+
+1. Select and document a supported MCP client and its exact version. Use the normal remote MCP OAuth flow; do not bypass OAuth by injecting a token directly into the client.
+2. Verify protected-resource and authorization-server discovery, client registration (CIMD or DCR as actually negotiated), Authorization Code + PKCE S256, state binding, Telegram approval/denial, redirect handling, token exchange, refresh and revocation.
+3. Through that authenticated client, initialize MCP, list tools and exercise all 32 tools. For each tool record its required scope, positive case, invalid-input case, insufficient-scope case and confirmation behavior where applicable. Do not claim coverage from a tool listing alone.
+4. Exercise Telegram-side permission boundaries and bot-right requirements. Use a dedicated test chat and avoid public broadcasts.
+5. Reproduce and resolve the known `send_photo` and `send_video` issue with reusable `file_id` values. Confirm the value is `file_id`, not `file_unique_id`, and that it was obtained from the same bot. Test both direct `file_id` input and the documented aliases. Record the exact sanitized Telegram error response if a call fails.
+6. Test document multipart upload (8 MiB cap), `get_file_info`, bounded download (4 MiB cap), media albums (2–10 items), caption limits, callback routing using `mcp:` data, callback acknowledgement, keyboard edits, reply parameters and forum topic behavior where a suitable test chat supports it.
+7. Test Telegram 429 responses and network/timeout behavior without blindly retrying non-idempotent sends. Confirm that `retry_after` is surfaced and that ambiguous sends are not duplicated.
+8. Verify webhook behavior with real Telegram updates: valid secret, invalid secret rejection, duplicate update handling, unsupported updates and admin/non-admin callback routing.
+
+### Required evidence
+
+- A client interoperability record naming client/version and the deployed Worker URL (never include credentials).
+- Redacted request/response evidence for OAuth discovery, approval, token exchange, MCP initialize/list/call and revocation.
+- A 32-row tool execution matrix with result, scope, bot permission and notes.
+- Separate real Telegram media/file results, including the reusable file-ID provenance and exact error details for any failure.
+- Updated `EVIDENCE.md` and tests/docs for every discovered defect.
+
+### Acceptance gate
+
+- OAuth works through the real client without manual token injection.
+- At least one protected read tool and one protected write tool work end-to-end.
+- All 32 tools have an explicit result; unsupported or permission-dependent cases are marked as such, not silently counted as passed.
+- Photo/video `file_id` behavior is either fixed and live-verified or explicitly isolated with a reproducible blocker and safe workaround.
+- No secret, access token, authorization code, bot token or raw private message content appears in logs or committed evidence.
+
+### Stop conditions
+
+Stop and report before continuing if OAuth redirects to an unregistered URI, a token is accepted with the wrong audience/scope, a non-admin can approve access, webhook authentication fails open, a file limit can be bypassed, or a send operation risks reaching an unintended recipient.
+
+## Phase 4 — D1 backup, restore and rollback
+
+**Goal:** prove that persistent data and the Worker can be recovered safely after a bad deployment or database incident.
+
+### Work
+
+1. Document the current D1 schema version and every migration through `0004_callback_queries.sql`. Confirm that all applied migrations are represented in both `migrations/` and the runtime migration registry.
+2. Define backup scope, frequency, retention, encryption-at-rest/in-transit expectations, access controls, integrity checks and deletion policy. Backups contain sensitive operational metadata even though OAuth tokens are hashed; treat backup files as confidential.
+3. Implement or document a repeatable D1 export process using the Wrangler version pinned by the repository. Capture the export timestamp, schema version, checksum and source database identity without exposing account/database secrets.
+4. Restore the export into an isolated non-production D1 database. Verify schema version, table/index presence, row counts, key relationships, OAuth client/grant state and cleanup behavior. Use synthetic or sanitized data; do not copy production secrets or unnecessary personal data.
+5. Test recovery from a partially failed migration and from a bad application deployment. Prefer forward-fix migrations; migrations are append-only and must not be edited or blindly reversed.
+6. Verify Worker rollback to a known-good deployment version using the current supported Cloudflare deployment mechanism. Record the deployed version identifiers and smoke-test the rollback.
+7. Verify application/database compatibility across rollback boundaries. A Worker rollback must not be assumed safe if it cannot read the current D1 schema. Document expand/contract migration requirements.
+8. Define the production recovery runbook: who approves, which backup is selected, how restore is rehearsed, how traffic is validated and how the incident is closed.
+
+### Required evidence
+
+- A sanitized backup manifest with timestamp, schema version, checksum and retention expiry.
+- Successful isolated restore with integrity checks and before/after counts.
+- A tested Worker rollback record and post-rollback smoke-test output.
+- A documented recovery runbook with explicit production approval checkpoints.
+
+### Acceptance gate
+
+- Backup and restore work on an isolated database without data loss.
+- The restored database passes migration/schema and application compatibility checks.
+- A known-good Worker version can be redeployed and verified.
+- No production restore, destructive D1 operation or rollback is performed without explicit owner approval.
+
+## Phase 5 — Security assurance and supply-chain hardening
+
+**Goal:** independently assess the security controls already present in v2.0.0 and the post-release mainline changes, then close concrete gaps without weakening existing protections.
+
+### Work
+
+1. Audit the full dependency tree and lockfile using the repository's supported Node/npm versions. Run the package audit from a network that permits the registry endpoint; supplement with an appropriate advisory scanner if useful. Distinguish production dependencies, development dependencies, reachable vulnerabilities and false positives.
+2. Run secret scanning against the current tree and relevant Git history. If a real credential is found, do not paste it into logs/issues; identify its owner and rotate/revoke it through the provider.
+3. Review OAuth and MCP boundaries: PKCE S256, state, issuer/audience, exact redirect matching, code expiry/single use, token hashing, refresh rotation/replay revocation, grant revocation, client registration/CIMD fetch restrictions, scope checks and explicit confirmation.
+4. Review Telegram and Worker boundaries: webhook secret validation before parsing, bounded request bodies, update deduplication/leases, bot-token redaction, Telegram method allowlisting, numeric destination validation, upload/download caps, callback-data retention and rate limits.
+5. Review HTTP and browser-facing behavior: canonical origin, redirect safety, response security headers/CSP, cache controls, CORS defaults, error redaction and absence of legacy public/admin routes.
+6. Review CI/CD permissions and supply chain: GitHub Actions token permissions, third-party action pinning, secret exposure to pull requests, artifact integrity/checksums, dependency install reproducibility and deployment workflow triggers.
+7. Evaluate and, with owner approval, configure production deployment protection (GitHub Environment approval), required CI checks and main-branch rules. The current workflow deploys automatically on pushes to `main`; do not claim a manual approval gate exists until it is configured and tested.
+8. Use a security checklist and threat model to record findings by severity, exploitability, affected code path and remediation. Add focused regression tests for every fixed vulnerability.
+9. Do not describe the project as independently audited or security-certified merely because unit tests pass.
+
+### Required evidence
+
+- Dependency audit report with timestamp, tool/version, scope and unresolved findings.
+- Secret scan result with no secret values in the report.
+- Security review checklist covering OAuth, MCP, Telegram, webhook, Worker, data retention and CI/CD.
+- Findings/remediation matrix and regression-test references.
+- Proof of deployment protection/branch rules only if actually configured.
+
+### Acceptance gate
+
+- No untriaged critical/high exploitable dependency or secret exposure remains.
+- Security-sensitive regressions have focused tests.
+- Existing v2.0.0 security controls remain enforced on the deployed mainline.
+- Any remaining medium/low findings have explicit owner-visible risk acceptance.
+- Production approval/branch protection status is accurately documented.
+
+## Phase 6 — Operational resilience, admin continuity and next release
+
+**Goal:** make the system supportable during failures and ownership changes, then prepare a new release without rewriting v2.0.0.
+
+### Work
+
+1. Review retry behavior across Telegram API calls, webhook processing, OAuth notifications and scheduled cleanup. Respect Telegram `retry_after`; use bounded retries with backoff/jitter only where the operation is safe to repeat.
+2. Never automatically retry a non-idempotent send after an ambiguous timeout unless the system can prove the first request was not accepted or has an explicit deduplication/idempotency mechanism. Avoid duplicate messages, polls, forwards and file uploads.
+3. Define operation-specific retry policy, maximum attempts, timeout budget, retryable status/error classes, dead-letter/terminal behavior and audit metadata. Add deterministic tests for retry timing and duplicate prevention.
+4. Design and implement safe admin transfer/recovery for the one-owner model. The current first-private-`/start` registration is a bootstrap mechanism, not a complete recovery workflow. Require a deliberate, owner-controlled recovery factor or existing-admin approval; do not add an unauthenticated takeover path. Document lost-device, lost-account, bot-token rotation and compromised-admin scenarios.
+5. Ensure ownership changes revoke or re-evaluate existing OAuth grants and refresh-token families as required. Record security-relevant transfer/recovery events without logging secrets.
+6. Add operational diagnostics and runbooks for webhook failure, Telegram rate limits, OAuth callback delays, D1 quota/errors, Worker exceptions, scheduled cleanup and recovery. Keep logs structured, bounded and redacted.
+7. Review observability and alerting against Cloudflare Free plan limits. Do not introduce paid services or new Cloudflare products without demonstrated need and owner approval.
+8. Reconcile the exact next-release scope. Update `package.json`, lockfile version metadata, changelog, README, tool matrix, release notes and generated Worker artifact only when the release candidate is approved.
+9. Create a release candidate from a clean, green commit. Run CI, compatibility, production smoke, Phase 3 live integration, Phase 4 recovery drills and Phase 5 security gates against that exact SHA.
+10. Obtain explicit owner approval before creating a new tag or publishing the next GitHub Release. Preserve the existing `v2.0.0` tag and release unchanged.
+
+### Required evidence
+
+- Retry-policy matrix and regression tests showing no duplicate non-idempotent sends.
+- Admin transfer/recovery threat model, tests and owner-facing runbook.
+- Operational incident runbooks and sanitized diagnostic examples.
+- Release candidate SHA, CI/deploy/test evidence, release artifact checksum and approved release notes.
+
+### Acceptance gate
+
+- Retry behavior is bounded, observable and safe for each operation class.
+- Admin recovery cannot be triggered by an unauthenticated Telegram user.
+- Recovery/transfer handles grant revocation and audit requirements.
+- All prior phase gates pass on the same release candidate.
+- No release is published until the owner explicitly approves it.
+
+## Execution order and handoff format
+
+Execute Phase 3 → Phase 4 → Phase 5 → Phase 6. Agents may parallelize research and documentation, but must not bypass a phase's acceptance gate. If a phase discovers a blocker in an earlier phase, stop and return it to that phase.
+
+Every agent completion report must include:
+
+- Assigned phase and scope completed.
+- Exact commit SHA and changed paths.
+- Tests/audits run, exact workflow URLs and outcomes.
+- Live environment used (or explicitly state that no live test was run).
+- Known limitations, unresolved findings and risk.
+- Explicit statement of what was not tested.
+
+**Current status:** Phases 3–6 are planned, not implemented or verified. The next authorized activity after this documentation handoff is Phase 3 test planning and owner-approved real integration testing.
