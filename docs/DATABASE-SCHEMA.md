@@ -10,7 +10,7 @@ Cloudflare D1 is the persistent database. Timestamps use integer UTC Unix second
 | `oauth_clients` | Client ID, name, redirect URIs and last-use metadata |
 | `oauth_pending_authorizations` | Short-lived request details, status and callback URL for Telegram approval |
 | `telegram_menu_actions` | Short-lived IDs for Telegram menu callbacks |
-| `telegram_callback_queries` | Callback-query IDs and minimal routing metadata; callback payloads are never stored and rows are retained for 24 hours |
+| `telegram_callback_queries` | Callback-query IDs and minimal routing metadata; only `mcp:`-prefixed routing data is stored; rows are retained for 24 hours |
 | `oauth_authorization_codes` | Hashed one-time authorization codes and PKCE binding |
 | `oauth_grants` | Approved client scopes and revocation state |
 | `oauth_access_tokens` | Hashed access tokens, audience, scopes and expiry |
@@ -31,7 +31,7 @@ An OAuth request is stored for five minutes while the owner chooses Approve or D
 
 ## Callback-query retention
 
-Only the opaque callback-query ID, chat ID, user ID, message ID and timestamps are stored. The callback payload and raw update body are never persisted. Unacknowledged IDs are exposed to MCP for up to 24 hours; answered or expired rows are removed by scheduled cleanup.
+Callback rows store the opaque callback-query ID, chat ID, user ID, message ID, timestamps and, only when it begins with `mcp:`, callback routing data up to 64 UTF-8 bytes. Other callback payloads and raw update bodies are never persisted. Do not put secrets in callback data. Unacknowledged IDs are exposed to MCP for up to 24 hours; answered or expired rows are removed by scheduled cleanup.
 
 ## Migration policy
 
