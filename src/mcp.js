@@ -277,7 +277,7 @@ export const TOOL_DEFS = [
       "Before calling this tool, ask the user for the recipient's numeric Telegram user/chat ID " +
       "unless it was already explicitly provided. Never guess or invent an ID. " +
       "The chat must have started a conversation with this bot. Only send messages the user explicitly requests. " +
-      "Omit parse_mode for plain text. If parse_mode is HTML, provide valid Telegram-supported HTML.",
+      "Omit parse_mode for plain text. If parse_mode is HTML, provide valid Telegram-supported HTML. For callback buttons handled by an MCP client, use callback_data beginning with mcp:; only those routing values are exposed to MCP for 24 hours.",
     inputSchema: z.object({
       chat_id: chatIdSchema,
       text: z.string().min(1).max(4096),
@@ -534,7 +534,7 @@ export const TOOL_DEFS = [
   {
     name: "list_observed_callback_queries",
     scope: "telegram:read",
-    description: "List unacknowledged callback-query IDs received by this bot in the last 24 hours. Callback payloads are deliberately not stored.",
+    description: "List unacknowledged callback-query IDs and routing data from buttons whose callback_data begins with mcp:. Only that namespaced data is retained for up to 24 hours; other callback payloads are not stored.",
     inputSchema: z.object({ limit: z.number().int().min(1).max(100).optional(), offset: z.number().int().min(0).max(10000).optional() }),
     async handler(env, auth, args) {
       const items = await listPendingCallbackQueries(env.DB, args.limit ?? 50, args.offset ?? 0);
@@ -544,7 +544,7 @@ export const TOOL_DEFS = [
   {
     name: "answer_callback_query",
     scope: "telegram:send",
-    description: "Acknowledge a callback query received by this bot, optionally showing a short notification or alert to the user.",
+    description: "Acknowledge a pending MCP-namespaced callback query. Retrieve its ID with list_observed_callback_queries; optionally show a short notification or alert to the user.",
     inputSchema: z.object({
       callback_query_id: z.string().min(1).max(256),
       text: z.string().max(200).optional(),
