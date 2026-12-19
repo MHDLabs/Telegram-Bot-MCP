@@ -8,7 +8,7 @@ This document is the execution contract for the next agents working on Telegram 
 - Immutable release tag: `v2.0.0` → `e93689d686550f24181b155a30946a552170b3e1`.
 - The released v2.0.0 baseline includes the OAuth-protected MCP architecture, Telegram-only owner approval, scoped tools, token handling, webhook validation and the security controls implemented at that tag. It shipped 18 MCP tools.
 - `main` is 61 commits ahead of that tag at the documentation baseline commit `22fb3bdc1350d6654552f6a1edbbc0433d88e0ad`. It contains the post-release phase-one and phase-two work and exposes 32 MCP tools with D1 schema version 4.
-- Do not rewrite, move, force-push, retag or replace `v2.0.0`. Do not edit the published GitHub Release body or its attached assets. Post-release work belongs to the next release candidate, tentatively `v2.1.0`; confirm the final version only after all gates pass.
+- Do not rewrite, move, force-push, retag or replace `v2.0.0`. Do not edit the published GitHub Release body or its attached assets. Post-release work belongs to the next major release candidate, targeting `v3.0.0`; publication still requires all gates to pass and explicit owner approval.
 - The package currently still declares `2.0.0`. Do not assume that this makes the post-release `main` changes part of the published tag. Version and release packaging are handled in Phase 6 with explicit owner approval.
 
 ## Agent operating rules
