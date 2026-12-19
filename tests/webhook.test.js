@@ -181,3 +181,23 @@ test("webhook without a configured secret fails closed", async () => {
   const response = await send(env, messageUpdate(105));
   assert.equal(response.status, 503);
 });
+
+test("callback query metadata is stored without callback payload", async () => {
+  const env = await testEnv();
+  const response = await send(env, {
+    update_id: 114,
+    callback_query: {
+      id: "cb-sensitive-1",
+      from: { id: 44, first_name: "User" },
+      message: { message_id: 7, chat: { id: 123, type: "private" } },
+      data: "secret-or-app-payload",
+    },
+  });
+  assert.equal(response.status, 200);
+  const row = await env.DB.prepare("SELECT * FROM telegram_callback_queries WHERE callback_query_id = 'cb-sensitive-1'").first();
+  assert.equal(row.chat_id, "123");
+  assert.equal(row.user_id, "44");
+  assert.equal(row.message_id, 7);
+  assert.equal(row.answered_at, null);
+  assert.equal(JSON.stringify(row).includes("secret-or-app-payload"), false);
+});
