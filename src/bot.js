@@ -27,6 +27,7 @@ import {
   deleteObservedData,
   clearAuditEvents,
   logAudit,
+  markCallbackQueryAnswered,
 } from "./store.js";
 
 const ADMIN_REQUEST_TTL = 5 * 60;
@@ -65,6 +66,7 @@ async function answerCallback(env, callback, text, showAlert = false) {
     ...(text ? { text } : {}),
     show_alert: showAlert,
   }, telegramFetch(env));
+  if (env.DB) await markCallbackQueryAnswered(env.DB, callback.id, nowSeconds());
 }
 
 function keyboard(rows) {
