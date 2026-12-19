@@ -19,7 +19,7 @@ arguments. Without it, the call fails and nothing is sent or changed.
 | `get_chat_member_count` | `getChatMemberCount` | Chat member count. |
 | `list_observed_chats` | D1 | Paginated chats observed through webhook updates. |
 | `search_observed_contacts` | D1 | Paginated observed contacts searchable by ID, name or username; not a global directory. |
-| `list_observed_callback_queries` | D1 | Unacknowledged callback-query IDs from the last 24 hours. Callback payloads are not stored. |
+| `list_observed_callback_queries` | D1 | Unacknowledged MCP-namespaced callback IDs/data from the last 24 hours. |
 | `get_file_info` | `getFile` | File metadata without exposing the tokenized download URL or server path. |
 | `download_file` | `getFile` + file endpoint | Returns base64 content for files up to 4 MiB. The bot token and download URL are never returned. |
 
