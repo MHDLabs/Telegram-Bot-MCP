@@ -13,7 +13,7 @@ A personal Telegram Bot API controller and OAuth-protected MCP server for one ow
 - 🔐 **OAuth approvals happen in Telegram.** When ChatGPT or another MCP client connects, the browser shows a small waiting page and the bot sends an approval message with **Approve** and **Deny** buttons.
 - ✅ **Approve** creates the OAuth authorization code and automatically returns the browser to the client. **Deny** returns the standard `access_denied` response.
 - 🧭 **The Telegram menu** manages pending requests, clients, active grants, bot status, observed chats, recent updates, event history and stored data.
-- 🧰 **19 typed MCP tools** expose allowlisted Telegram Bot API operations according to the scopes granted to each client, including paginated chat and contact discovery from webhook observations.
+- 🧰 **32 typed MCP tools** expose scoped Telegram operations, including advanced media, albums, keyboards, callbacks, message copying/editing and bounded file transfer.
 - 🧹 **Daily retention cleanup** keeps expired OAuth records and old observed data bounded without requiring paid Cloudflare products.
 
 There is no web admin dashboard, owner login, admin password, browser session or web-based consent form. The MCP endpoint requires OAuth and enforces per-tool scopes.
