@@ -472,7 +472,12 @@ async function handleStart(db, env, message) {
 
 export async function handleBotUpdate(db, env, update) {
   if (update.callback_query) {
-    await handleCallback(db, env, update.callback_query);
+    const callback = update.callback_query;
+    const chatId = callback.message?.chat?.id;
+    const userId = callback.from?.id;
+    if (chatId === undefined || userId === undefined ||
+        !(await isAdmin(db, chatId, userId))) return "observed";
+    await handleCallback(db, env, callback);
     return "handled";
   }
   const message = update.message;
