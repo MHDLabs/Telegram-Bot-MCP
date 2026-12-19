@@ -431,15 +431,19 @@ export async function recordCallbackQuery(db, callback, now) {
   const chatId = message?.chat?.id !== undefined ? String(message.chat.id) : null;
   const userId = callback?.from?.id !== undefined ? String(callback.from.id) : null;
   const messageId = Number.isInteger(message?.message_id) ? message.message_id : null;
+  const callbackData = typeof callback?.data === "string" &&
+    callback.data.startsWith("mcp:") &&
+    new TextEncoder().encode(callback.data).byteLength <= 64
+    ? callback.data : null;
   await db.prepare(
-    "INSERT OR IGNORE INTO telegram_callback_queries (callback_query_id, chat_id, user_id, message_id, received_at) VALUES (?, ?, ?, ?, ?)",
-  ).bind(String(callback.id), chatId, userId, messageId, now).run();
+    "INSERT OR IGNORE INTO telegram_callback_queries (callback_query_id, chat_id, user_id, message_id, callback_data, received_at) VALUES (?, ?, ?, ?, ?, ?)",
+  ).bind(String(callback.id), chatId, userId, messageId, callbackData, now).run();
 }
 
 export async function listPendingCallbackQueries(db, limit = 50, offset = 0) {
   const cutoff = Math.floor(Date.now() / 1000) - 86400;
   const result = await db.prepare(
-    "SELECT callback_query_id, chat_id, user_id, message_id, received_at FROM telegram_callback_queries WHERE answered_at IS NULL AND received_at >= ? ORDER BY received_at DESC LIMIT ? OFFSET ?",
+    "SELECT callback_query_id, chat_id, user_id, message_id, callback_data, received_at FROM telegram_callback_queries WHERE callback_data IS NOT NULL AND answered_at IS NULL AND received_at >= ? ORDER BY received_at DESC LIMIT ? OFFSET ?",
   ).bind(cutoff, limit, offset).all();
   return result.results ?? [];
 }
