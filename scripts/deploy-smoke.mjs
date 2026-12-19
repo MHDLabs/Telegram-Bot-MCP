@@ -35,7 +35,7 @@ await expectStatus("health endpoint", health, [200]);
 const healthBody = await health.json();
 assert.equal(healthBody.ok, true, "health response must set ok=true");
 assert.equal(healthBody.service, "telegram-bot-mcp", "health response must identify the service");
-assert.equal(healthBody.schema, 4, "health response must report schema version 4");
+assert.equal(healthBody.schema, 5, "health response must report schema version 5");
 console.log("PASS health response shape");
 
 const webhook = await request("/webhook/telegram");
