@@ -120,3 +120,120 @@ test("Telegram menu callbacks are accepted only from the registered admin", asyn
   assert.equal(calls[0].body.show_alert, true);
   assert.match(calls[0].body.text, /حساب دیگری/u);
 });
+
+
+test("private incoming text is answered with escaped message and chat metadata", async () => {
+  const env = await testEnv();
+  const calls = [];
+  env.__telegramFetch = telegramStub(calls);
+
+  const response = await sendUpdate(env, {
+    update_id: 20,
+    message: {
+      message_id: 77,
+      chat: { id: 12345, type: "private" },
+      from: { id: 12345, username: "tester" },
+      text: "<hello>",
+    },
+  });
+  assert.equal(response.status, 200);
+  const sent = calls.find((call) => call.method === "sendMessage");
+  assert.ok(sent);
+  assert.match(sent.body.text, /Message ID:<\/b> <code>77<\/code>/u);
+  assert.match(sent.body.text, /Chat ID:<\/b> <code>12345<\/code>/u);
+  assert.match(sent.body.text, /<pre>&lt;hello&gt;<\/pre>/u);
+  assert.deepEqual(sent.body.reply_parameters, {
+    message_id: 77,
+    allow_sending_without_reply: true,
+  });
+});
+
+test("private photo returns the largest photo file_id and file_unique_id", async () => {
+  const env = await testEnv();
+  const calls = [];
+  env.__telegramFetch = telegramStub(calls);
+
+  const response = await sendUpdate(env, {
+    update_id: 21,
+    message: {
+      message_id: 78,
+      chat: { id: 12345, type: "private" },
+      from: { id: 12345 },
+      photo: [
+        { file_id: "small-file-id", file_unique_id: "small-unique", width: 90, height: 90 },
+        { file_id: "large-file-id", file_unique_id: "large-unique", width: 1280, height: 960, file_size: 45678 },
+      ],
+    },
+  });
+  assert.equal(response.status, 200);
+  const sent = calls.find((call) => call.method === "sendMessage");
+  assert.match(sent.body.text, /large-file-id/u);
+  assert.match(sent.body.text, /large-unique/u);
+  assert.doesNotMatch(sent.body.text, /small-file-id/u);
+  assert.match(sent.body.text, /1280 × 960/u);
+});
+
+test("group /id inspects the replied-to document without echoing ordinary group messages", async () => {
+  const env = await testEnv();
+  const calls = [];
+  env.__telegramFetch = telegramStub(calls);
+
+  const ordinary = await sendUpdate(env, {
+    update_id: 22,
+    message: {
+      message_id: 80,
+      chat: { id: -100123, type: "supergroup", title: "Test group" },
+      from: { id: 12345 },
+      text: "ordinary group message",
+    },
+  });
+  assert.equal(ordinary.status, 200);
+  assert.equal(calls.length, 0);
+
+  const inspected = await sendUpdate(env, {
+    update_id: 23,
+    message: {
+      message_id: 81,
+      chat: { id: -100123, type: "supergroup", title: "Test group" },
+      from: { id: 12345 },
+      text: "/id@MHDLabsMCP_Bot",
+      reply_to_message: {
+        message_id: 79,
+        chat: { id: -100123, type: "supergroup" },
+        from: { id: 456, username: "sender" },
+        document: {
+          file_id: "document-file-id",
+          file_unique_id: "document-unique-id",
+          file_name: "sample.pdf",
+          mime_type: "application/pdf",
+          file_size: 9876,
+        },
+      },
+    },
+  });
+  assert.equal(inspected.status, 200);
+  const sent = calls.find((call) => call.method === "sendMessage");
+  assert.ok(sent);
+  assert.match(sent.body.text, /document-file-id/u);
+  assert.match(sent.body.text, /document-unique-id/u);
+  assert.match(sent.body.text, /sample\.pdf/u);
+  assert.match(sent.body.text, /Message ID:<\/b> <code>79<\/code>/u);
+  assert.equal(sent.body.reply_parameters.message_id, 81);
+});
+
+test("group /fileid without a replied-to message explains how to use it", async () => {
+  const env = await testEnv();
+  const calls = [];
+  env.__telegramFetch = telegramStub(calls);
+  const response = await sendUpdate(env, {
+    update_id: 24,
+    message: {
+      message_id: 82,
+      chat: { id: -100123, type: "group" },
+      from: { id: 12345 },
+      text: "/fileid",
+    },
+  });
+  assert.equal(response.status, 200);
+  assert.match(calls[0].body.text, /در پاسخ به همان پیام/u);
+});

@@ -27,7 +27,7 @@ const messageUpdate = (id) => ({
     message_id: 10,
     date: 1700000000,
     text: "hello, this text must not be stored",
-    chat: { id: 123, type: "private", first_name: "Ada", username: "ada" },
+    chat: { id: 123, type: "group", title: "Test group", username: "ada" },
     from: { id: 123, first_name: "Ada", username: "ada" },
   },
 });

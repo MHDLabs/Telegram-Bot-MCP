@@ -17,6 +17,7 @@ The test suite includes coverage for:
 - Cryptographic token generation, PKCE helpers and safe comparisons.
 - OAuth registration, authorization parameters, state, PKCE, code exchange, token expiry, refresh rotation, replay detection, revocation and scope enforcement.
 - Telegram admin commands, menu callbacks and owner-identity gates.
+- Private-chat message inspection and group `/id` / `/fileid` reply commands, including photo/document identifiers and HTML escaping.
 - MCP tool schemas, scope checks, confirmation requirements, rate limits, Telegram method allowlisting, media `file_id` aliases, keyboard/reply markup validation, callback query capture/acknowledgement, media albums, file upload/download bounds and caption validation.
 - Observed-contact search, chat/contact/callback-query pagination, webhook update outcome states, namespaced callback payload retention, preservation of configured webhook update types and scheduled retention cleanup.
 - Telegram API request handling, upstream errors, timeouts, rate limits and bot-token redaction.

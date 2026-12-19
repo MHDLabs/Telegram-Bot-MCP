@@ -37,14 +37,70 @@ function telegramFetch(env) {
   return env.__telegramFetch ?? fetch;
 }
 
-async function sendMessage(env, chatId, text, replyMarkup) {
+async function sendMessage(env, chatId, text, replyMarkup, replyToMessageId = null) {
   return telegramRequest(env, "sendMessage", {
     chat_id: chatId,
     text,
     parse_mode: "HTML",
     ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
+    ...(Number.isInteger(replyToMessageId) ? {
+      reply_parameters: { message_id: replyToMessageId, allow_sending_without_reply: true },
+    } : {}),
     disable_web_page_preview: true,
   }, telegramFetch(env));
+}
+
+function messageInspection(message) {
+  const lines = [
+    "🧾 <b>اطلاعات پیام تلگرام</b>",
+    "",
+    "<b>Message ID:</b> <code>" + escapeHtml(String(message.message_id ?? "نامشخص")) + "</code>",
+    "<b>Chat ID:</b> <code>" + escapeHtml(String(message.chat?.id ?? "نامشخص")) + "</code>",
+    "<b>Chat type:</b> <code>" + escapeHtml(message.chat?.type ?? "نامشخص") + "</code>",
+    "<b>From ID:</b> <code>" + escapeHtml(String(message.from?.id ?? "نامشخص")) + "</code>",
+  ];
+  if (message.from?.username) lines.push("<b>Username:</b> @" + escapeHtml(message.from.username));
+  if (message.media_group_id) lines.push("<b>Media group ID:</b> <code>" + escapeHtml(message.media_group_id) + "</code>");
+
+  const mediaFields = [
+    ["photo", "Photo"], ["document", "Document"], ["video", "Video"],
+    ["animation", "Animation"], ["audio", "Audio"], ["voice", "Voice"],
+    ["video_note", "Video note"], ["sticker", "Sticker"],
+  ];
+  let media = null;
+  let mediaType = null;
+  for (const [key, label] of mediaFields) {
+    if (message[key]) {
+      media = key === "photo" && Array.isArray(message[key])
+        ? message[key][message[key].length - 1]
+        : message[key];
+      mediaType = label;
+      break;
+    }
+  }
+  if (media && typeof media === "object") {
+    lines.push("", "<b>Media type:</b> " + escapeHtml(mediaType));
+    if (media.file_id) lines.push("<b>file_id:</b> <code>" + escapeHtml(media.file_id) + "</code>");
+    if (media.file_unique_id) lines.push("<b>file_unique_id:</b> <code>" + escapeHtml(media.file_unique_id) + "</code>");
+    if (media.file_size !== undefined) lines.push("<b>File size:</b> " + escapeHtml(String(media.file_size)) + " bytes");
+    if (media.file_name) lines.push("<b>File name:</b> " + escapeHtml(media.file_name));
+    if (media.mime_type) lines.push("<b>MIME type:</b> <code>" + escapeHtml(media.mime_type) + "</code>");
+    if (media.width !== undefined && media.height !== undefined) lines.push("<b>Dimensions:</b> " + escapeHtml(String(media.width)) + " × " + escapeHtml(String(media.height)));
+    if (media.duration !== undefined) lines.push("<b>Duration:</b> " + escapeHtml(String(media.duration)) + " sec");
+    if (media.emoji) lines.push("<b>Emoji:</b> " + escapeHtml(media.emoji));
+  }
+  if (message.contact) {
+    lines.push("", "<b>Contact:</b>");
+    if (message.contact.phone_number) lines.push("<b>Phone:</b> <code>" + escapeHtml(message.contact.phone_number) + "</code>");
+    if (message.contact.user_id !== undefined) lines.push("<b>Contact user ID:</b> <code>" + escapeHtml(String(message.contact.user_id)) + "</code>");
+  }
+  if (message.location) lines.push("", "<b>Location:</b> <code>" + escapeHtml(String(message.location.latitude)) + ", " + escapeHtml(String(message.location.longitude)) + "</code>");
+  const body = typeof message.text === "string" ? message.text : message.caption;
+  if (typeof body === "string" && body.length) {
+    lines.push("", "<b>" + (typeof message.text === "string" ? "Text" : "Caption") + ":</b>",
+      "<pre>" + escapeHtml(body.slice(0, 1200)) + (body.length > 1200 ? "…" : "") + "</pre>");
+  }
+  return lines.join("\n");
 }
 
 async function editMessage(env, message, text, replyMarkup) {
@@ -485,10 +541,23 @@ export async function handleBotUpdate(db, env, update) {
     return "handled";
   }
   const message = update.message;
-  if (typeof message?.text !== "string") return "observed";
-  const command = message.text.trim().split(/\s+/u, 1)[0].split("@", 1)[0].toLowerCase();
+  if (!message?.chat?.id) return "observed";
+  const text = typeof message.text === "string" ? message.text : "";
+  const command = text.trim().split(/\s+/u, 1)[0].split("@", 1)[0].toLowerCase();
+
   if (command === "/start") {
     await handleStart(db, env, message);
+    return "handled";
+  }
+  if (command === "/id" || command === "/fileid") {
+    const target = message.reply_to_message ?? message;
+    if (message.chat.type !== "private" && !message.reply_to_message) {
+      await sendMessage(env, message.chat.id,
+        "برای دریافت اطلاعات پیام در گروه، دستور /id یا /fileid را در پاسخ به همان پیام بفرست.",
+        null, message.message_id);
+      return "handled";
+    }
+    await sendMessage(env, message.chat.id, messageInspection(target), null, message.message_id);
     return "handled";
   }
   if (command === "/menu" || command === "/help") {
@@ -500,6 +569,13 @@ export async function handleBotUpdate(db, env, update) {
       return "handled";
     }
     await showHome(db, env, chatId, null);
+    return "handled";
+  }
+
+  // In private chats, automatically return metadata for incoming text and media.
+  // Group traffic stays quiet unless the user explicitly invokes /id or /fileid.
+  if (message.chat.type === "private") {
+    await sendMessage(env, message.chat.id, messageInspection(message), null, message.message_id);
     return "handled";
   }
   return "observed";
