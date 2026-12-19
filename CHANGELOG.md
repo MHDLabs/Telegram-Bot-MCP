@@ -10,7 +10,7 @@ All notable public changes to this project are documented here.
 - Add audio, voice, animation and sticker sending by reusable Telegram file ID.
 - Add 2–10 item media albums with file-ID and homogeneous document/audio validation.
 - Add message copy, caption editing and inline-keyboard editing/removal.
-- Add callback-query discovery and acknowledgement without retaining callback payloads.
+- Add callback-query discovery and acknowledgement; retain only explicitly namespaced `mcp:` routing data for up to 24 hours.
 - Add multipart document upload (8 MiB cap), file metadata lookup and bounded file download (4 MiB cap).
 - Add D1 migration 0004 for short-lived callback-query metadata and update the schema version to 4.
 - Expand automated coverage and documentation for the 32-tool surface.
