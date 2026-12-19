@@ -459,6 +459,7 @@ export async function listUpdates(db, limit = 100) {
 }
 
 export async function deleteObservedData(db) {
+  await db.prepare("DELETE FROM telegram_callback_queries").run();
   await db.prepare("DELETE FROM telegram_updates").run();
   await db.prepare("DELETE FROM telegram_chats").run();
   await db.prepare("DELETE FROM telegram_contacts").run();
@@ -503,6 +504,7 @@ export async function cleanupExpired(db, now) {
     ["DELETE FROM oauth_pending_authorizations WHERE expires_at < ?", [now - 86400]],
     ["DELETE FROM telegram_menu_actions WHERE expires_at < ?", [now]],
     ["DELETE FROM audit_events WHERE created_at < ?", [now - 7776000]],
+    ["DELETE FROM telegram_callback_queries WHERE received_at < ?", [now - 86400]],
     ["DELETE FROM telegram_updates WHERE received_at < ?", [now - 2592000]],
     ["DELETE FROM telegram_chats WHERE last_seen_at < ?", [now - 15552000]],
     ["DELETE FROM telegram_contacts WHERE last_seen_at < ?", [now - 15552000]],
