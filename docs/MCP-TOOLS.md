@@ -1,66 +1,99 @@
 # MCP tools
 
-The MCP server exposes exactly 19 tools over Streamable HTTP at
-`/mcp`. Every request must carry a valid OAuth access token bound to
-the `{origin}/mcp` audience, an active grant, and the scope listed
-for the tool. Scope checks run server-side in `executeTool` before
-any Telegram call. There is no unrestricted Telegram Bot API proxy:
-each tool maps to one allowlisted Bot API method in
-`src/telegram.js`, and media is accepted by Telegram `file_id` only
-(URLs are rejected).
+The MCP server exposes exactly **32 typed tools** over Streamable HTTP at
+`/mcp`. Every request must carry a valid OAuth access token bound to the
+`{origin}/mcp` audience, an active grant, and the scope listed for the tool.
+Scope checks run server-side in `executeTool` before any Telegram call.
+There is no unrestricted Telegram Bot API proxy.
 
-Destructive and administrative tools require `confirm: true` in the
-tool arguments. Without it, the call fails with an error and nothing
-is sent or changed.
+Destructive and administrative tools require `confirm: true` in their
+arguments. Without it, the call fails and nothing is sent or changed.
 
 ## Read tools — scope `telegram:read`
 
-| Tool | Bot API method | Description |
+| Tool | Bot API / source | Description |
 | --- | --- | --- |
-| `get_bot_info` | `getMe` | Bot identity (id, username, name). |
-| `get_webhook_info` | `getWebhookInfo` | Current webhook URL presence and pending update count; secret and full URL are not returned. |
-| `get_chat_info` | `getChat` | Chat title, type and metadata for a chat id. |
-| `get_chat_member_count` | `getChatMemberCount` | Member count for a chat id. |
-| `list_observed_chats` | — (D1) | Chats observed through the webhook, with provenance and first/last-seen timestamps. Supports limit/offset pagination. |
-| `search_observed_contacts` | — (D1) | Search or list observed contacts by user ID, name or username. Supports limit/offset pagination; this is not a complete Telegram directory. |
+| `get_bot_info` | `getMe` | Bot identity. |
+| `get_webhook_info` | `getWebhookInfo` | Webhook status without exposing the URL or secret. |
+| `get_chat_info` | `getChat` | Chat metadata for a numeric chat ID. |
+| `get_chat_member_count` | `getChatMemberCount` | Chat member count. |
+| `list_observed_chats` | D1 | Paginated chats observed through webhook updates. |
+| `search_observed_contacts` | D1 | Paginated observed contacts searchable by ID, name or username; not a global directory. |
+| `list_observed_callback_queries` | D1 | Unacknowledged callback-query IDs from the last 24 hours. Callback payloads are not stored. |
+| `get_file_info` | `getFile` | File metadata without exposing the tokenized download URL or server path. |
+| `download_file` | `getFile` + file endpoint | Returns base64 content for files up to 4 MiB. The bot token and download URL are never returned. |
 
 ## Send tools — scope `telegram:send`
 
-| Tool | Bot API method | Description |
+| Tool | Bot API | Description |
 | --- | --- | --- |
-| `send_message` | `sendMessage` | Plain text or HTML message. Optional `parse_mode`. |
-| `send_rich_message` | `sendRichMessage` | Telegram Rich Message (HTML up to 32,768 Unicode code points, optional RTL layout and entity-detection control). |
-| `send_photo` | `sendPhoto` | Photo by Telegram `file_id`; provide it as `photo` or `file_id`. Optional caption (up to 1024 Unicode code points). |
-| `send_video` | `sendVideo` | Video by Telegram `file_id`; provide it as `video` or `file_id`. Optional caption (up to 1024 Unicode code points). |
-| `send_document` | `sendDocument` | Document by Telegram `file_id`; provide it as `document` or `file_id`. Optional caption (up to 1024 Unicode code points). The original file name is retained for file IDs. |
-| `send_location` | `sendLocation` | Latitude/longitude. |
-| `send_poll` | `sendPoll` | Poll question and 2–10 options. |
-| `forward_message` | `forwardMessage` | Forward a message using explicit numeric source and destination chat IDs. |
+| `send_message` | `sendMessage` | Text/HTML message; supports inline keyboards, reply keyboards, reply parameters and forum topics. |
+| `send_rich_message` | `sendRichMessage` | Structured Telegram Rich Message HTML, including RTL options. |
+| `send_photo` | `sendPhoto` | Photo by reusable Telegram `file_id`. |
+| `send_video` | `sendVideo` | Video by reusable Telegram `file_id`. |
+| `send_document` | `sendDocument` | Document by reusable Telegram `file_id`. |
+| `send_audio` | `sendAudio` | MP3/M4A audio by `file_id`, with optional caption. |
+| `send_voice` | `sendVoice` | Voice message by `file_id` (OGG/OPUS, MP3 or M4A). |
+| `send_animation` | `sendAnimation` | GIF or silent MPEG-4 animation by `file_id`. |
+| `send_sticker` | `sendSticker` | Telegram sticker by `file_id`. |
+| `send_media_group` | `sendMediaGroup` | Album of 2–10 existing photo/video/document/audio file IDs. Document and audio albums must be homogeneous. |
+| `send_location` | `sendLocation` | Latitude/longitude; supports forum topic and reply parameters. |
+| `send_poll` | `sendPoll` | Poll with 2–10 options; supports forum topic and reply parameters. |
+| `forward_message` | `forwardMessage` | Forward an existing message between explicit numeric chat IDs. |
+| `copy_message` | `copyMessage` | Copy an existing message without forward attribution. |
+| `answer_callback_query` | `answerCallbackQuery` | Acknowledge a callback query, optionally showing a short notification or alert. |
+| `upload_document` | `sendDocument` multipart | Upload base64 content as a document; maximum decoded size 8 MiB. Bytes are not retained. |
 
-Send tools use D1-backed fixed-window rate limits per grant and tool: 30 calls per minute for send tools. Other tool scopes are limited to 120 calls per minute per grant and tool. See `docs/SPEC-NOTES.md`.
+All send tools require explicit user intent and an explicit destination. Never
+guess numeric chat IDs. A bot cannot initiate a private conversation with a
+user who has not started it.
 
 ## Manage tools — scope `telegram:manage`, `confirm: true` required
 
-| Tool | Bot API method | Description |
+| Tool | Bot API | Description |
 | --- | --- | --- |
-| `edit_message_text` | `editMessageText` | Replace the text of a message the bot sent. |
+| `edit_message_text` | `editMessageText` | Edit a bot-sent text message. |
+| `edit_message_caption` | `editMessageCaption` | Edit a message/media caption. |
+| `edit_message_reply_markup` | `editMessageReplyMarkup` | Replace or remove an inline keyboard. |
 | `delete_message` | `deleteMessage` | Delete a message. |
-| `pin_message` | `pinChatMessage` | Pin a message in a chat, optionally without notification. |
+| `pin_message` | `pinChatMessage` | Pin a message; bot permissions apply. |
 
 ## Admin tools — scope `telegram:admin`, `confirm: true` required
 
-| Tool | Bot API method | Description |
+| Tool | Bot API | Description |
 | --- | --- | --- |
-| `set_webhook` | `setWebhook` | Set the webhook URL and optional allowed update types. URL must be this Worker's exact HTTPS origin and webhook path. |
-| `delete_webhook` | `deleteWebhook` | Remove the webhook. |
+| `set_webhook` | `setWebhook` | Set this Worker's exact HTTPS webhook URL and optional update list. |
+| `delete_webhook` | `deleteWebhook` | Remove the Telegram webhook. |
+
+## Key constraints
+
+- Media file-ID tools accept Telegram reusable `file_id` values only, not
+  `file_unique_id`, URLs or arbitrary paths. The file ID must be valid for
+  this bot.
+- Media groups accept existing file IDs only; multipart upload is supported
+  by `upload_document`, not album items.
+- Uploads are capped at 8 MiB per document. Downloads are capped at 4 MiB,
+  below Telegram's platform download ceiling, to bound Worker memory and MCP
+  response size.
+- `download_file` returns base64 bytes. Never share its output unless the
+  user explicitly requested the file.
+- Inline keyboard callback data is limited to Telegram's 64-byte limit.
+  Callback IDs are retained for 24 hours until acknowledged; callback data,
+  message text and raw webhook bodies are not stored.
+- Reply keyboards and inline keyboards are distinct Telegram structures.
+  Only the validated button fields described by the tool schema are accepted.
+- Reply/thread options use Telegram's `reply_parameters` and
+  `message_thread_id` fields. The bot must have access to the target chat or
+  forum topic.
 
 ## Failure handling
 
-- A Telegram `429` response surfaces `retry_after` in the error; the server does not retry blindly.
-- Telegram API errors are reported without the bot token and without request bodies that could contain secrets.
-- Validation failures (bad chat id, text too long, missing confirmation, missing scope) fail before any Telegram call.
-- Successful send results include the Telegram `message_id`; `forward_message` returns the forwarded message id.
-
-## Not exposed
-
-Audio, voice, animation, stickers, media groups, keyboards, reply markup, file upload/download, `getUpdates` polling, poll-vote retrieval and all other Bot API methods are not exposed as MCP tools. Media sending accepts Telegram `file_id` only. See `docs/SPEC-NOTES.md` and `docs/TELEGRAM-CAPABILITIES.md`.
+- Telegram `429` responses surface `retry_after`; the server does not retry
+  blindly.
+- Telegram API errors are reported without the bot token or tokenized file URL.
+- Validation failures, missing scopes and missing confirmation fail before
+  any Telegram call.
+- Successful message sends return the Telegram message ID.
+- Telegram does not provide a general-purpose remote file deletion method.
+  `get_file_info` and `download_file` provide metadata and retrieval, while
+  `upload_document` sends a new file without retaining a server-side copy.
