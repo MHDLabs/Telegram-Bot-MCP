@@ -31,7 +31,9 @@ A criterion is complete only when its implementation, tests and evidence support
 - [x] Authorization codes are short-lived, single-use and bound to the client, redirect URI, PKCE challenge, resource and approved scopes.
 - [x] Access tokens enforce audience, expiry, revocation, active grant and scopes.
 - [x] Refresh-token rotation and replay detection are covered by tests.
-- [x] All 18 tools enforce their declared scopes and input schemas.
+- [x] All 32 tools enforce their declared scopes and input schemas.
+- [x] Advanced messaging covers validated inline/reply keyboards, reply/thread parameters, media types, albums, message copy/edit, callback acknowledgement and bounded file transfer.
+- [x] Callback-query metadata is minimal, payload-free and retained for no more than 24 hours.
 - [x] Destructive and administrative tools require explicit confirmation.
 - [x] Deployed smoke test rejects anonymous MCP requests with the OAuth resource challenge.
 - [ ] A supported third-party MCP client completes discovery, OAuth approval, token exchange and a real tool call against the deployed Worker.
