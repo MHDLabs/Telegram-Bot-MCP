@@ -15,8 +15,8 @@ The initial first-`/start` registration is a bootstrap mechanism, not a complete
 1. An MCP client opens `/oauth/authorize`.
 2. The Worker validates the OAuth parameters and sends the app name, requested scopes and redirect target to the registered admin chat.
 3. The browser shows a small waiting page.
-4. The owner taps **Approve** or **Deny** in Telegram.
-5. On approval, the Worker creates the authorization code and the browser automatically redirects to the client's registered callback. On denial, the client receives `access_denied`.
+4. When the owner taps **Approve** or **Deny**, the Worker immediately acknowledges the inline-button callback.
+5. The Worker completes the consent decision and updates the Telegram message. On approval, it creates the authorization code and the browser automatically redirects to the client's registered callback. On denial, the client receives `access_denied`.
 
 A pending request expires after five minutes.
 

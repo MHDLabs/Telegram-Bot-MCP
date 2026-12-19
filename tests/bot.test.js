@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import worker from "../src/index.js";
 import { testEnv } from "./helpers.js";
 import { getTelegramAdmin } from "../src/store.js";
+import { requestAuthorizationApproval } from "../src/bot.js";
 
 const ORIGIN = "https://example.workers.dev";
 const WEBHOOK_SECRET = "test-webhook-secret";
@@ -121,6 +122,68 @@ test("Telegram menu callbacks are accepted only from the registered admin", asyn
   assert.match(calls[0].body.text, /حساب دیگری/u);
 });
 
+
+test("OAuth approval acknowledges the Telegram callback before issuing the authorization code", async () => {
+  const env = await testEnv();
+  const calls = [];
+  let authorizationCodesAtAcknowledgement = null;
+  env.__telegramFetch = async (url, init) => {
+    const method = String(url).split("/").pop();
+    const body = JSON.parse(init.body);
+    calls.push({ method, body });
+    if (method === "answerCallbackQuery") {
+      const row = await env.DB.prepare("SELECT COUNT(*) AS count FROM oauth_authorization_codes").first();
+      authorizationCodesAtAcknowledgement = row.count;
+    }
+    const result = method === "answerCallbackQuery" ? true : {
+      message_id: body.message_id ?? 1,
+      chat: { id: body.chat_id ?? 12345, type: "private" },
+      text: body.text ?? "",
+    };
+    return new Response(JSON.stringify({ ok: true, result }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+
+  await sendUpdate(env, {
+    update_id: 30,
+    message: {
+      message_id: 1,
+      chat: { id: 12345, type: "private" },
+      from: { id: 12345 },
+      text: "/start",
+    },
+  });
+  const pendingId = await requestAuthorizationApproval(env.DB, env, {
+    client: { client_id: "test-client", display_name: "Test Client" },
+    scopes: ["telegram:read"],
+    redirectUri: "https://client.example/callback",
+    resource: ORIGIN + "/mcp",
+    state: "test-state",
+    codeChallenge: "a".repeat(43),
+  }, ORIGIN);
+  calls.length = 0;
+
+  const response = await sendUpdate(env, {
+    update_id: 31,
+    callback_query: {
+      id: "cb-oauth-approve",
+      from: { id: 12345 },
+      message: { message_id: 2, chat: { id: 12345, type: "private" } },
+      data: "oa:a:" + pendingId,
+    },
+  });
+
+  assert.equal(response.status, 200);
+  assert.equal(authorizationCodesAtAcknowledgement, 0);
+  const codes = await env.DB.prepare("SELECT COUNT(*) AS count FROM oauth_authorization_codes").first();
+  assert.equal(codes.count, 1);
+  const pending = await env.DB.prepare("SELECT status FROM oauth_pending_authorizations WHERE id = ?").bind(pendingId).first();
+  assert.equal(pending.status, "approved");
+  assert.equal(calls.filter((call) => call.method === "answerCallbackQuery").length, 1);
+  assert.equal(calls.at(-1).method, "editMessageText");
+});
 
 test("private incoming text is answered with escaped message and chat metadata", async () => {
   const env = await testEnv();

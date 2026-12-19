@@ -32,6 +32,7 @@ The internal webhook setup route is separate from the public Telegram webhook ro
 - Persist an update record before returning success.
 - Treat already-processed duplicate deliveries as accepted without repeating side effects.
 - Use a retryable processing lease so a partial failure does not permanently suppress Telegram retries.
+- Acknowledge OAuth approval/denial callback queries before running D1 consent lookups and authorization-code issuance, so Telegram's short callback deadline is not consumed by application work.
 - Record update type, chat/user identifiers, processing state and audit provenance.
 - Store only derived chat/contact metadata; do not persist the raw update JSON, message text, callback payloads or payment details.
 - Acknowledge unknown update types as unsupported after recording their metadata.

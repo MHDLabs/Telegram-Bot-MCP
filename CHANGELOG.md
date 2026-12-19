@@ -15,6 +15,7 @@ All notable public changes to this project are documented here. Published releas
 
 ### Post-v2.0.0 phase two (2026-12-19)
 
+- Acknowledge Telegram OAuth approval/denial callbacks before D1 consent processing to avoid callback-query timeouts.
 - Extend `send_message` with validated inline/reply keyboards, reply parameters and forum topic threading.
 - Add audio, voice, animation and sticker sending by reusable Telegram file ID.
 - Add 2–10 item media albums with file-ID and homogeneous document/audio validation.

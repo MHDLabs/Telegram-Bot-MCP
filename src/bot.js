@@ -116,13 +116,23 @@ async function editMessage(env, message, text, replyMarkup) {
 }
 
 async function answerCallback(env, callback, text, showAlert = false) {
-  if (!callback?.id) return;
-  await telegramRequest(env, "answerCallbackQuery", {
-    callback_query_id: callback.id,
-    ...(text ? { text } : {}),
-    show_alert: showAlert,
-  }, telegramFetch(env));
-  if (env.DB) await markCallbackQueryAnswered(env.DB, callback.id, nowSeconds());
+  if (!callback?.id || callback.__telegramAnswered) return;
+  // Telegram's callback spinner has a short deadline. Mark the attempt before
+  // awaiting the API so later status updates never try to answer it twice.
+  callback.__telegramAnswered = true;
+  try {
+    await telegramRequest(env, "answerCallbackQuery", {
+      callback_query_id: callback.id,
+      ...(text ? { text } : {}),
+      show_alert: showAlert,
+    }, telegramFetch(env));
+  } catch {
+    // A failed acknowledgement must not roll back an already-issued OAuth code.
+    return;
+  }
+  if (env.DB) {
+    await markCallbackQueryAnswered(env.DB, callback.id, nowSeconds()).catch(() => {});
+  }
 }
 
 function keyboard(rows) {
@@ -475,6 +485,8 @@ async function handleCallback(db, env, callback) {
 
   const data = typeof callback.data === "string" ? callback.data : "";
   if (data.startsWith("oa:a:") || data.startsWith("oa:d:")) {
+    // Dismiss Telegram's loading spinner before D1 lookups and OAuth code issuance.
+    await answerCallback(env, callback, "در حال بررسی درخواست…");
     const parts = data.split(":");
     if (parts.length === 3) await decideOAuthRequest(db, env, callback, parts[2], parts[1] === "a" ? "approve" : "deny");
     return;
