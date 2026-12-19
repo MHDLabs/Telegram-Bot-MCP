@@ -2,7 +2,7 @@
 
 All notable public changes to this project are documented here. Published release entries describe the exact tagged source; later `main` changes are recorded under Unreleased and are not retroactively included in an existing tag.
 
-## [Unreleased] — next release candidate (tentatively v2.1.0)
+## [Unreleased] — next major release candidate (target: v3.0.0)
 
 ### Post-v2.0.0 phase one (2026-12-17)
 
