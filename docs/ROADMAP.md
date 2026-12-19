@@ -28,7 +28,7 @@ The only published release is the older unauthenticated `v1.0.0` prototype. The 
 - Audio, voice, animation, sticker and media-group sending by Telegram file IDs.
 - Message copy, caption editing and inline-keyboard editing/removal.
 - Multipart document upload capped at 8 MiB, file metadata lookup and base64 download capped at 4 MiB.
-- Callback-query metadata retention for 24 hours; callback payloads are never persisted.
+- Callback-query metadata retention for 24 hours; only explicitly namespaced `mcp:` routing data (maximum 64 UTF-8 bytes) is persisted.
 
 ## Release-readiness work
 
