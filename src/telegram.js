@@ -17,13 +17,17 @@ const ALLOWED_METHODS = new Set([
   "sendPhoto",
   "sendVideo",
   "sendDocument",
+  "sendSticker",
   "sendAudio",
   "sendVoice",
   "sendAnimation",
   "sendLocation",
   "sendPoll",
   "sendMediaGroup",
+  "getFile",
   "editMessageText",
+  "editMessageCaption",
+  "editMessageReplyMarkup",
   "deleteMessage",
   "copyMessage",
   "forwardMessage",
@@ -103,4 +107,73 @@ export function validateFileId(value) {
   }
   if (/^https?:\/\//iu.test(value)) return "URLs are not accepted; use a Telegram file_id.";
   return null;
+}
+
+export async function telegramUpload(env, method, fields, file, fetchFn = fetch) {
+  if (!env.TELEGRAM_BOT_TOKEN) throw new Error("TELEGRAM_BOT_TOKEN is not configured.");
+  if (!["sendDocument"].includes(method)) throw new Error("Telegram upload method is not allowed.");
+  if (!file || !(file.bytes instanceof Uint8Array) || file.bytes.byteLength === 0) {
+    throw new Error("A non-empty upload is required.");
+  }
+  const form = new FormData();
+  for (const [key, value] of Object.entries(fields ?? {})) {
+    if (value === undefined || value === null) continue;
+    form.append(key, typeof value === "object" ? JSON.stringify(value) : String(value));
+  }
+  form.append("document", new Blob([file.bytes], { type: file.contentType || "application/octet-stream" }), file.filename);
+  let response;
+  try {
+    response = await fetchFn(TELEGRAM_API + "/bot" + env.TELEGRAM_BOT_TOKEN + "/" + method, {
+      method: "POST",
+      body: form,
+      signal: AbortSignal.timeout(20000),
+    });
+  } catch (error) {
+    if (error?.name === "TimeoutError" || error?.name === "AbortError") throw new Error("Telegram upload timed out.");
+    throw new Error("Telegram upload failed: network error.");
+  }
+  let result;
+  try { result = await response.json(); }
+  catch { throw new Error("Telegram returned an unreadable upload response."); }
+  if (response.status === 429) {
+    const retry = result?.parameters?.retry_after;
+    throw new Error("Telegram rate limit exceeded." + (typeof retry === "number" ? " Retry after " + retry + " seconds." : ""));
+  }
+  if (!response.ok || result?.ok !== true) {
+    const description = typeof result?.description === "string" ? result.description : "Unknown Telegram API error.";
+    throw new Error("Telegram " + method + " failed: " + description.split(env.TELEGRAM_BOT_TOKEN).join("[redacted]"));
+  }
+  return result.result;
+}
+
+export async function telegramDownload(env, filePath, fetchFn = fetch, maxBytes = 4 * 1024 * 1024) {
+  if (!env.TELEGRAM_BOT_TOKEN) throw new Error("TELEGRAM_BOT_TOKEN is not configured.");
+  if (typeof filePath !== "string" || !filePath || filePath.startsWith("/") ||
+      filePath.includes("..") || !/^[A-Za-z0-9_./-]+$/u.test(filePath)) {
+    throw new Error("Telegram returned an invalid file path.");
+  }
+  let response;
+  try {
+    response = await fetchFn(TELEGRAM_API + "/file/bot" + env.TELEGRAM_BOT_TOKEN + "/" + filePath, {
+      method: "GET",
+      signal: AbortSignal.timeout(15000),
+      redirect: "error",
+    });
+  } catch {
+    throw new Error("Telegram file download failed: network error.");
+  }
+  if (!response.ok) throw new Error("Telegram file download failed with HTTP " + response.status + ".");
+  const declared = Number(response.headers.get("content-length") ?? 0);
+  if (declared > maxBytes) throw new Error("The requested file exceeds the 4 MiB download limit.");
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (bytes.byteLength > maxBytes) throw new Error("The requested file exceeds the 4 MiB download limit.");
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + 0x8000, bytes.length)));
+  }
+  return {
+    base64: btoa(binary),
+    byte_length: bytes.byteLength,
+    content_type: response.headers.get("content-type") ?? "application/octet-stream",
+  };
 }
