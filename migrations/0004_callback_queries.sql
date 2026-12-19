@@ -4,6 +4,7 @@ CREATE TABLE IF NOT EXISTS telegram_callback_queries (
   chat_id TEXT,
   user_id TEXT,
   message_id INTEGER,
+  callback_data TEXT,
   received_at INTEGER NOT NULL,
   answered_at INTEGER
 );
