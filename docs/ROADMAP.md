@@ -42,7 +42,7 @@ Detailed agent instructions and acceptance gates are in [Agent Handoff: Phases 3
 
 ## Next release
 
-The next release is tentatively `v2.1.0`, subject to scope and semver review. It must include the post-v2.0.0 mainline changes only after Phases 3–6 pass against the same release-candidate SHA. The owner must explicitly approve tag creation and publication.
+The next release is a major release targeting `v3.0.0`, reflecting the scope of the post-`v2.0.0` changes and planned Phases 3–6. It must include the post-v2.0.0 mainline changes only after Phases 3–6 pass against the same release-candidate SHA. The owner must explicitly approve tag creation and publication.
 
 ## Scope boundaries
 
