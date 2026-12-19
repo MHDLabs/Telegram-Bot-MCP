@@ -12,7 +12,7 @@ The default branch, `main`, contains:
 - D1 persistence, numbered SQL migrations, observed chat/contact metadata and audit events.
 - CI, automated D1 migration/deployment, webhook registration and production smoke checks.
 
-The published **v2.0.0** release points to tag commit `e93689d686550f24181b155a30946a552170b3e1` and includes the OAuth-protected security baseline. The older **v1.0.0** release is an unauthenticated prototype. Current `main` is 61 commits ahead of v2.0.0 and includes post-release phase-one/two changes; do not describe them as part of the v2.0.0 artifact. Read [Evidence](../EVIDENCE.md) and [Agent Handoff: Phases 3–6](AGENT-HANDOFF-PHASES.md) before making release or testing claims.
+The published **v2.0.0** release points to tag commit `e93689d686550f24181b155a30946a552170b3e1` and includes the OAuth-protected security baseline. The older **v1.0.0** release is an unauthenticated prototype. Current `main` is 77 commits ahead of v2.0.0 and includes post-release phase-one/two changes; do not describe them as part of the v2.0.0 artifact. Read [Evidence](../EVIDENCE.md) and [Agent Handoff: Phases 3–6](AGENT-HANDOFF-PHASES.md) before making release or testing claims.
 
 ## Required reading
 
