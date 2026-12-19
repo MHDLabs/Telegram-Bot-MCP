@@ -220,6 +220,18 @@ test("send_message supports validated inline keyboards, reply parameters and for
   assert.equal(calls.length, 1);
 });
 
+test("inline keyboard callback data obeys Telegram's 64-byte UTF-8 limit", async () => {
+  clearRateLimits();
+  const env = await testEnv();
+  const calls = [];
+  const result = await executeTool("send_message", env, sendAuth, {
+    chat_id: "123", text: "Choose",
+    reply_markup: { inline_keyboard: [[{ text: "Emoji payload", callback_data: "😀".repeat(17) }]] },
+  }, telegramStub(calls));
+  assert.equal(result.isError, true);
+  assert.equal(calls.length, 0);
+});
+
 test("advanced file-id media methods call their exact Telegram methods", async () => {
   clearRateLimits();
   const env = await testEnv();
