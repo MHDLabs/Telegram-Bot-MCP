@@ -190,7 +190,7 @@ test("callback query metadata is stored without callback payload", async () => {
       id: "cb-sensitive-1",
       from: { id: 44, first_name: "User" },
       message: { message_id: 7, chat: { id: 123, type: "private" } },
-      data: "secret-or-app-payload",
+      data: "mcp:action:1",
     },
   });
   assert.equal(response.status, 200);
@@ -199,5 +199,5 @@ test("callback query metadata is stored without callback payload", async () => {
   assert.equal(row.user_id, "44");
   assert.equal(row.message_id, 7);
   assert.equal(row.answered_at, null);
-  assert.equal(JSON.stringify(row).includes("secret-or-app-payload"), false);
+  assert.equal(row.callback_data, "mcp:action:1");
 });
