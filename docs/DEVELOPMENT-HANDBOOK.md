@@ -6,13 +6,13 @@ The default branch, `main`, contains:
 
 - Telegram-only administration for one owner and one bot, using `/start`, `/menu` and interactive callbacks.
 - OAuth authorization with PKCE S256, client registration, Telegram consent, refresh-token rotation and revocation.
-- An OAuth-protected Streamable HTTP MCP endpoint with 18 typed, scoped tools.
+- An OAuth-protected Streamable HTTP MCP endpoint with 32 typed, scoped tools on current `main` (the published v2.0.0 tag contains 18).
 - An allowlisted Telegram Bot API adapter with validation and safe error mapping.
 - A secret-validated Telegram webhook with bounded bodies, deduplication and retryable update processing.
 - D1 persistence, numbered SQL migrations, observed chat/contact metadata and audit events.
 - CI, automated D1 migration/deployment, webhook registration and production smoke checks.
 
-The only published release is **v1.0.0**, an older unauthenticated messaging prototype. The current source is being prepared as **v2.0.0**, but that tag/release has not been published. Read [Evidence](../EVIDENCE.md) before making deployment or release claims.
+The published **v2.0.0** release points to tag commit `e93689d686550f24181b155a30946a552170b3e1` and includes the OAuth-protected security baseline. The older **v1.0.0** release is an unauthenticated prototype. Current `main` is 61 commits ahead of v2.0.0 and includes post-release phase-one/two changes; do not describe them as part of the v2.0.0 artifact. Read [Evidence](../EVIDENCE.md) and [Agent Handoff: Phases 3–6](AGENT-HANDOFF-PHASES.md) before making release or testing claims.
 
 ## Required reading
 
@@ -46,7 +46,7 @@ npm run compat
 - `npm run check` runs syntax checks and the Node test suite.
 - `npm run compat` exercises the Worker handler and MCP HTTP transport through a local HTTP server, with D1 and Telegram test doubles.
 - `npm run smoke` checks selected HTTP routes on a deployed Worker and requires `WORKER_URL`.
-- CI runs syntax/unit and compatibility checks on pushes to `main` and pull requests, using Node.js 22 and 24.
+- CI runs syntax/unit and compatibility checks on pushes to `main` and pull requests, using Node.js 22 and 24. Prefer GitHub Actions for project verification; do not run installs or tests on the repository owner's Arch machine.
 
 The compatibility suite is not a Workerd deployment test or a third-party MCP client test. See [Testing](TESTING.md) and [Evidence](../EVIDENCE.md).
 
@@ -69,4 +69,5 @@ The compatibility suite is not a Workerd deployment test or a third-party MCP cl
 - Required GitHub Actions secrets are `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and `TELEGRAM_BOT_TOKEN`. The workflow derives `TELEGRAM_WEBHOOK_SECRET` from the bot token; it is not a separate repository secret.
 - The current workflow does not use a protected GitHub Environment with required reviewers, and `main` branch protection must be checked separately.
 - The old v1.0.0 Worker bundle is not a substitute for deploying the current OAuth-protected source and its D1 migrations.
-- Never create or publish tags or releases without explicit owner approval.
+- Execute planned work in the order defined by [Agent Handoff: Phases 3–6](AGENT-HANDOFF-PHASES.md).
+- Never create or publish tags or releases without explicit owner approval. Preserve the published v2.0.0 tag, release notes and assets unchanged.
