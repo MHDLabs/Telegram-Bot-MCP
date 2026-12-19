@@ -48,7 +48,7 @@ Never cut validation at trust boundaries, error handling that prevents data loss
 - The current mainline has 32 MCP tools and D1 schema version 4. The published v2.0.0 tag has 18 tools and its own earlier schema. Always identify the exact ref/commit when describing capabilities.
 - Do not start real Telegram sends, third-party OAuth sessions, production D1 mutations, backup restores or Worker rollback without the owner-approved test plan and explicit authorization.
 - Do not add roadmap features, abstractions, dependencies or Cloudflare services speculatively.
-- Enforce OAuth audience and scope checks, owner-session protections, webhook secret validation, input validation, safe file handling and secret non-disclosure on the server.
+- Enforce OAuth issuer/audience and scope checks, Telegram admin identity and consent checks, webhook secret validation, input validation, safe file handling and secret non-disclosure on the server.
 - Keep read-only tools separate from write tools. Never expose an unrestricted Telegram Bot API proxy.
 - Non-trivial security, parsing, branching, retry, queue and persistence changes need focused tests.
 - Before a code task is complete, inspect the diff, run focused tests and repository checks, and use Ponytail review/audit when available.
