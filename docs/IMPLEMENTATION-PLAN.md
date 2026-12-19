@@ -32,12 +32,12 @@ Provide a personal Telegram Bot API controller and OAuth-protected MCP server fo
 - Inline and reply keyboards, callback-query discovery/acknowledgement, reply parameters and forum topic IDs.
 - Message copying, caption editing and inline-keyboard editing/removal.
 - Multipart document upload with an 8 MiB cap; file metadata lookup and download with a 4 MiB cap.
-- D1 migration 0004 stores callback-query identifiers and minimal routing metadata for at most 24 hours; callback data and raw update bodies remain excluded.
+- D1 migration 0004 stores callback-query identifiers and minimal routing metadata for at most 24 hours; only callback data prefixed with `mcp:` (up to 64 UTF-8 bytes) is retained; other callback payloads and raw update bodies remain excluded.
 
 ## Remaining release work
 
 1. Complete OAuth discovery, consent, token exchange and a real tool call through a supported third-party MCP client against the deployed Worker.
-2. Exercise all 18 tools through an authorized MCP session.
+2. Exercise all 32 tools through an authorized MCP session.
 3. Verify D1 backup/restore and production rollback.
 4. Complete dependency and secret scanning from an unrestricted environment.
 5. Reconcile the exact release candidate, artifacts and release notes.
