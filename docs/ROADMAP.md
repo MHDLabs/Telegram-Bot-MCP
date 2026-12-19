@@ -2,9 +2,9 @@
 
 ## Current status
 
-The current `main` branch contains the single-owner Telegram administration flow, OAuth authorization server, protected MCP endpoint, 18 typed tools, Telegram webhook ingestion and D1 persistence.
+The current `main` branch contains the single-owner Telegram administration flow, OAuth authorization server, protected MCP endpoint, 32 typed tools, Telegram webhook ingestion and D1 persistence.
 
-The current source was deployed to Cloudflare and passed CI and production smoke checks on 13 December 2026. Selected Telegram Bot API operations were manually verified on 14 December. Full third-party MCP client OAuth interoperability, D1 backup/restore and rollback remain open release gates.
+The phase-two source adds advanced messaging, a callback-query metadata migration and bounded file transfer. CI and production deployment evidence must be refreshed against the exact latest commit. Third-party MCP client OAuth interoperability, D1 backup/restore and rollback remain separate release gates.
 
 The only published release is the older unauthenticated `v1.0.0` prototype. The current source is being prepared for `v2.0.0`; no new tag or release has been published.
 
@@ -17,9 +17,18 @@ The only published release is the older unauthenticated `v1.0.0` prototype. The 
 | M2 | OAuth metadata, registration, PKCE, Telegram consent, rotation and revocation | Implemented; third-party live interoperability test open |
 | M3 | OAuth-protected MCP endpoint and scoped tool registry | Implemented; full live MCP tool exercise open |
 | M4 | Secret-validated webhook, update deduplication and observed records | Implemented |
-| M5 | 18 typed Telegram tools with validation and scope enforcement | Implemented; only selected Bot API operations manually verified |
+| M5 | 32 typed Telegram tools, including advanced media, keyboards, callbacks, message edits/copy and bounded file transfer | Implemented; automated coverage expanded, live verification still separate |
 | M6 | D1 persistence, audit events, cleanup controls and operational diagnostics | Implemented |
 | M7 | Compatibility tests, operations documentation and deployment smoke checks | Implemented; release verification remains open |
+
+## Implemented phase-two scope
+
+- Validated inline and reply keyboards, callback-query discovery and acknowledgement.
+- Reply parameters and forum topic threading on supported send operations.
+- Audio, voice, animation, sticker and media-group sending by Telegram file IDs.
+- Message copy, caption editing and inline-keyboard editing/removal.
+- Multipart document upload capped at 8 MiB, file metadata lookup and base64 download capped at 4 MiB.
+- Callback-query metadata retention for 24 hours; callback payloads are never persisted.
 
 ## Release-readiness work
 
