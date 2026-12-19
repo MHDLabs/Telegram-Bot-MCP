@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { TestDb, freshDb } from "./helpers.js";
 import { applyMigrations, splitSqlStatements } from "../src/db.js";
-import { MIGRATION_SQL, MIGRATION_2_SQL, MIGRATION_3_SQL, MIGRATION_4_SQL } from "../src/migrations.js";
+import { MIGRATION_SQL, MIGRATION_2_SQL, MIGRATION_3_SQL, MIGRATION_4_SQL, MIGRATION_5_SQL } from "../src/migrations.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -56,10 +56,46 @@ test("migrations apply to a fresh database and are idempotent", async () => {
   assert.ok(columns.results.some((column) => column.name === "attempts"));
   assert.ok(columns.results.some((column) => column.name === "processing_at"));
   const versions = await db.prepare("SELECT version FROM _migrations").all();
-  assert.deepEqual(versions.results.map((r) => r.version), [1, 2, 3, 4]);
+  assert.deepEqual(versions.results.map((r) => r.version), [1, 2, 3, 4, 5]);
   assert.equal(names.has("owner"), false);
   assert.equal(names.has("owner_sessions"), false);
   assert.equal(names.has("login_attempts"), false);
+  db.close();
+});
+
+test("migration 5 upgrades an existing v4 callback table without losing rows", async () => {
+  const db = new TestDb();
+  db.exec(`
+    CREATE TABLE _migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL);
+    INSERT INTO _migrations (version, applied_at) VALUES
+      (1, 1), (2, 2), (3, 3), (4, 4);
+    CREATE TABLE telegram_callback_queries (
+      callback_query_id TEXT PRIMARY KEY,
+      chat_id TEXT,
+      user_id TEXT,
+      message_id INTEGER,
+      received_at INTEGER NOT NULL,
+      answered_at INTEGER
+    );
+    INSERT INTO telegram_callback_queries
+      (callback_query_id, chat_id, user_id, message_id, received_at)
+    VALUES ('existing-callback', '123', '44', 7, 100);
+  `);
+
+  await applyMigrations(db);
+
+  const row = await db.prepare(
+    "SELECT callback_query_id, chat_id, user_id, message_id, callback_data FROM telegram_callback_queries WHERE callback_query_id = ?",
+  ).bind("existing-callback").first();
+  assert.deepEqual(row, {
+    callback_query_id: "existing-callback",
+    chat_id: "123",
+    user_id: "44",
+    message_id: 7,
+    callback_data: null,
+  });
+  const versions = await db.prepare("SELECT version FROM _migrations ORDER BY version").all();
+  assert.deepEqual(versions.results.map((item) => item.version), [1, 2, 3, 4, 5]);
   db.close();
 });
 
@@ -119,4 +155,12 @@ test("bundled migration 4 matches migrations/0004_callback_queries.sql", () => {
     "utf8",
   );
   assert.equal(MIGRATION_4_SQL, onDisk);
+});
+
+test("bundled migration 5 matches migrations/0005_callback_data.sql", () => {
+  const onDisk = fs.readFileSync(
+    path.join(here, "..", "migrations", "0005_callback_data.sql"),
+    "utf8",
+  );
+  assert.equal(MIGRATION_5_SQL, onDisk);
 });
