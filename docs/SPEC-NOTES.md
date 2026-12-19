@@ -93,27 +93,26 @@ Every authorization decision independently checks expiry and revocation.
 
 ## Unimplemented Telegram features
 
-The following are explicitly **not** implemented, even though parts
-of the Telegram Bot API support them. They are not reachable from
+The following are explicitly **not** implemented and are not reachable from
 any MCP tool:
 
-- Sending audio, voice, animation (GIF), stickers, or media groups.
-  The adapter allowlist names `sendAudio`, `sendVoice`,
-  `sendAnimation`, `sendMediaGroup` and `copyMessage` as a ceiling
-  for future tools, but no current tool invokes them.
-- Inline keyboards, reply markup, and message reply threading.
-- Uploading files or sending media by URL. Media is accepted by
-  Telegram `file_id` only.
-- Polling with `getUpdates` (the webhook is the only inbound path),
-  chat member administration beyond `getChatMemberCount`, file
-  download, and Bot API methods outside the allowlist in
-  `src/telegram.js`.
-- Message editing beyond `edit_message_text`, and message deletion
-  beyond `delete_message`.
+- Sending media by arbitrary URL, multipart upload for photo/video/audio/
+  voice/animation/sticker, thumbnails, covers or multipart media albums.
+  Multipart upload is currently available only for documents, capped at 8 MiB.
+- Downloading files larger than 4 MiB. The Bot API's tokenized file URL is
+  never exposed to MCP clients.
+- Telegram's general-purpose file deletion: the Bot API has no method to
+  delete an uploaded file from Telegram's servers.
+- Poll-vote retrieval, quizzes, contact/venue messages, inline mode,
+  payments, business messaging, reactions and most chat/member administration.
+- Reply keyboards beyond text/contact/location buttons, advanced inline
+  button action types, and callback payload persistence. Only minimal callback
+  identifiers/routing metadata are retained for 24 hours.
+- Polling with `getUpdates` (the webhook is the only inbound path), complete
+  chat-history retrieval and arbitrary Bot API methods outside the allowlist.
 
-`send_photo`, `send_video` and `send_document` accept `file_id`
-only and are the only media tools. See `docs/MCP-TOOLS.md` for the
-full tool surface.
+The current MCP tool surface contains 32 typed tools. See
+`docs/MCP-TOOLS.md` for exact schemas, scopes and bounds.
 
 ## Free-tier constraint
 
