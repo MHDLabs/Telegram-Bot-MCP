@@ -5,7 +5,7 @@ A personal Telegram Bot API controller and OAuth-protected MCP server for one ow
 **MIT · Node.js 22+ · Cloudflare Workers + D1**
 
 > [!IMPORTANT]
-> **The published `v2.0.0` release is the OAuth-protected major version.** Its immutable tag points to `e93689d` and includes Telegram-first administration, OAuth authorization, scoped MCP access and the security controls documented in [the security model](docs/SECURITY-MODEL.md). The older `v1.0.0` release is an unauthenticated prototype and must not be used for public or sensitive access. The current `main` branch is 77 commits ahead of `v2.0.0` and contains post-release changes, including 32 tools and D1 schema v4; those changes are not part of the published `v2.0.0` tag. See [the agent handoff](docs/AGENT-HANDOFF-PHASES.md) for the next release gates.
+> **The published `v2.0.0` release is the OAuth-protected major version.** Its immutable tag points to `e93689d` and includes Telegram-first administration, OAuth authorization, scoped MCP access and the security controls documented in [the security model](docs/SECURITY-MODEL.md). The older `v1.0.0` release is an unauthenticated prototype and must not be used for public or sensitive access. The current `main` branch has advanced beyond the `v2.0.0` tag and contains post-release changes, including 32 tools and D1 schema v4; those changes are not part of the published `v2.0.0` tag. See [the agent handoff](docs/AGENT-HANDOFF-PHASES.md) for the next release gates.
 
 ## How it works
 
