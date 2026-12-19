@@ -426,6 +426,30 @@ export async function listContacts(db, query = null, limit = 50, offset = 0) {
   return result.results ?? [];
 }
 
+export async function recordCallbackQuery(db, callback, now) {
+  const message = callback?.message;
+  const chatId = message?.chat?.id !== undefined ? String(message.chat.id) : null;
+  const userId = callback?.from?.id !== undefined ? String(callback.from.id) : null;
+  const messageId = Number.isInteger(message?.message_id) ? message.message_id : null;
+  await db.prepare(
+    "INSERT OR IGNORE INTO telegram_callback_queries (callback_query_id, chat_id, user_id, message_id, received_at) VALUES (?, ?, ?, ?, ?)",
+  ).bind(String(callback.id), chatId, userId, messageId, now).run();
+}
+
+export async function listPendingCallbackQueries(db, limit = 50, offset = 0) {
+  const cutoff = Math.floor(Date.now() / 1000) - 86400;
+  const result = await db.prepare(
+    "SELECT callback_query_id, chat_id, user_id, message_id, received_at FROM telegram_callback_queries WHERE answered_at IS NULL AND received_at >= ? ORDER BY received_at DESC LIMIT ? OFFSET ?",
+  ).bind(cutoff, limit, offset).all();
+  return result.results ?? [];
+}
+
+export async function markCallbackQueryAnswered(db, callbackQueryId, now) {
+  await db.prepare(
+    "UPDATE telegram_callback_queries SET answered_at = ? WHERE callback_query_id = ? AND answered_at IS NULL",
+  ).bind(now, String(callbackQueryId)).run();
+}
+
 export async function listUpdates(db, limit = 100) {
   const result = await db
     .prepare("SELECT * FROM telegram_updates ORDER BY update_id DESC LIMIT ?")
