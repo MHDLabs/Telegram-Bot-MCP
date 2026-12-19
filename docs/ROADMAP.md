@@ -6,7 +6,7 @@
 - **Immutable tag:** `v2.0.0` → `e93689d686550f24181b155a30946a552170b3e1`.
 - The released v2.0.0 baseline includes the OAuth-protected architecture, Telegram-only owner approval, scoped MCP access and the security controls documented in the security files. It contains 18 MCP tools.
 - **Older release:** v1.0.0 is an unauthenticated prototype; do not use it for public or sensitive access.
-- **Current mainline:** 77 commits ahead of v2.0.0 at `22fb3bdc1350d6654552f6a1edbbc0433d88e0ad`. Post-release phases one and two add 32 tools, D1 schema v4, advanced media, keyboards, callbacks and bounded file transfer. These are not part of the published v2.0.0 tag.
+- **Current mainline:** the source baseline validated on 19 December is `22fb3bdc1350d6654552f6a1edbbc0433d88e0ad`; documentation corrections have since been committed to `main`. Post-release phases one and two add 32 tools, D1 schema v4, advanced media, keyboards, callbacks and bounded file transfer. These are not part of the published v2.0.0 tag.
 - Mainline CI and production deployment passed on 19 December 2026. Real-client OAuth interoperability, complete live tool coverage, D1 recovery drills and the next security/release gates remain open. See [Evidence](../EVIDENCE.md).
 
 ## Implemented and released in v2.0.0
