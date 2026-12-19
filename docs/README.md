@@ -2,13 +2,14 @@
 
 Telegram Bot MCP is a single-owner Telegram Bot API controller and OAuth-protected MCP server for Cloudflare Workers + D1.
 
-## Current status
+## Release and source status
 
-The current `main` source uses Telegram as its only administration interface. It includes OAuth approval through Telegram, a protected MCP endpoint with 18 typed tools, a secret-validated webhook, D1 persistence and automated deployment.
-
-The current source was deployed successfully and passed the production smoke checks on 13 December 2026. Selected Telegram Bot API operations were manually verified on 14 December. However, a complete OAuth flow and tool call through a third-party MCP client against the deployed Worker is still outstanding. See [verification evidence](../EVIDENCE.md).
-
-The only published GitHub Release is **v1.0.0**, an older unauthenticated prototype. Do not use its Worker bundle for public or sensitive access. The current source is being prepared as **v2.0.0**, which has not yet been tagged or published.
+- Published release: [v2.0.0](https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v2.0.0), published 14 December 2026.
+- Immutable release tag: `v2.0.0` → `e93689d686550f24181b155a30946a552170b3e1`. It includes the OAuth-protected architecture, Telegram-only owner approval, scoped MCP access and the security controls described in the security documents. The release contains 18 MCP tools.
+- The older [v1.0.0 release](https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v1.0.0) is an unauthenticated prototype and must not be used for public or sensitive access.
+- Current `main` is 61 commits ahead of the v2.0.0 tag. It contains post-release phase-one and phase-two work: 32 MCP tools, D1 schema v4, advanced media, keyboards, callbacks and bounded file transfer. These changes are not part of the published v2.0.0 artifact.
+- The current mainline passed CI and production deployment checks on 19 December 2026. Real third-party MCP interoperability, full live tool coverage, D1 recovery drills and the next security/release gates remain open. See [verification evidence](../EVIDENCE.md).
+- Do not edit or move a published tag/release. The next release candidate is tentatively v2.1.0 and requires completion of Phases 3–6 plus explicit owner approval.
 
 ## Product and engineering
 
@@ -17,6 +18,7 @@ The only published GitHub Release is **v1.0.0**, an older unauthenticated protot
 - [Implementation plan and status](IMPLEMENTATION-PLAN.md)
 - [Roadmap and release readiness](ROADMAP.md)
 - [Acceptance criteria](ACCEPTANCE-CRITERIA.md)
+- [Agent handoff: Phases 3–6](AGENT-HANDOFF-PHASES.md)
 
 ## Security and protocols
 
