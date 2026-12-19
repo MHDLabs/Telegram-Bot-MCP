@@ -320,13 +320,14 @@ test("callback query metadata is discoverable and acknowledgement is persisted",
   const env = await testEnv();
   const { recordCallbackQuery } = await import("../src/store.js");
   await recordCallbackQuery(env.DB, {
-    id: "callback-123", from: { id: 77 },
+    id: "callback-123", data: "mcp:button:1", from: { id: 77 },
     message: { message_id: 9, chat: { id: 123 } },
   }, Math.floor(Date.now() / 1000));
   const calls = [];
   const listed = await executeTool("list_observed_callback_queries", env, readAuth, {}, telegramStub(calls));
   assert.equal(listed.isError, undefined);
   assert.match(listed.content[0].text, /callback-123/u);
+  assert.match(listed.content[0].text, /mcp:button:1/u);
   const answered = await executeTool("answer_callback_query", env, sendAuth, {
     callback_query_id: "callback-123", text: "Done",
   }, telegramStub(calls));
