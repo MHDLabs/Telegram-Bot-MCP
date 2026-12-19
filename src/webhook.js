@@ -174,7 +174,12 @@ export async function handleWebhook(request, env) {
       }, now);
     }
     for (const user of users) await persistUser(db, user, now);
-    if (type === "callback_query" && update.callback_query?.id) {
+    // Callback telemetry is only used for MCP-originated callbacks. OAuth
+    // consent and bot-menu callbacks must not depend on this optional write.
+    if (type === "callback_query" &&
+        update.callback_query?.id &&
+        typeof update.callback_query?.data === "string" &&
+        update.callback_query.data.startsWith("mcp:")) {
       await recordCallbackQuery(db, update.callback_query, now);
     }
     const handling = await handleBotUpdate(db, env, update);
