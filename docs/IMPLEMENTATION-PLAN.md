@@ -58,7 +58,7 @@ The next agents must execute [Agent Handoff: Phases 3–6](AGENT-HANDOFF-PHASES.
 | 5 — Security assurance | Audit the existing security baseline and supply chain; close verified gaps | Dependency and secret scans, security review, regression tests, deployment-protection decision | No untriaged critical/high exploitable finding; controls remain enforced |
 | 6 — Reliability and release | Make retries safe, provide secure admin continuity, prepare a new release | Retry matrix, transfer/recovery workflow, incident runbooks, release-candidate evidence and approved artifacts | All earlier gates pass on one SHA and owner approves publication |
 
-The next version is tentatively `v2.1.0`; confirm semver and update package metadata only when the release candidate is approved. Never modify or move the published v2.0.0 tag or release.
+The next major version target is `v3.0.0`; update package metadata only when the release candidate is approved. Never modify or move the published v2.0.0 tag or release.
 
 ## Current architecture
 
