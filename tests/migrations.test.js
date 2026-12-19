@@ -106,7 +106,7 @@ test("runtime migration execution does not pass multi-line scripts to D1 exec", 
   };
   await applyMigrations(db);
   const versions = await db.prepare("SELECT version FROM _migrations").all();
-  assert.deepEqual(versions.results.map((r) => r.version), [1, 2, 3, 4]);
+  assert.deepEqual(versions.results.map((r) => r.version), [1, 2, 3, 4, 5]);
   db.close();
 });
 
