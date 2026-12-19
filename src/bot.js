@@ -574,7 +574,7 @@ export async function handleBotUpdate(db, env, update) {
 
   // In private chats, automatically return metadata for incoming text and media.
   // Group traffic stays quiet unless the user explicitly invokes /id or /fileid.
-  if (message.chat.type === "private" && !text.startsWith("/")) {
+  if (message.chat.type === "private") {
     await sendMessage(env, message.chat.id, messageInspection(message), null, message.message_id);
     return "handled";
   }
