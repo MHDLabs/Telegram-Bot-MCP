@@ -476,7 +476,11 @@ export async function handleBotUpdate(db, env, update) {
     const chatId = callback.message?.chat?.id;
     const userId = callback.from?.id;
     if (chatId === undefined || userId === undefined ||
-        !(await isAdmin(db, chatId, userId))) return "observed";
+        !(await isAdmin(db, chatId, userId))) {
+      if (typeof callback.data === "string" && callback.data.startsWith("mcp:")) return "observed";
+      await handleCallback(db, env, callback);
+      return "handled";
+    }
     await handleCallback(db, env, callback);
     return "handled";
   }
