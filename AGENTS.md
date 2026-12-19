@@ -40,9 +40,13 @@ Never cut validation at trust boundaries, error handling that prevents data loss
 - Clearly separate shipped behavior from planned roadmap items.
 - ChatGPT is authorized to edit documentation only. **Muse owns application source-code implementation, tests, manifests, lockfiles, workflows and generated bundles.** Do not modify those files unless the owner explicitly changes this boundary.
 - Muse implements the full project according to [the implementation plan](docs/IMPLEMENTATION-PLAN.md), in milestone order, with the corresponding [acceptance criteria](docs/ACCEPTANCE-CRITERIA.md). Do not treat the plan as permission to skip tests or security gates.
-- The current v1.0.0 MCP endpoint is public and unauthenticated. **The first engineering milestone must disable public MCP access or protect it with Cloudflare Access until OAuth authorization is fully implemented and verified.** Do not leave the legacy endpoint publicly writable during development.
+- The published `v2.0.0` tag (`e93689d`) is the OAuth-protected release baseline. The older `v1.0.0` tag is an unauthenticated prototype and must never be deployed for public or sensitive use. Do not describe v2.0.0 as unreleased or treat post-release `main` changes as part of that tag.
 - Muse owns application source implementation. ChatGPT may maintain documentation only unless the owner explicitly changes this instruction. No agent should infer permission to expand scope from a roadmap item.
 - Muse implements only a separately scoped task with acceptance criteria and tests, following Ponytail's smallest-complete-change rules.
+- For work after the published v2.0.0 release, follow [the Phases 3–6 agent handoff](docs/AGENT-HANDOFF-PHASES.md) in order. Phase 3 is real MCP/Telegram interoperability; Phase 4 is D1 backup/restore and rollback; Phase 5 is security and supply-chain assurance; Phase 6 is operational resilience, admin continuity and next-release preparation.
+- Read [the release history](CHANGELOG.md) and [verification evidence](EVIDENCE.md) before making release or testing claims. Preserve the published v2.0.0 tag, release body and assets. Post-release mainline changes must not be retroactively attributed to v2.0.0.
+- The current mainline has 32 MCP tools and D1 schema version 4. The published v2.0.0 tag has 18 tools and its own earlier schema. Always identify the exact ref/commit when describing capabilities.
+- Do not start real Telegram sends, third-party OAuth sessions, production D1 mutations, backup restores or Worker rollback without the owner-approved test plan and explicit authorization.
 - Do not add roadmap features, abstractions, dependencies or Cloudflare services speculatively.
 - Enforce OAuth audience and scope checks, owner-session protections, webhook secret validation, input validation, safe file handling and secret non-disclosure on the server.
 - Keep read-only tools separate from write tools. Never expose an unrestricted Telegram Bot API proxy.
