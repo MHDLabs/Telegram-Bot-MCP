@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { TestDb, freshDb } from "./helpers.js";
 import { applyMigrations, splitSqlStatements } from "../src/db.js";
-import { MIGRATION_SQL, MIGRATION_2_SQL, MIGRATION_3_SQL } from "../src/migrations.js";
+import { MIGRATION_SQL, MIGRATION_2_SQL, MIGRATION_3_SQL, MIGRATION_4_SQL } from "../src/migrations.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -36,6 +36,7 @@ test("migrations apply to a fresh database and are idempotent", async () => {
     "telegram_admin",
     "oauth_pending_authorizations",
     "telegram_menu_actions",
+    "telegram_callback_queries",
     "rate_limits",
     "oauth_clients",
     "oauth_grants",
@@ -55,7 +56,7 @@ test("migrations apply to a fresh database and are idempotent", async () => {
   assert.ok(columns.results.some((column) => column.name === "attempts"));
   assert.ok(columns.results.some((column) => column.name === "processing_at"));
   const versions = await db.prepare("SELECT version FROM _migrations").all();
-  assert.deepEqual(versions.results.map((r) => r.version), [1, 2, 3]);
+  assert.deepEqual(versions.results.map((r) => r.version), [1, 2, 3, 4]);
   assert.equal(names.has("owner"), false);
   assert.equal(names.has("owner_sessions"), false);
   assert.equal(names.has("login_attempts"), false);
@@ -69,7 +70,7 @@ test("runtime migration execution does not pass multi-line scripts to D1 exec", 
   };
   await applyMigrations(db);
   const versions = await db.prepare("SELECT version FROM _migrations").all();
-  assert.deepEqual(versions.results.map((r) => r.version), [1, 2, 3]);
+  assert.deepEqual(versions.results.map((r) => r.version), [1, 2, 3, 4]);
   db.close();
 });
 
@@ -111,3 +112,11 @@ test("update_id uniqueness enforces webhook deduplication at the database level"
   db.close();
 });
 
+
+test("bundled migration 4 matches migrations/0004_callback_queries.sql", () => {
+  const onDisk = fs.readFileSync(
+    path.join(here, "..", "migrations", "0004_callback_queries.sql"),
+    "utf8",
+  );
+  assert.equal(MIGRATION_4_SQL, onDisk);
+});
