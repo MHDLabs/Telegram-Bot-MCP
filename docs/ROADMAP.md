@@ -4,7 +4,7 @@
 
 The current `main` branch contains the single-owner Telegram administration flow, OAuth authorization server, protected MCP endpoint, 32 typed tools, Telegram webhook ingestion and D1 persistence.
 
-The phase-two source adds advanced messaging, a callback-query metadata migration and bounded file transfer. CI and production deployment evidence must be refreshed against the exact latest commit. Third-party MCP client OAuth interoperability, D1 backup/restore and rollback remain separate release gates.
+The phase-two source adds advanced messaging, a callback-query metadata migration and bounded file transfer. Validation commit `46b0e6f` passed CI on Node.js 22/24 (104 unit tests and 32 compatibility checks per runtime) and deployed successfully with production smoke tests. Third-party MCP client OAuth interoperability, D1 backup/restore and rollback remain separate release gates.
 
 The only published release is the older unauthenticated `v1.0.0` prototype. The current source is being prepared for `v2.0.0`; no new tag or release has been published.
 
