@@ -17,7 +17,7 @@ This file separates released-source facts, automated checks, live deployment obs
 - Current mainline verification commit: `22fb3bdc1350d6654552f6a1edbbc0433d88e0ad`.
 - This commit is the validated source baseline after the published v2.0.0 tag; subsequent commits in this documentation update correct project handoff and release records.
 - Post-release phase one and phase two are on `main`, not in the v2.0.0 release artifact. Current mainline has 32 MCP tools and D1 schema version 4, including migration `0004_callback_queries.sql`.
-- The package metadata still reports version `2.0.0`; this does not change the published tag or make post-release mainline changes part of that release. The next release is tentatively v2.1.0 and requires the Phase 3–6 gates plus explicit owner approval.
+- The package metadata still reports version `2.0.0`; this does not change the published tag or make post-release mainline changes part of that release. The next release target is `v3.0.0` and requires the Phase 3–6 gates plus explicit owner approval.
 
 ## Current-mainline automated CI and deployment
 
