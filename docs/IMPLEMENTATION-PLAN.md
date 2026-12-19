@@ -10,7 +10,7 @@ Provide a personal Telegram Bot API controller and OAuth-protected MCP server fo
 - The immutable tag points to `e93689d686550f24181b155a30946a552170b3e1`.
 - The release contains 18 typed MCP tools and includes the OAuth-protected architecture and security controls described in [Security Model](SECURITY-MODEL.md), [Security Requirements](SECURITY-REQUIREMENTS.md) and [OAuth Architecture](OAUTH-ARCHITECTURE.md).
 - `v1.0.0` is the older unauthenticated prototype. It must not be used for public or sensitive access.
-- Current `main` is 77 commits ahead of the v2.0.0 tag. The post-release mainline contains phase-one and phase-two changes, including 32 tools and D1 schema version 4. These changes are not part of the v2.0.0 release artifact.
+- Current `main` has advanced beyond the v2.0.0 tag. The post-release mainline contains phase-one and phase-two changes, including 32 tools and D1 schema version 4. These changes are not part of the v2.0.0 release artifact.
 
 ## Delivered v2.0.0 milestones
 
