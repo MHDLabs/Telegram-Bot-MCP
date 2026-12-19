@@ -70,7 +70,7 @@ The menu includes:
 
 When an MCP client starts OAuth, the Worker validates the request and sends its details to the admin chat. The browser displays a waiting page and polls the request state. Approval issues the authorization code and the page redirects to the registered callback. Denial returns `access_denied`. Pending requests expire after five minutes.
 
-Callback-query identifiers are retained for at most 24 hours. The callback data itself is never persisted. File upload is capped at 8 MiB per document and file download at 4 MiB to bound Worker memory and MCP response size.
+Callback-query identifiers are retained for at most 24 hours. Only callback data prefixed with `mcp:` is retained for up to 24 hours (maximum 64 UTF-8 bytes); do not put secrets in it. File upload is capped at 8 MiB per document and file download at 4 MiB to bound Worker memory and MCP response size.
 
 ## Scheduled maintenance
 
