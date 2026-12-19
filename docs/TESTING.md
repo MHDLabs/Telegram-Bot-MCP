@@ -73,7 +73,7 @@ The release workflow validates the tag against both `package.json` and `package-
 
 The repository owner reports that live testing of the previous latest commit passed for all existing functionality except photo/video delivery using Telegram `file_id`. The current phase-one code adds a direct `file_id` argument alias and unit coverage, but real photo/video delivery remains unverified. See [Evidence](../EVIDENCE.md) for the exact distinction.
 
-Phase-one verification is recorded separately in [Evidence](../EVIDENCE.md). Phase-two CI must pass the expanded test suite and the 32-tool Worker/MCP compatibility checks on both supported Node.js runtimes. Automated tests use Telegram test doubles and do not prove real Telegram delivery or file interoperability.
+Phase-one verification is recorded separately in [Evidence](../EVIDENCE.md). Phase-two CI passed 104 unit tests and 32 Worker/MCP compatibility checks on each supported Node.js runtime. Production deployment, D1 migration 0004 and smoke tests also passed. Automated tests use Telegram test doubles and do not prove real Telegram delivery or file interoperability.
 
 ## Remaining verification
 
