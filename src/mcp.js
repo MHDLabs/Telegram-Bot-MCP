@@ -87,7 +87,7 @@ function fileIdTool(name, method, field, description, allowCaption = true) {
       chat_id: chatIdSchema,
       [field]: z.string().min(1).max(1024).optional(),
       file_id: z.string().min(1).max(1024).optional(),
-      ...(allowCaption ? { caption: z.string().max(1024).optional() } : {}),
+      caption: allowCaption ? z.string().max(1024).optional() : z.never().optional(),
       ...threadOptions,
     }).refine((value) => Boolean(value[field] || value.file_id), { message: "Provide the media field or file_id." })
       .refine((value) => !(value[field] && value.file_id), { message: "Provide either the media field or file_id, not both." }),
