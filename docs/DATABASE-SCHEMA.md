@@ -10,6 +10,7 @@ Cloudflare D1 is the persistent database. Timestamps use integer UTC Unix second
 | `oauth_clients` | Client ID, name, redirect URIs and last-use metadata |
 | `oauth_pending_authorizations` | Short-lived request details, status and callback URL for Telegram approval |
 | `telegram_menu_actions` | Short-lived IDs for Telegram menu callbacks |
+| `telegram_callback_queries` | Callback-query IDs and minimal routing metadata; callback payloads are never stored and rows are retained for 24 hours |
 | `oauth_authorization_codes` | Hashed one-time authorization codes and PKCE binding |
 | `oauth_grants` | Approved client scopes and revocation state |
 | `oauth_access_tokens` | Hashed access tokens, audience, scopes and expiry |
@@ -22,11 +23,15 @@ Cloudflare D1 is the persistent database. Timestamps use integer UTC Unix second
 
 ## Removed owner tables
 
-Migration 0003 removes `owner`, `owner_sessions` and `login_attempts`. The old browser-based owner account system is no longer used. OAuth clients and grants are preserved during this migration.
+Migration 0003 removes `owner`, `owner_sessions` and `login_attempts`. Migration 0004 adds short-lived callback-query metadata. The old browser-based owner account system is no longer used. OAuth clients and grants are preserved during this migration.
 
 ## Pending approvals
 
 An OAuth request is stored for five minutes while the owner chooses Approve or Deny in Telegram. The browser polls the opaque request ID. The final callback URL is retained only with the pending-request record and is removed by bounded cleanup after expiry.
+
+## Callback-query retention
+
+Only the opaque callback-query ID, chat ID, user ID, message ID and timestamps are stored. The callback payload and raw update body are never persisted. Unacknowledged IDs are exposed to MCP for up to 24 hours; answered or expired rows are removed by scheduled cleanup.
 
 ## Migration policy
 
