@@ -5,14 +5,16 @@ This file separates automated checks, live deployment observations and manual Te
 ## Source and release state — 19 December 2026
 
 - The current implementation is on `main`, with Telegram-only administration, OAuth-protected MCP access, 32 typed tools, D1 schema version 4, callback-query metadata retention, advanced media tools and scheduled cleanup.
-- Phase one was delivered in commit `484d0ce61cb9bb8a8094256ec7a2a69900cbe362`. Phase two is implemented on `main`; final CI/deployment evidence is recorded below after the exact head commit completes.
+- Phase one was delivered in commit `484d0ce61cb9bb8a8094256ec7a2a69900cbe362`. Phase two is implemented on `main`. Validation commit `46b0e6f9917fc488bc004dc70f641a1118fa5c29` includes the phase-two source and documentation state tested below.
 - The published `v1.0.0` release is the older unauthenticated messaging prototype. Do not deploy its Worker bundle for public or sensitive use.
 - The current source remains part of the unreleased `v2.0.0` line; a version bump does not mean that a tag or release has been published.
 
 ## Phase-two automated CI and deployment
 
-- Latest phase-two source commit: pending final CI run.
-- The phase-two source adds migration 0004 and 13 new MCP tools. Do not treat successful schema/mock tests as proof of live Telegram media or file delivery.
+- Validation commit: `46b0e6f9917fc488bc004dc70f641a1118fa5c29`.
+- [CI run 50498508050](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/50498508050) passed on Node.js 22 and 24. Each runtime passed all 104 unit tests and all 32 Worker/MCP compatibility checks.
+- [Deploy run 50498508092](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/50498508092) completed successfully: D1 migration 0004, Worker deployment, Telegram webhook registration, sanitized runtime diagnostics and production smoke tests passed.
+- The phase-two source adds migration 0004 and 13 new MCP tools. Unit/compatibility tests use Telegram test doubles; they do not prove live media delivery or file interoperability.
 
 ## Automated CI and deployment
 
