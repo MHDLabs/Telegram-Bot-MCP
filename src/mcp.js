@@ -24,7 +24,7 @@ const captionSchema = z.string().min(1).refine(
 const inlineKeyboardButtonSchema = z.object({
   text: z.string().min(1).max(64),
   url: z.string().url().max(2048).optional(),
-  callback_data: z.string().min(1).max(64).optional(),
+  callback_data: z.string().min(1).refine((value) => new TextEncoder().encode(value).byteLength <= 64, "callback_data must not exceed Telegram's 64-byte limit.").optional(),
   switch_inline_query: z.string().max(256).optional(),
   switch_inline_query_current_chat: z.string().max(256).optional(),
   pay: z.boolean().optional(),
@@ -461,6 +461,10 @@ export const TOOL_DEFS = [
       for (const item of args.media) {
         const error = validateFileId(item.media);
         if (error) return errorResult(error);
+        if (item.caption !== undefined) {
+          const captionError = validateTelegramCaption(item.caption);
+          if (captionError) return errorResult(captionError);
+        }
       }
       try {
         const payload = appendMessageOptions({ chat_id: args.chat_id, media: args.media }, args);
