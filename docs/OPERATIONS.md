@@ -70,6 +70,8 @@ The menu includes:
 
 When an MCP client starts OAuth, the Worker validates the request and sends its details to the admin chat. The browser displays a waiting page and polls the request state. Approval issues the authorization code and the page redirects to the registered callback. Denial returns `access_denied`. Pending requests expire after five minutes.
 
+Callback-query identifiers are retained for at most 24 hours. The callback data itself is never persisted. File upload is capped at 8 MiB per document and file download at 4 MiB to bound Worker memory and MCP response size.
+
 ## Scheduled maintenance
 
 A Cloudflare Cron Trigger runs D1 retention cleanup daily at 03:17 UTC.
@@ -80,7 +82,7 @@ The scheduled handler does not require Queues, Durable Objects, KV or R2.
 
 ## Database migration
 
-The current schema version is 3. Migration `0003_telegram_admin.sql` creates the Telegram admin, pending authorization and menu-action tables, then removes the old owner, login-attempt and browser-session tables. Existing OAuth clients and grants are preserved.
+The current schema version is 4. Migration `0003_telegram_admin.sql` creates the Telegram admin, pending authorization and menu-action tables, then removes the old owner, login-attempt and browser-session tables. Migration `0004_callback_queries.sql` adds minimal callback-query metadata for the advanced messaging tools. Existing OAuth clients and grants are preserved.
 
 Migrations are append-only. Do not edit an applied migration. Back up D1 before making manual database changes.
 
