@@ -58,7 +58,7 @@ The next agents must execute [Agent Handoff: Phases 3–6](AGENT-HANDOFF-PHASES.
 | 5 — Security assurance | Audit the existing security baseline and supply chain; close verified gaps | Dependency and secret scans, security review, regression tests, deployment-protection decision | No untriaged critical/high exploitable finding; controls remain enforced |
 | 6 — Reliability and release | Make retries safe, provide secure admin continuity, prepare a new release | Retry matrix, transfer/recovery workflow, incident runbooks, release-candidate evidence and approved artifacts | All earlier gates pass on one SHA and owner approves publication |
 
-The current release candidate is `v2.1.0`. Package, lockfile, Wrangler and MCP server version metadata are being aligned with that candidate. The owner must explicitly create the tag and approve publication after CI and production deployment pass on the exact candidate SHA. Keep the published v2.0.0 tag and release unchanged; a future major release may target v3.0.0.
+`v2.1.0` was published on 20 December 2026. Its tag and release are immutable. The project is now paused for user feedback; the next implementation phase should be prioritized from observed usage and owner approval. Preserve both v2.0.0 and v2.1.0 tags and releases unchanged.
 
 ## Current architecture
 
