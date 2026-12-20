@@ -34,3 +34,12 @@ Telegram Bot MCP is a personal Telegram Bot API controller and OAuth-protected M
 ## Non-goals
 
 Multi-user administration, web-based owner accounts, passwords, browser sessions, hosted multi-tenant SaaS, Telegram userbot/MTProto behavior and arbitrary Telegram API proxying.
+
+
+## Product positioning: a personal Telegram tool server for agents
+
+Telegram Bot MCP is a personal MCP server that turns one Telegram bot into an actionable tool for AI agents. After OAuth authorization, connected agents can use the bot to send messages to private chats and channels the bot is permitted to access, deliver media, create polls, forward or copy messages, edit supported bot messages, manage selected message state and interact with Telegram's supported Bot API features.
+
+A key differentiator is `send_rich_message`, which exposes Telegram's official Rich Message API. Agents can send structured HTML content such as headings, lists, tables, collapsible details, quotations, code, formulas, links and supported rich buttons, including right-to-left layout for Persian. This is useful for reports, tutorials, summaries and formatted announcements. The Rich Message Bot API does not require the owner to buy Telegram Premium personally; it does not unlock unrelated Premium-only restrictions such as custom emoji eligibility.
+
+The v2.1.0 release provides 33 typed, scoped MCP tools. The service runs on Cloudflare Workers and D1 and is designed to fit their Free plans, subject to Cloudflare's usage limits. It is not an unlimited hosting promise and does not provide a generic unrestricted Telegram API proxy.
