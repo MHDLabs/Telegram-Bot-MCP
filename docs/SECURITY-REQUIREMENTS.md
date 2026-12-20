@@ -2,7 +2,7 @@
 
 This document describes security properties that must remain true in every release. It distinguishes controls already implemented from assurance work that is still open.
 
-## Implemented baseline (v2.0.0 and current mainline)
+## Implemented baseline (published v2.0.0 and v2.1.0 releases)
 
 ### Identity and administration
 
