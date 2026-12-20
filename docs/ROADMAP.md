@@ -2,11 +2,10 @@
 
 ## Current release and source status
 
-- **Published:** [v2.0.0](https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v2.0.0), published 14 December 2026.
-- **Immutable tag:** `v2.0.0` → `e93689d686550f24181b155a30946a552170b3e1`.
-- The released v2.0.0 baseline includes the OAuth-protected architecture, Telegram-only owner approval, scoped MCP access and the security controls documented in the security files. It contains 18 MCP tools.
+- **Latest published release:** [v2.1.0](https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v2.1.0), published 20 December 2026 from `ee057a90e4739ac9f5a03db9f5dddeacf39f6fc9`.
+- **Previous release:** [v2.0.0](https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v2.0.0), published 14 December 2026; its immutable tag contains 18 MCP tools.
+- The v2.1.0 release contains the OAuth-protected architecture, 33 typed MCP tools and D1 schema v5, including Rich Messages, callback-payload migration 0005 and message-specific unpinning.
 - **Older release:** v1.0.0 is an unauthenticated prototype; do not use it for public or sensitive access.
-- **Current mainline:** release-candidate commit `77a9bf5cf4b4969422e6f2609b3ce3194db063de` contains 33 typed MCP tools and D1 schema v5, including callback-payload migration 0005 and message-specific unpinning. These changes are not part of the published v2.0.0 tag.
 - CI passed on Node.js 22 and 24, and the production Worker deployment/smoke workflow passed for this source baseline. The owner also reported live operation success for all 33 tools and Claude/CIMD OAuth; full third-party token lifecycle, D1 recovery and broader security/release gates remain open. See [Evidence](../EVIDENCE.md).
 
 ## Implemented and released in v2.0.0
@@ -42,7 +41,7 @@ Detailed agent instructions and acceptance gates are in [Agent Handoff: Phases 3
 
 ## Next release
 
-The current release candidate is the scoped minor release `v2.1.0`, covering the post-v2.0.0 mainline, 33-tool surface and D1 schema v5. Package/lockfile/Worker/MCP metadata and the `[2.1.0] - Unreleased` Changelog section must match. The exact candidate SHA must pass CI and production deployment before the owner creates the tag. D1 recovery drills, broader security assurance and production governance remain outstanding and must not be described as complete. A later major release may target `v3.0.0`.
+`v2.1.0` is published and the current project status is feedback collection/maintenance pause. D1 recovery drills, broader security assurance and production governance remain outstanding and must not be described as complete. A later release should be scoped only after reviewing user feedback and receiving owner approval.
 
 ## Scope boundaries
 
