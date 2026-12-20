@@ -6,13 +6,13 @@ The default branch, `main`, contains:
 
 - Telegram-only administration for one owner and one bot, using `/start`, `/menu` and interactive callbacks.
 - OAuth authorization with PKCE S256, client registration, Telegram consent, refresh-token rotation and revocation.
-- An OAuth-protected Streamable HTTP MCP endpoint with 32 typed, scoped tools on current `main` (the published v2.0.0 tag contains 18).
+- An OAuth-protected Streamable HTTP MCP endpoint with 33 typed, scoped tools in the published `v2.1.0` release (the published `v2.0.0` tag contains 18).
 - An allowlisted Telegram Bot API adapter with validation and safe error mapping.
 - A secret-validated Telegram webhook with bounded bodies, deduplication and retryable update processing.
 - D1 persistence, numbered SQL migrations, observed chat/contact metadata and audit events.
 - CI, automated D1 migration/deployment, webhook registration and production smoke checks.
 
-The published **v2.0.0** release points to tag commit `e93689d686550f24181b155a30946a552170b3e1` and includes the OAuth-protected security baseline. The older **v1.0.0** release is an unauthenticated prototype. Current `main` has advanced beyond v2.0.0 and includes post-release phase-one/two changes; do not describe them as part of the v2.0.0 artifact. Read [Evidence](../EVIDENCE.md) and [Agent Handoff: Phases 3–6](AGENT-HANDOFF-PHASES.md) before making release or testing claims.
+The published **v2.1.0** release is the current 33-tool release and includes the post-v2.0.0 mainline changes. The immutable **v2.0.0** release contains 18 tools; **v1.0.0** is an unauthenticated prototype. Always distinguish the exact tag source from current `main`; never describe later changes as part of an older artifact. The project is paused for feedback collection. Read [Evidence](../EVIDENCE.md) and [Agent Handoff: Phases 3–6](AGENT-HANDOFF-PHASES.md) before making release or testing claims.
 
 ## Required reading
 
@@ -70,4 +70,4 @@ The compatibility suite is not a Workerd deployment test or a third-party MCP cl
 - The current workflow does not use a protected GitHub Environment with required reviewers, and `main` branch protection must be checked separately.
 - The old v1.0.0 Worker bundle is not a substitute for deploying the current OAuth-protected source and its D1 migrations.
 - Execute planned work in the order defined by [Agent Handoff: Phases 3–6](AGENT-HANDOFF-PHASES.md).
-- Never create or publish tags or releases without explicit owner approval. Preserve the published v2.0.0 tag, release notes and assets unchanged.
+- Never create or publish tags or releases without explicit owner approval. Preserve all published tags, release notes and assets unchanged. The current published release is v2.1.0.
