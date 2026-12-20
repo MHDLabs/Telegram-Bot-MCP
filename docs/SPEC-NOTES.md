@@ -111,7 +111,7 @@ any MCP tool:
 - Polling with `getUpdates` (the webhook is the only inbound path), complete
   chat-history retrieval and arbitrary Bot API methods outside the allowlist.
 
-The current MCP tool surface contains 32 typed tools. See
+The published v2.1.0 MCP tool surface contains 33 typed tools. See
 `docs/MCP-TOOLS.md` for exact schemas, scopes and bounds.
 
 ## Free-tier constraint
