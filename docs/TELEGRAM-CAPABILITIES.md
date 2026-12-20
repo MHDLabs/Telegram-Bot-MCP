@@ -17,6 +17,8 @@ The current MCP server implements:
 
 Telegram Rich HTML supports structured headings, paragraphs, lists, tables, block quotations, collapsible details, code blocks, footers, dividers, links, date/time elements, formulas and supported rich buttons. The Rich Message text limit is 32768 Unicode code points. CSS and JavaScript are not supported. Rich HTML buttons do not imply that this MCP server receives callback updates.
 
+The `send_rich_message` tool calls Telegram's official `sendRichMessage` Bot API method. The Rich Message bot capability does not require the bot owner to purchase a personal Telegram Premium subscription. This does not unlock every Premium-only feature: custom emoji and other separately restricted capabilities remain subject to Telegram's own eligibility and API rules.
+
 Other potential Bot API families include quizzes, contact and venue messages, arbitrary file uploads for all media types, inline mode, payment flows, chat/member administration, reactions and additional message methods. These are not exposed unless explicitly listed above.
 
 ## Bot and chat management
