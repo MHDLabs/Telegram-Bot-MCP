@@ -6,7 +6,7 @@
 - **Immutable tag:** `v2.0.0` → `e93689d686550f24181b155a30946a552170b3e1`.
 - The released v2.0.0 baseline includes the OAuth-protected architecture, Telegram-only owner approval, scoped MCP access and the security controls documented in the security files. It contains 18 MCP tools.
 - **Older release:** v1.0.0 is an unauthenticated prototype; do not use it for public or sensitive access.
-- **Current mainline:** commit `8eb9d9bd9c2ac5494f3696e3170fef8dc18183a8` contains 33 typed MCP tools and D1 schema v5, including callback-payload migration 0005 and message-specific unpinning. These changes are not part of the published v2.0.0 tag.
+- **Current mainline:** release-candidate commit `77a9bf5cf4b4969422e6f2609b3ce3194db063de` contains 33 typed MCP tools and D1 schema v5, including callback-payload migration 0005 and message-specific unpinning. These changes are not part of the published v2.0.0 tag.
 - CI passed on Node.js 22 and 24, and the production Worker deployment/smoke workflow passed for this source baseline. The owner also reported live operation success for all 33 tools and Claude/CIMD OAuth; full third-party token lifecycle, D1 recovery and broader security/release gates remain open. See [Evidence](../EVIDENCE.md).
 
 ## Implemented and released in v2.0.0

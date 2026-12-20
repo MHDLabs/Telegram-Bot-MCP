@@ -7,7 +7,7 @@ This document is the execution contract for the next agents working on Telegram 
 - Published GitHub Release: [v2.0.0](https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v2.0.0), published 14 December 2026.
 - Immutable release tag: `v2.0.0` → `e93689d686550f24181b155a30946a552170b3e1`.
 - The released v2.0.0 baseline includes the OAuth-protected MCP architecture, Telegram-only owner approval, scoped tools, token handling, webhook validation and the security controls implemented at that tag. It shipped 18 MCP tools.
-- Current `main` contains 33 MCP tools and D1 schema version 5, including migration 0005 and the `unpin_message` tool. The 33-tool source baseline `8eb9d9bd9c2ac5494f3696e3170fef8dc18183a8` passed CI and production deployment.
+- Current `main` contains 33 MCP tools and D1 schema version 5, including migration 0005 and the `unpin_message` tool. Release-candidate commit `77a9bf5cf4b4969422e6f2609b3ce3194db063de` passed CI and production deployment.
 - The working release candidate is `v2.1.0`; package and lockfile metadata, Wrangler `APP_VERSION`, MCP server version and Changelog are being aligned for that tag. It has not been tagged or published yet.
 - Do not rewrite, move, force-push, retag or replace `v2.0.0`; its release body and assets are historical and immutable. Obtain explicit owner approval before creating `v2.1.0`.
 

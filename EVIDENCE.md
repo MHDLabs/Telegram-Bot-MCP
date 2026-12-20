@@ -15,15 +15,15 @@ This file separates released-source facts, automated checks, deployed Worker che
 - The new `unpin_message` tool calls Telegram's `unpinChatMessage` with an explicit chat ID and message ID and requires `confirm: true`.
 - Package, lockfile, Wrangler and MCP server version metadata are being aligned to `2.1.0` for the candidate.
 - `v2.1.0` is not published yet. Do not describe the candidate as a published tag or release until the owner creates it.
-- The 33-tool source baseline before release-preparation metadata/documentation changes is commit `8eb9d9bd9c2ac5494f3696e3170fef8dc18183a8`.
+- Release-candidate commit `77a9bf5cf4b4969422e6f2609b3ce3194db063de` contains the 33-tool source, v2.1.0 package/Worker/MCP metadata and release-preparation documentation.
 
 ## Automated CI and production deployment
 
-For source baseline commit `8eb9d9bd9c2ac5494f3696e3170fef8dc18183a8`:
+For release-candidate commit `77a9bf5cf4b4969422e6f2609b3ce3194db063de`:
 
-- [CI run 50623139009](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/50623139009) passed on Node.js 22 and 24.
+- [CI run 50624755355](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/50624755355) passed on Node.js 22 and 24.
 - Node.js 22 recorded **112 passing unit tests** and **33 passing Worker/MCP compatibility checks**, with zero failures. Node.js 24 also passed its unit and compatibility jobs.
-- [Deploy run 50623138892](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/50623138892) completed successfully. Dependency installation, checks, D1 migrations, Worker deployment, Telegram webhook configuration, sanitized runtime diagnostics and deployed smoke tests all passed.
+- [Deploy run 50624755379](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/50624755379) completed successfully. Dependency installation, checks, D1 migrations, Worker deployment, Telegram webhook configuration, sanitized runtime diagnostics and deployed smoke tests all passed.
 - The deployment run did not discard Telegram updates. The production webhook was later separately exercised by the owner through the MCP connection.
 
 These CI/compatibility tests use Telegram test doubles. The deployed smoke test checks selected public Worker routes, OAuth discovery and anonymous MCP rejection; it does not replace the live protected-tool tests below.

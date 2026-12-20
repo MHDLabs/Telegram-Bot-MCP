@@ -115,7 +115,7 @@ A criterion is complete only when its implementation, tests and evidence support
 
 - [x] v2.0.0 was published on 14 December 2026 and remains immutable.
 - [x] The v2.1.0 release candidate has aligned package/lockfile/Worker/MCP version metadata, a matching Unreleased changelog section and updated verification evidence.
-- [ ] Final CI and production deployment must pass on the exact release-candidate SHA after documentation/version updates.
+- [x] Final CI and production deployment passed on release-candidate commit `77a9bf5cf4b4969422e6f2609b3ce3194db063de` (CI run 50624755355; Deploy run 50624755379).
 - [ ] The owner must create the `v2.1.0` tag and approve/publish its GitHub Release.
 - [ ] Recovery, broader security assurance and production governance items remain open; they are not claimed complete by this minor release preparation.
 - [ ] A subsequent release is not ready until the remaining Phase 3–6 criteria are satisfied and the owner approves publication.

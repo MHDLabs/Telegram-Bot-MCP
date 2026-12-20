@@ -51,10 +51,10 @@ The smoke test does not create an OAuth grant, invoke a protected MCP tool or se
 
 ## Recorded current-mainline CI and deployment
 
-For source baseline commit `8eb9d9bd9c2ac5494f3696e3170fef8dc18183a8`:
+For release-candidate commit `77a9bf5cf4b4969422e6f2609b3ce3194db063de`:
 
-- [CI run 50623139009](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/50623139009) passed on Node.js 22 and 24. Node.js 22 recorded 112 passing unit tests and 33 passing Worker/MCP compatibility checks; Node.js 24 also passed both jobs.
-- [Deploy run 50623138892](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/50623138892) completed successfully: D1 migrations, Worker deployment, Telegram webhook registration, sanitized runtime diagnostics and production smoke tests passed.
+- [CI run 50624755355](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/50624755355) passed on Node.js 22 and 24. Node.js 22 recorded 112 passing unit tests and 33 passing Worker/MCP compatibility checks; Node.js 24 also passed both jobs.
+- [Deploy run 50624755379](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/50624755379) completed successfully: D1 migrations, Worker deployment, Telegram webhook registration, sanitized runtime diagnostics and production smoke tests passed.
 
 ## Release workflow and immutable tags
 
