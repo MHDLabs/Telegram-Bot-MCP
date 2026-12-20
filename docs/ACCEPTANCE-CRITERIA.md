@@ -107,15 +107,15 @@ A criterion is complete only when its implementation, tests and evidence support
 - [ ] Operation-specific retry policy respects `retry_after` and avoids duplicate non-idempotent sends.
 - [ ] Safe admin transfer/recovery is implemented and tested with grant/token consequences documented.
 - [ ] Incident runbooks and sanitized operational diagnostics are complete.
-- [ ] One exact release-candidate SHA passes Phases 3–5 and all CI/deploy gates.
-- [ ] Package metadata, changelog, documentation, Worker artifact and checksum match the candidate.
-- [ ] The owner explicitly approves the next tag and GitHub Release.
+- [ ] A future release candidate must pass Phases 3–5 and all CI/deploy gates on one exact SHA.
+- [x] The v2.1.0 package metadata, changelog, documentation, Worker artifact and checksum were aligned for publication.
+- [ ] The owner explicitly approves any future tag and GitHub Release.
 
 ## Release status
 
 - [x] v2.0.0 was published on 14 December 2026 and remains immutable.
-- [x] The v2.1.0 release candidate has aligned package/lockfile/Worker/MCP version metadata, a matching Unreleased changelog section and updated verification evidence.
+- [x] Published v2.1.0 has aligned package/lockfile/Worker/MCP version metadata, a dated changelog entry and recorded verification evidence.
 - [x] Final CI and production deployment passed on release-candidate commit `77a9bf5cf4b4969422e6f2609b3ce3194db063de` (CI run 50624755355; Deploy run 50624755379).
-- [ ] The owner must create the `v2.1.0` tag and approve/publish its GitHub Release.
+- [x] `v2.1.0` was tagged and published on 20 December 2026; the release workflow built the Worker bundle and attached its SHA-256 checksum.
 - [ ] Recovery, broader security assurance and production governance items remain open; they are not claimed complete by this minor release preparation.
 - [ ] A subsequent release is not ready until the remaining Phase 3–6 criteria are satisfied and the owner approves publication.
