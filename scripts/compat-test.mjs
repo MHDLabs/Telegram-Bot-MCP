@@ -351,8 +351,9 @@ async function main() {
       jsonrpc: "2.0", id: 2, method: "tools/list", params: {},
     });
     const toolNames = (listed.data?.result?.tools ?? []).map((tool) => tool.name);
-    check("13 tools/list returns 32 tools", toolNames.length === 32,
+    check("13 tools/list returns 33 tools", toolNames.length === 33,
       "got " + toolNames.length + ": " + toolNames.join(","));
+    check("13a tools/list includes unpin_message", toolNames.includes("unpin_message"));
 
     // 14. Tool call through the real MCP transport.
     const called = await rpc(tokens.access_token, {
