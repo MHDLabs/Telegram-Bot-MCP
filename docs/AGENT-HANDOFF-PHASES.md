@@ -7,9 +7,9 @@ This document is the execution contract for the next agents working on Telegram 
 - Published GitHub Release: [v2.0.0](https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v2.0.0), published 14 December 2026.
 - Immutable release tag: `v2.0.0` → `e93689d686550f24181b155a30946a552170b3e1`.
 - The released v2.0.0 baseline includes the OAuth-protected MCP architecture, Telegram-only owner approval, scoped tools, token handling, webhook validation and the security controls implemented at that tag. It shipped 18 MCP tools.
-- `main` is 61 commits ahead of that tag at the documentation baseline commit `22fb3bdc1350d6654552f6a1edbbc0433d88e0ad`. It contains the post-release phase-one and phase-two work and exposes 32 MCP tools with D1 schema version 4.
-- Do not rewrite, move, force-push, retag or replace `v2.0.0`. Do not edit the published GitHub Release body or its attached assets. Post-release work belongs to the next major release candidate, targeting `v3.0.0`; publication still requires all gates to pass and explicit owner approval.
-- The package currently still declares `2.0.0`. Do not assume that this makes the post-release `main` changes part of the published tag. Version and release packaging are handled in Phase 6 with explicit owner approval.
+- Current `main` contains 33 MCP tools and D1 schema version 5, including migration 0005 and the `unpin_message` tool. The 33-tool source baseline `8eb9d9bd9c2ac5494f3696e3170fef8dc18183a8` passed CI and production deployment.
+- The working release candidate is `v2.1.0`; package and lockfile metadata, Wrangler `APP_VERSION`, MCP server version and Changelog are being aligned for that tag. It has not been tagged or published yet.
+- Do not rewrite, move, force-push, retag or replace `v2.0.0`; its release body and assets are historical and immutable. Obtain explicit owner approval before creating `v2.1.0`.
 
 ## Agent operating rules
 
@@ -33,7 +33,7 @@ This document is the execution contract for the next agents working on Telegram 
 
 1. Select and document a supported MCP client and its exact version. Use the normal remote MCP OAuth flow; do not bypass OAuth by injecting a token directly into the client.
 2. Verify protected-resource and authorization-server discovery, client registration (CIMD or DCR as actually negotiated), Authorization Code + PKCE S256, state binding, Telegram approval/denial, redirect handling, token exchange, refresh and revocation.
-3. Through that authenticated client, initialize MCP, list tools and exercise all 32 tools. For each tool record its required scope, positive case, invalid-input case, insufficient-scope case and confirmation behavior where applicable. Do not claim coverage from a tool listing alone.
+3. Through that authenticated client, initialize MCP, list tools and maintain the 33-tool execution matrix. The owner has reported at least one successful live operation for every current tool; continue with missing negative-input, insufficient-scope and confirmation cases. Do not claim coverage from a tool listing alone.
 4. Exercise Telegram-side permission boundaries and bot-right requirements. Use a dedicated test chat and avoid public broadcasts.
 5. Reproduce and resolve the known `send_photo` and `send_video` issue with reusable `file_id` values. Confirm the value is `file_id`, not `file_unique_id`, and that it was obtained from the same bot. Test both direct `file_id` input and the documented aliases. Record the exact sanitized Telegram error response if a call fails.
 6. Test document multipart upload (8 MiB cap), `get_file_info`, bounded download (4 MiB cap), media albums (2–10 items), caption limits, callback routing using `mcp:` data, callback acknowledgement, keyboard edits, reply parameters and forum topic behavior where a suitable test chat supports it.
@@ -44,7 +44,7 @@ This document is the execution contract for the next agents working on Telegram 
 
 - A client interoperability record naming client/version and the deployed Worker URL (never include credentials).
 - Redacted request/response evidence for OAuth discovery, approval, token exchange, MCP initialize/list/call and revocation.
-- A 32-row tool execution matrix with result, scope, bot permission and notes.
+- A 33-row tool execution matrix with result, scope, bot permission and notes; positive live outcomes are recorded in `EVIDENCE.md`.
 - Separate real Telegram media/file results, including the reusable file-ID provenance and exact error details for any failure.
 - Updated `EVIDENCE.md` and tests/docs for every discovered defect.
 
@@ -52,7 +52,7 @@ This document is the execution contract for the next agents working on Telegram 
 
 - OAuth works through the real client without manual token injection.
 - At least one protected read tool and one protected write tool work end-to-end.
-- All 32 tools have an explicit result; unsupported or permission-dependent cases are marked as such, not silently counted as passed.
+- All 33 tools have an explicit positive-operation result; negative-input, insufficient-scope and permission-dependent cases are marked separately, not silently counted as passed.
 - Photo/video `file_id` behavior is either fixed and live-verified or explicitly isolated with a reproducible blocker and safe workaround.
 - No secret, access token, authorization code, bot token or raw private message content appears in logs or committed evidence.
 
@@ -66,7 +66,7 @@ Stop and report before continuing if OAuth redirects to an unregistered URI, a t
 
 ### Work
 
-1. Document the current D1 schema version and every migration through `0004_callback_queries.sql`. Confirm that all applied migrations are represented in both `migrations/` and the runtime migration registry.
+1. Document the current D1 schema version and every migration through `0005_callback_data.sql`. Confirm that all applied migrations are represented in both `migrations/` and the runtime migration registry.
 2. Define backup scope, frequency, retention, encryption-at-rest/in-transit expectations, access controls, integrity checks and deletion policy. Backups contain sensitive operational metadata even though OAuth tokens are hashed; treat backup files as confidential.
 3. Implement or document a repeatable D1 export process using the Wrangler version pinned by the repository. Capture the export timestamp, schema version, checksum and source database identity without exposing account/database secrets.
 4. Restore the export into an isolated non-production D1 database. Verify schema version, table/index presence, row counts, key relationships, OAuth client/grant state and cleanup behavior. Use synthetic or sanitized data; do not copy production secrets or unnecessary personal data.
@@ -166,4 +166,4 @@ Every agent completion report must include:
 - Known limitations, unresolved findings and risk.
 - Explicit statement of what was not tested.
 
-**Current status:** Phases 3–6 are planned, not implemented or verified. The next authorized activity after this documentation handoff is Phase 3 test planning and owner-approved real integration testing.
+**Current status (20 December 2026):** Phase 3 has substantial live evidence: Claude/CIMD OAuth connected, all 33 tools received user-reported successful live operations, photo/video delivery succeeded, callback persistence/acknowledgement passed, and webhook deletion/restoration was verified. Full third-party token refresh/revocation and DCR interoperability, per-tool negative cases, Phase 4 recovery drills, Phase 5 security assurance and remaining Phase 6 reliability work are still open. The v2.1.0 candidate is being prepared; do not create its tag without the owner's explicit approval.

@@ -1,31 +1,31 @@
 # Changelog
 
-All notable public changes to this project are documented here. Published release entries describe the exact tagged source; later `main` changes are recorded under Unreleased and are not retroactively included in an existing tag.
+All notable public changes to this project are documented here. Published release entries describe the exact tagged source; later changes stay unreleased until a tag is created.
 
-## [Unreleased] — next major release candidate (target: v3.0.0)
+## [2.1.0] - Unreleased
 
-### Post-v2.0.0 phase one (2026-12-17)
+### Added
+- Expand the OAuth-protected MCP surface from 18 to 33 typed tools, including advanced media, media albums, file upload/download, callback-query discovery/acknowledgement, message copy/edit, pinning and message-specific unpinning.
+- Add `unpin_message`, backed by Telegram's `unpinChatMessage`, requiring the exact chat ID, message ID and `confirm: true`.
+- Add D1 migration 0005 to persist namespaced `mcp:` callback payloads for callback routing on databases where migration 0004 was already applied.
 
-- Enforce Telegram's 1024-code-point caption limit before calling the Bot API.
-- Accept `file_id` as a direct alias for media identifiers and raise the defensive identifier ceiling.
-- Add searchable, paginated observed-contact results and offset pagination for observed chats.
-- Preserve custom Telegram `allowed_updates` when deployment reconfigures the webhook.
-- Distinguish handled admin updates from merely observed supported updates.
-- Schedule daily D1 retention cleanup and align the advertised MCP server version with v2.
-
-### Post-v2.0.0 phase two (2026-12-19)
-
-- Acknowledge Telegram OAuth approval/denial callbacks before D1 consent processing to avoid callback-query timeouts.
+### Changed
 - Extend `send_message` with validated inline/reply keyboards, reply parameters and forum topic threading.
-- Add audio, voice, animation and sticker sending by reusable Telegram file ID.
-- Add 2–10 item media albums with file-ID and homogeneous document/audio validation.
-- Add message copy, caption editing and inline-keyboard editing/removal.
-- Add callback-query discovery and acknowledgement; retain only explicitly namespaced `mcp:` routing data for up to 24 hours.
-- Add multipart document upload (8 MiB cap), file metadata lookup and bounded file download (4 MiB cap).
-- Add D1 migration 0004 for short-lived callback-query metadata and update the schema version to 4.
-- Expand automated coverage and documentation for the 32-tool surface.
+- Preserve custom Telegram `allowed_updates` during deployment webhook configuration.
+- Increase the current D1 schema version to 5; migrations remain append-only.
 
-These post-release changes are on `main`; they are not part of the immutable `v2.0.0` tag. The next version number, release date and assets must be confirmed after Phases 3–6 pass and the owner approves publication.
+### Fixed
+- Accept additional non-empty OAuth client `grant_types` values in Client ID Metadata Documents so Claude's metadata can be recognized; the token endpoint continues to implement only Authorization Code and Refresh Token grants.
+- Correct the existing callback-query schema through migration 0005 rather than editing an already-applied migration.
+- Keep the MCP server-reported version and Worker/package metadata aligned with the v2.1.0 release candidate.
+
+### Verification
+- User-reported live tests exercised all 33 MCP tools through connected OAuth/MCP clients and the production Telegram bot. Per-tool evidence and limitations are recorded in [EVIDENCE.md](EVIDENCE.md).
+- CI passed on Node.js 22 and 24; the Node.js 22 run recorded 112 unit tests and 33 Worker/MCP compatibility checks.
+- Production deployment passed D1 migrations, Worker deployment, webhook configuration and production smoke tests.
+- Claude OAuth/CIMD connection, callback persistence/acknowledgement, and webhook deletion/restoration were live-verified.
+
+This section is intentionally marked Unreleased until the owner creates the `v2.1.0` tag. The published `v2.0.0` tag and release remain unchanged.
 
 ## [2.0.0] - 2026-12-14
 

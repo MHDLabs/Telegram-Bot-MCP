@@ -809,7 +809,7 @@ export async function executeTool(name, env, auth, rawArgs, fetchFn = fetch, con
 export function createMcpServer(env, auth, options = {}) {
   const server = new McpServer({
     name: "telegram-bot-mcp",
-    version: env.APP_VERSION ?? "2.0.0",
+    version: env.APP_VERSION ?? "2.1.0",
   });
   const fetchFn = options.fetchFn ?? fetch;
   for (const def of TOOL_DEFS) {

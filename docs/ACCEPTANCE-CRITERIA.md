@@ -11,16 +11,16 @@ A criterion is complete only when its implementation, tests and evidence support
 
 ## Current mainline implementation
 
-- [x] Current mainline is 61 commits ahead of the v2.0.0 tag and exposes 32 typed MCP tools.
-- [x] D1 schema version 4 and migration 0004 callback-query metadata are implemented.
+- [x] Current mainline exposes 33 typed MCP tools, including `unpin_message`.
+- [x] D1 schema version 5 and append-only migration 0005 callback payload persistence are implemented.
 - [x] Caption validation, direct `file_id` aliases, contact search/pagination, webhook update-type preservation and daily cleanup are implemented.
 - [x] Advanced messaging covers validated inline/reply keyboards, reply/thread parameters, media types, albums, message copy/edit, callback acknowledgement and bounded file transfer.
 - [x] Callback-query metadata is retained for no more than 24 hours; only `mcp:`-prefixed routing data (maximum 64 UTF-8 bytes) is stored.
-- [x] Mainline CI passed on Node.js 22 and 24; each compatibility job passed 32 checks. The Node.js 22 job recorded 104 passing unit tests.
-- [x] Production deployment applied D1 migration 0004, deployed the Worker, configured the Telegram webhook and passed production smoke tests.
-- [ ] A supported third-party MCP client completes discovery, OAuth approval, token exchange and a real tool call against the deployed Worker.
-- [ ] All 32 tools are exercised through an authorized MCP session against the deployed Worker, with explicit per-tool outcomes.
-- [ ] Real photo/video delivery using reusable Telegram `file_id` values is resolved and verified. Mocked payload tests do not satisfy this criterion.
+- [x] Mainline CI passed on Node.js 22 and 24; Node.js 22 recorded 112 unit tests and 33 compatibility checks with zero failures.
+- [x] Production deployment applied D1 migrations, deployed the Worker, configured the Telegram webhook and passed production smoke tests.
+- [x] Claude completed a live OAuth/CIMD connection to the deployed Worker.
+- [x] User-reported live tests exercised all 33 tools; per-tool outcomes and caveats are recorded in `EVIDENCE.md`.
+- [x] Real `send_photo` and `send_video` delivery using reusable Telegram `file_id` values succeeded in live tests.
 
 ## Engineering and deployment safeguards
 
@@ -44,7 +44,7 @@ A criterion is complete only when its implementation, tests and evidence support
 - [x] Authorization codes are short-lived, single-use and bound to the client, redirect URI, PKCE challenge, resource and approved scopes.
 - [x] Access tokens enforce audience, expiry, revocation, active grant and scopes.
 - [x] Refresh-token rotation and replay detection are covered by tests.
-- [x] All 32 tools enforce their declared scopes and input schemas.
+- [x] All 33 tools enforce their declared scopes and input schemas.
 - [x] Destructive and administrative tools require explicit confirmation.
 - [x] Deployed smoke test rejects anonymous MCP requests with the OAuth resource challenge.
 - [ ] Admin menu behavior is exercised on a clean, newly provisioned installation.
@@ -59,8 +59,11 @@ A criterion is complete only when its implementation, tests and evidence support
 - [x] Update processing uses deduplication and retryable claim leases.
 - [x] Stored webhook records omit raw message text and non-MCP callback payloads; only explicitly namespaced `mcp:` callback data is retained for 24 hours.
 - [x] The deployed webhook URL and configured update list were confirmed with Telegram during the recorded checks.
+- [x] Live `set_webhook` and `delete_webhook` calls succeeded; the production webhook was restored with `message` and `callback_query`, and `get_webhook_info` confirmed it active.
+- [x] Live `pin_message`, `unpin_message` and `delete_message` succeeded after the bot received the required group permission.
+- [x] Live callback capture, D1 persistence and acknowledgement were verified; acknowledged callback IDs disappear from pending results.
 - [x] Selected live Telegram Bot API operations succeeded: text, Rich Message, forward, poll and location.
-- [ ] The known photo/video `file_id` issue is live-tested and resolved or isolated with a reproducible blocker.
+- [x] Photo/video `file_id` delivery is live-tested successfully. Oversized video metadata lookup remains subject to Telegram's `getFile` size limit.
 - [ ] Retry policy is documented and tested per operation, preventing duplicate non-idempotent sends.
 - [ ] Poll-vote collection is implemented and verified. It is not part of the current tool surface; the default webhook configuration does not request `poll_answer`.
 
@@ -78,7 +81,8 @@ A criterion is complete only when its implementation, tests and evidence support
 ## Phase 3 — Real integration
 
 - [ ] A supported third-party MCP client completes the full OAuth flow without manual token injection.
-- [ ] The 32-tool execution matrix records success, failure, required scope, bot permission and confirmation behavior for every tool.
+- [x] A user-reported live positive-operation matrix covers all 33 tools; details and known limitations are recorded in `EVIDENCE.md`.
+- [ ] A separate per-tool negative-input/insufficient-scope matrix is complete for every tool.
 - [ ] Photo/video `file_id`, albums, upload/download, callback routing, keyboards, replies and forum topics are live-tested where supported.
 - [ ] Webhook valid/invalid secret, duplicate update and admin/non-admin routing are live-verified.
 - [ ] No credential or private message content appears in committed evidence or logs.
@@ -109,5 +113,9 @@ A criterion is complete only when its implementation, tests and evidence support
 
 ## Release status
 
-- [x] v2.0.0 was published on 14 December 2026.
+- [x] v2.0.0 was published on 14 December 2026 and remains immutable.
+- [x] The v2.1.0 release candidate has aligned package/lockfile/Worker/MCP version metadata, a matching Unreleased changelog section and updated verification evidence.
+- [ ] Final CI and production deployment must pass on the exact release-candidate SHA after documentation/version updates.
+- [ ] The owner must create the `v2.1.0` tag and approve/publish its GitHub Release.
+- [ ] Recovery, broader security assurance and production governance items remain open; they are not claimed complete by this minor release preparation.
 - [ ] A subsequent release is not ready until the remaining Phase 3–6 criteria are satisfied and the owner approves publication.

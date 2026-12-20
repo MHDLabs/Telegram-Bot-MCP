@@ -1,6 +1,6 @@
 # Database schema
 
-Cloudflare D1 is the persistent database. Timestamps use integer UTC Unix seconds. Migrations are numbered and append-only.
+Cloudflare D1 is the persistent database. Timestamps use integer UTC Unix seconds. Migrations are numbered and append-only. The current mainline schema version is **5**.
 
 ## Current tables
 
@@ -23,7 +23,7 @@ Cloudflare D1 is the persistent database. Timestamps use integer UTC Unix second
 
 ## Removed owner tables
 
-Migration 0003 removes `owner`, `owner_sessions` and `login_attempts`. Migration 0004 adds short-lived callback-query metadata. The old browser-based owner account system is no longer used. OAuth clients and grants are preserved during this migration.
+Migration 0003 removes `owner`, `owner_sessions` and `login_attempts`. Migration 0004 adds short-lived callback-query metadata. Migration 0005 adds the `callback_data` column required to persist namespaced MCP callback payloads on databases where migration 0004 was already applied. Do not edit already-applied migrations. The old browser-based owner account system is no longer used. OAuth clients and grants are preserved during this migration.
 
 ## Pending approvals
 

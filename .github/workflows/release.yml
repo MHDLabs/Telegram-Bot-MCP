@@ -54,6 +54,11 @@ jobs:
             throw new Error("package-lock.json version metadata does not match the release tag.");
           }
 
+          const wrangler = JSON.parse(fs.readFileSync("wrangler.jsonc", "utf8"));
+          if (wrangler.vars?.APP_VERSION !== version) {
+            throw new Error(`wrangler.jsonc APP_VERSION does not match release version ${version}.`);
+          }
+
           const changelog = fs.readFileSync("CHANGELOG.md", "utf8");
           if (!changelog.includes(`## [${version}] - Unreleased`)) {
             throw new Error(`CHANGELOG.md must contain a [${version}] - Unreleased section.`);
@@ -123,8 +128,9 @@ jobs:
           ## Features
           - Telegram-only administration for one owner and one bot.
           - OAuth approval and denial through the Telegram admin chat.
-          - OAuth-protected MCP endpoint with 18 typed, scoped Telegram tools.
-          - D1 persistence, webhook validation and automated deployment support.
+          - OAuth-protected MCP endpoint with 33 typed, scoped Telegram tools.
+          - Advanced media, albums, callback routing, bounded file upload/download, message copy/edit, pin and message-specific unpin operations.
+          - D1 schema v5, webhook validation and automated deployment support.
 
           ## Deployment
           The worker.js file is a build artifact, not a complete standalone deployment. Deploy from the full source archive or a Git checkout and follow docs/OPERATIONS.md so the D1 database, migrations, Worker secrets and Telegram webhook are configured correctly. After deployment, send /start to the bot in a private chat and use /menu for administration.

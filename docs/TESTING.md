@@ -51,14 +51,14 @@ The smoke test does not create an OAuth grant, invoke a protected MCP tool or se
 
 ## Recorded current-mainline CI and deployment
 
-For mainline commit `22fb3bdc1350d6654552f6a1edbbc0433d88e0ad`:
+For source baseline commit `8eb9d9bd9c2ac5494f3696e3170fef8dc18183a8`:
 
-- [CI run 50498637572](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/50498637572) passed on Node.js 22 and 24. Both jobs passed the 32 MCP/Worker compatibility checks. The Node.js 22 job recorded 104 passing unit tests.
-- [Deploy run 50498637618](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/50498637618) completed successfully: D1 migration 0004, Worker deployment, Telegram webhook registration, sanitized runtime diagnostics and production smoke tests passed.
+- [CI run 50623139009](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/50623139009) passed on Node.js 22 and 24. Node.js 22 recorded 112 passing unit tests and 33 passing Worker/MCP compatibility checks; Node.js 24 also passed both jobs.
+- [Deploy run 50623138892](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/50623138892) completed successfully: D1 migrations, Worker deployment, Telegram webhook registration, sanitized runtime diagnostics and production smoke tests passed.
 
 ## Release workflow and immutable tags
 
-The published `v2.0.0` release points to `e93689d686550f24181b155a30946a552170b3e1` and shipped 18 tools. Current `main` is ahead of that tag and contains 32 tools. The release workflow validates tags against package metadata, runs checks, builds the Worker bundle and attaches its SHA-256 checksum. Never edit the published v2.0.0 tag/release to include later code.
+The published `v2.0.0` release points to `e93689d686550f24181b155a30946a552170b3e1` and shipped 18 tools. Current `main` is ahead of that tag and contains 33 tools. The release workflow validates tags against package and lockfile metadata plus a matching Changelog section, runs checks, builds the Worker bundle and attaches its SHA-256 checksum. Never edit the published v2.0.0 tag/release to include later code.
 
 ## Phase 3 — Real integration test plan
 
@@ -66,7 +66,7 @@ Phase 3 must use a supported third-party MCP client and the deployed Worker:
 
 1. Verify OAuth metadata and the client registration method actually selected (CIMD or DCR).
 2. Complete Authorization Code + PKCE S256, Telegram approval, redirect, token exchange, refresh and revocation through the client. Do not inject a manually created token.
-3. Initialize MCP and list tools, then exercise all 32 tools through the authenticated session.
+3. Initialize MCP and list tools, then exercise all 33 tools through the authenticated session.
 4. Record each tool's scope, input, Telegram bot permission, result and negative/confirmation case.
 5. Live-test photo/video using reusable `file_id` values from the same bot. Do not confuse `file_id` with `file_unique_id`.
 6. Test media albums, document upload/download bounds, callback routing, keyboards, reply parameters and forum topics where supported.
@@ -99,7 +99,7 @@ Use [Agent Handoff: Phases 3–6](AGENT-HANDOFF-PHASES.md) for detailed acceptan
 
 ## Existing live verification and known limitation
 
-The repository owner reported that live testing of commit `e93689d686550f24181b155a30946a552170b3e1` passed for the then-existing functionality except photo/video delivery using Telegram `file_id`. Later mainline changes add a direct `file_id` alias and mocked payload tests, but real photo/video delivery has not yet been independently verified. Do not describe the issue as fixed until Phase 3 confirms it against the same bot.
+The owner later reported successful live `send_photo` and `send_video` delivery using reusable Telegram `file_id` values through the current mainline. The live test matrix and the remaining large-file limitation are recorded in [EVIDENCE.md](../EVIDENCE.md).
 
-The following real Telegram Bot API operations were separately recorded on 14 December 2026 through the connected Telegram bot integration: bot identity/webhook status, text, Rich Message, forward, poll and location. These do not prove OAuth interoperability through this Worker's `/mcp` endpoint or live coverage of all 32 tools.
+The latest owner-reported live tests include all 33 current tools through the connected MCP/Telegram integration. This is separate from unit/compatibility testing; see [EVIDENCE.md](../EVIDENCE.md) for per-tool outcomes and caveats.
 

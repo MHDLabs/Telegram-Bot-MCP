@@ -10,7 +10,7 @@ Provide a personal Telegram Bot API controller and OAuth-protected MCP server fo
 - The immutable tag points to `e93689d686550f24181b155a30946a552170b3e1`.
 - The release contains 18 typed MCP tools and includes the OAuth-protected architecture and security controls described in [Security Model](SECURITY-MODEL.md), [Security Requirements](SECURITY-REQUIREMENTS.md) and [OAuth Architecture](OAUTH-ARCHITECTURE.md).
 - `v1.0.0` is the older unauthenticated prototype. It must not be used for public or sensitive access.
-- Current `main` has advanced beyond the v2.0.0 tag. The post-release mainline contains phase-one and phase-two changes, including 32 tools and D1 schema version 4. These changes are not part of the v2.0.0 release artifact.
+- Current `main` has advanced beyond the v2.0.0 tag. The post-release mainline contains 33 tools and D1 schema version 5, including migration 0005 and `unpin_message`. These changes are not part of the v2.0.0 release artifact and form the unpublished v2.1.0 candidate.
 
 ## Delivered v2.0.0 milestones
 
@@ -43,7 +43,7 @@ Provide a personal Telegram Bot API controller and OAuth-protected MCP server fo
 - Message copying, caption editing and inline-keyboard editing/removal.
 - Multipart document upload with an 8 MiB cap; file metadata lookup and download with a 4 MiB cap.
 - D1 migration 0004 stores callback-query identifiers and minimal routing metadata for at most 24 hours; only callback data prefixed with `mcp:` (up to 64 UTF-8 bytes) is retained.
-- The mainline now exposes 32 typed MCP tools and uses D1 schema version 4.
+- The mainline now exposes 33 typed MCP tools and uses D1 schema version 5. Migration 0005 persists namespaced callback payloads for existing databases.
 
 The phase-one and phase-two changes are present on `main`, not in the published v2.0.0 tag. See [Evidence](../EVIDENCE.md) and [Changelog](../CHANGELOG.md).
 
@@ -53,12 +53,12 @@ The next agents must execute [Agent Handoff: Phases 3–6](AGENT-HANDOFF-PHASES.
 
 | Phase | Objective | Main deliverables | Gate |
 | --- | --- | --- | --- |
-| 3 — Real integration | Prove OAuth/MCP interoperability with a supported client and live Telegram Bot API behavior across the 32-tool mainline | Real-client OAuth record, 32-tool execution matrix, live media/file evidence, updated defect tests | OAuth and real tool calls work; every tool has an explicit result; media issue fixed or isolated |
+| 3 — Real integration | Prove OAuth/MCP interoperability with a supported client and live Telegram Bot API behavior across the 33-tool mainline | Claude/CIMD OAuth record, 33-tool live matrix, live media/file evidence, callback and webhook results | Positive live operation exists for all 33 tools; full third-party token lifecycle and per-tool negative cases remain open |
 | 4 — Recovery | Prove D1 backup/restore and Worker rollback without risking production data | Backup policy, sanitized manifest, isolated restore drill, known-good Worker rollback drill, recovery runbook | Isolated restore and rollback pass with schema/application compatibility |
 | 5 — Security assurance | Audit the existing security baseline and supply chain; close verified gaps | Dependency and secret scans, security review, regression tests, deployment-protection decision | No untriaged critical/high exploitable finding; controls remain enforced |
 | 6 — Reliability and release | Make retries safe, provide secure admin continuity, prepare a new release | Retry matrix, transfer/recovery workflow, incident runbooks, release-candidate evidence and approved artifacts | All earlier gates pass on one SHA and owner approves publication |
 
-The next major version target is `v3.0.0`; update package metadata only when the release candidate is approved. Never modify or move the published v2.0.0 tag or release.
+The current release candidate is `v2.1.0`. Package, lockfile, Wrangler and MCP server version metadata are being aligned with that candidate. The owner must explicitly create the tag and approve publication after CI and production deployment pass on the exact candidate SHA. Keep the published v2.0.0 tag and release unchanged; a future major release may target v3.0.0.
 
 ## Current architecture
 

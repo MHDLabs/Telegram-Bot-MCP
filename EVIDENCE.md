@@ -1,72 +1,106 @@
 # Verification evidence
 
-This file separates released-source facts, automated checks, live deployment observations, real Telegram Bot API tests, third-party MCP interoperability, recovery drills and security audits. These evidence classes are not interchangeable.
+This file separates released-source facts, automated checks, deployed Worker checks, user-reported live Telegram/MCP tests, recovery drills and security audits. These evidence classes are not interchangeable.
 
-## Release and source state — 19 December 2026
+## Release and source state — 20 December 2026
 
 ### Published release
-
 - GitHub Release [v2.0.0](https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v2.0.0) was published on 14 December 2026.
-- The immutable `v2.0.0` tag points to `e93689d686550f24181b155a30946a552170b3e1`.
-- The released v2.0.0 source includes the OAuth-protected MCP architecture, Telegram-only owner approval, scoped tools, PKCE S256, token hashing/rotation/revocation, webhook secret validation, typed Bot API allowlisting and other security controls documented in the security files. It shipped 18 MCP tools.
-- The older [v1.0.0 release](https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v1.0.0) is an unauthenticated prototype. Do not deploy its Worker bundle for public, shared or sensitive use.
-- The published v2.0.0 tag, release notes and assets are historical release artifacts. Do not rewrite or move them.
+- The immutable `v2.0.0` tag points to `e93689d686550f24181b155a30946a552170b3e1` and shipped 18 MCP tools.
+- The older [v1.0.0 release](https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v1.0.0) is an unauthenticated prototype. Do not deploy it for public or sensitive access.
+- Do not rewrite or move either published tag or its historical release assets.
 
-### Current mainline
+### v2.1.0 release candidate
+- Mainline contains 33 typed MCP tools and D1 schema version 5, including append-only migration `0005_callback_data.sql`.
+- The new `unpin_message` tool calls Telegram's `unpinChatMessage` with an explicit chat ID and message ID and requires `confirm: true`.
+- Package, lockfile, Wrangler and MCP server version metadata are being aligned to `2.1.0` for the candidate.
+- `v2.1.0` is not published yet. Do not describe the candidate as a published tag or release until the owner creates it.
+- The 33-tool source baseline before release-preparation metadata/documentation changes is commit `8eb9d9bd9c2ac5494f3696e3170fef8dc18183a8`.
 
-- Current mainline verification commit: `22fb3bdc1350d6654552f6a1edbbc0433d88e0ad`.
-- This commit is the validated source baseline after the published v2.0.0 tag; subsequent commits in this documentation update correct project handoff and release records.
-- Post-release phase one and phase two are on `main`, not in the v2.0.0 release artifact. Current mainline has 32 MCP tools and D1 schema version 4, including migration `0004_callback_queries.sql`.
-- The package metadata still reports version `2.0.0`; this does not change the published tag or make post-release mainline changes part of that release. The next release target is `v3.0.0` and requires the Phase 3–6 gates plus explicit owner approval.
+## Automated CI and production deployment
 
-## Current-mainline automated CI and deployment
+For source baseline commit `8eb9d9bd9c2ac5494f3696e3170fef8dc18183a8`:
 
-For commit `22fb3bdc1350d6654552f6a1edbbc0433d88e0ad`:
+- [CI run 50623139009](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/50623139009) passed on Node.js 22 and 24.
+- Node.js 22 recorded **112 passing unit tests** and **33 passing Worker/MCP compatibility checks**, with zero failures. Node.js 24 also passed its unit and compatibility jobs.
+- [Deploy run 50623138892](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/50623138892) completed successfully. Dependency installation, checks, D1 migrations, Worker deployment, Telegram webhook configuration, sanitized runtime diagnostics and deployed smoke tests all passed.
+- The deployment run did not discard Telegram updates. The production webhook was later separately exercised by the owner through the MCP connection.
 
-- [CI run 50498637572](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/50498637572) completed successfully on Node.js 22 and 24. Both jobs passed all 32 Worker/MCP compatibility checks. The Node.js 22 job recorded 104 passing unit tests.
-- [Deploy run 50498637618](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/50498637618) completed successfully. D1 migration 0004, Worker deployment, Telegram webhook registration, sanitized runtime diagnostics and production smoke tests passed.
-- These tests use Telegram test doubles for unit/compatibility checks. Production smoke tests verify selected public HTTP routes and anonymous MCP rejection; they do not create a real OAuth grant, call a protected MCP tool or send Telegram messages.
+These CI/compatibility tests use Telegram test doubles. The deployed smoke test checks selected public Worker routes, OAuth discovery and anonymous MCP rejection; it does not replace the live protected-tool tests below.
 
-## Previously recorded live Telegram Bot API verification
+## User-reported live OAuth/MCP and Telegram verification
 
-On 14 December 2026, the connected Telegram bot integration reported successful results for:
+The owner reported successful live tests using connected Claude/Grok MCP clients and the production Telegram bot. The results below are user-reported execution evidence, not tests independently initiated by the documentation author.
 
-- Read bot identity and webhook status.
-- Send a regular text message.
-- Send a Telegram Rich Message.
-- Forward a message between chats.
-- Send a poll.
-- Send a location.
+### OAuth and client compatibility
+- Claude connected successfully to the deployed Worker through OAuth using Client ID Metadata Documents (CIMD).
+- The Claude metadata compatibility issue was fixed by tolerating additional non-empty `grant_types` values in the client metadata document. The token endpoint still implements Authorization Code and Refresh Token grants only.
+- CIMD was exercised; Dynamic Client Registration (DCR) was not separately verified.
+- A complete third-party refresh/revocation lifecycle is not claimed as live-tested solely from the successful connection.
 
-These operations verified the connected Telegram bot's Bot API delivery. They were not invoked through a third-party MCP client's OAuth session against this Worker's `/mcp` endpoint. They do not prove that every tool has been exercised live.
+### Live tool execution matrix
 
-## Known media issue
+Every one of the current 33 tools received at least one live invocation with a successful operation result. `get_chat_info` was called for both a group and a private chat.
 
-The repository owner reported that live testing of the v2.0.0 source commit `e93689d686550f24181b155a30946a552170b3e1` passed for the then-existing functionality except `send_photo` and `send_video` when supplied a Telegram `file_id`.
+| # | Tool | Live result |
+|---:|---|---|
+| 1 | `get_bot_info` | PASS |
+| 2 | `get_webhook_info` | PASS |
+| 3 | `get_chat_info` | PASS — group and private chat |
+| 4 | `get_chat_member_count` | PASS |
+| 5 | `list_observed_chats` | PASS |
+| 6 | `search_observed_contacts` | PASS — results returned; name fields had an encoding/display issue (see notes) |
+| 7 | `send_message` | PASS |
+| 8 | `send_rich_message` | PASS |
+| 9 | `send_photo` | PASS — reusable Telegram `file_id` |
+| 10 | `send_video` | PASS — reusable Telegram `file_id` |
+| 11 | `send_document` | PASS — reusable Telegram `file_id` |
+| 12 | `send_location` | PASS |
+| 13 | `send_poll` | PASS |
+| 14 | `forward_message` | PASS |
+| 15 | `send_audio` | PASS — reusable Telegram `file_id` |
+| 16 | `send_voice` | PASS — reusable Telegram `file_id` |
+| 17 | `send_animation` | PASS — reusable Telegram `file_id` |
+| 18 | `send_sticker` | PASS — reusable Telegram `file_id` |
+| 19 | `send_media_group` | PASS — two-photo album |
+| 20 | `copy_message` | PASS |
+| 21 | `edit_message_caption` | PASS |
+| 22 | `edit_message_reply_markup` | PASS — inline keyboard changed |
+| 23 | `list_observed_callback_queries` | PASS — callback IDs and namespaced payloads returned from D1 |
+| 24 | `answer_callback_query` | PASS — fresh callback acknowledged and removed from pending results |
+| 25 | `get_file_info` | PASS for a photo; Telegram rejected a separate oversized video lookup (see notes) |
+| 26 | `download_file` | PASS — photo bytes returned and inspected |
+| 27 | `upload_document` | PASS — base64 document uploaded and delivered |
+| 28 | `edit_message_text` | PASS |
+| 29 | `delete_message` | PASS |
+| 30 | `pin_message` | PASS after the bot received the group's required pin permission |
+| 31 | `unpin_message` | PASS — live-tested on the deployed Worker |
+| 32 | `set_webhook` | PASS |
+| 33 | `delete_webhook` | PASS — webhook was subsequently restored and verified |
 
-The post-release mainline adds a direct `file_id` argument alias and mocked payload tests, but real photo/video delivery has not yet been independently verified. Do not describe the issue as fixed until Phase 3 confirms it using a reusable `file_id` obtained from the same bot. A `file_unique_id` is not a reusable `file_id`.
+### Focused live verification details
+- **Callback persistence:** the callback-query D1 schema mismatch was fixed with migration 0005. A new `mcp:` callback payload was captured with its callback ID, chat/user/message metadata and timestamp.
+- **Callback acknowledgement:** an old callback ID first timed out, as expected for Telegram's short callback-answer window. A newly generated callback was immediately acknowledged successfully. A subsequent pending-query listing no longer contained the acknowledged ID.
+- **Message lifecycle:** a test message was sent to the group, pinned, unpinned with the new `unpin_message` tool, and deleted. The owner confirmed no other pinned messages were changed.
+- **Webhook lifecycle:** `delete_webhook` succeeded with `drop_pending_updates: false`; `set_webhook` restored the production URL with `message` and `callback_query`; `get_webhook_info` then confirmed `has_url: true`, both allowed updates, zero pending updates and no last error.
+- **File transfer:** `get_file_info` returned metadata for a photo of 157,105 bytes. `download_file` returned the matching byte length; the client inspected the downloaded bytes and identified a JPEG/JFIF header. `upload_document` sent a small text document. The Base64 payload itself is intentionally not copied into this evidence file.
 
-## What automated tests prove
+## Known observations and limits
 
-- `npm run check` performs JavaScript syntax checks and runs the Node test suite.
-- `npm run compat` exercises the Worker fetch handler and MCP JSON-RPC HTTP transport using a SQLite-backed D1 adapter and Telegram test doubles.
-- The production smoke test verifies selected deployed HTTP routes and authorization behavior without creating a real OAuth grant or sending a Telegram message.
+- `search_observed_contacts` found the requested user record, but `first_name` and `last_name` appeared as garbled characters in the returned result. The search operation worked; the character-encoding/data-quality issue remains open.
+- Telegram returned `Bad Request: file is too big` for `get_file_info` on a separate large video. The same tool succeeded for a photo. This is an upstream Telegram `getFile` limit, not evidence that ordinary photo metadata lookup is broken.
+- The first `pin_message` attempt was rejected because the bot lacked the group's pin permission. After the required admin right was granted, pinning succeeded. Pin operations remain dependent on Telegram chat permissions.
+- Callback answers must be sent promptly. A stale callback ID timed out; a fresh callback ID succeeded.
+- CIMD compatibility was verified with Claude; DCR was not independently tested.
+- The live results do not constitute a security audit, backup/restore drill, production rollback drill, branch-protection check or complete live OAuth refresh/revocation lifecycle test.
 
-See [Testing](docs/TESTING.md), [Acceptance Criteria](docs/ACCEPTANCE-CRITERIA.md) and [Agent Handoff: Phases 3–6](docs/AGENT-HANDOFF-PHASES.md).
+## Remaining verification work
 
-## Outstanding work — Phases 3–6
-
-The following items remain open and must not be described as passed:
-
-- **Phase 3:** complete OAuth discovery/consent/token exchange through a supported third-party MCP client; exercise all 32 tools through that authorized client; live-test photo/video `file_id` and advanced media/file operations.
-- **Phase 4:** verify D1 export/backup and restore on an isolated non-production database; verify Worker rollback against a known-good deployment and check schema compatibility.
-- **Phase 5:** complete dependency and secret scanning from a network that permits the required endpoints; record a security review of OAuth, MCP, Telegram, webhook, HTTP, data retention and CI/CD; evaluate production approval and branch protection.
-- **Phase 6:** define/test safe operation-specific retries, admin transfer/recovery and incident runbooks; prepare a new release candidate on one exact SHA and obtain owner approval before publishing.
-
-A previous dependency-audit attempt in a restricted environment returned HTTP 403 `policy_denied`; that was not a passing audit. The current deployment workflow deploys automatically on pushes to `main`; no production approval gate should be claimed until it is configured and tested.
+- **Recovery:** verify D1 export/backup and restore on an isolated non-production database; verify Worker rollback and migration compatibility.
+- **Security assurance:** complete dependency and secret scans from a permitted network; record a security review of OAuth, MCP, Telegram, webhook, HTTP, data retention and CI/CD.
+- **Production governance:** verify branch protection and production approval gates. The current workflow deploys on pushes to `main`; do not claim a production approval gate is enabled.
+- **Reliability:** define and test operation-specific retry behavior without duplicate non-idempotent sends; complete admin transfer/recovery and incident runbooks.
 
 ## Scope and operational limits
 
-The deployment is designed for one owner, one bot, Cloudflare Workers and D1. It uses no paid Cloudflare product as a required dependency, but Cloudflare Free plan usage limits apply.
-
-The project does not provide complete Telegram chat history, a complete directory of all users/groups, or visibility into updates Telegram does not deliver. The current default webhook configuration requests `message` and `callback_query`. Poll-vote collection is not exposed as an MCP tool.
+The deployment is designed for one owner, one bot, Cloudflare Workers and D1. Cloudflare usage limits still apply even where the architecture uses Free-plan products. The project does not provide complete Telegram chat history, a global directory of all users/groups, or visibility into updates Telegram does not deliver. Poll-vote collection is not exposed as an MCP tool.

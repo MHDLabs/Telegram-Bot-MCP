@@ -57,6 +57,7 @@ user who has not started it.
 | `edit_message_reply_markup` | `editMessageReplyMarkup` | Replace or remove an inline keyboard. |
 | `delete_message` | `deleteMessage` | Delete a message. |
 | `pin_message` | `pinChatMessage` | Pin a message; bot permissions apply. |
+| `unpin_message` | `unpinChatMessage` | Unpin exactly one message by required message ID; does not clear all pinned messages. |
 | `unpin_message` | `unpinChatMessage` | Unpin one specific message by required message ID; does not unpin all messages. |
 
 ## Admin tools — scope `telegram:admin`, `confirm: true` required
