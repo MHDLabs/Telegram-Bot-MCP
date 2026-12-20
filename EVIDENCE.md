@@ -10,16 +10,17 @@ This file separates released-source facts, automated checks, deployed Worker che
 - The older [v1.0.0 release](https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v1.0.0) is an unauthenticated prototype. Do not deploy it for public or sensitive access.
 - Do not rewrite or move either published tag or its historical release assets.
 
-### v2.1.0 release candidate
-- Mainline contains 33 typed MCP tools and D1 schema version 5, including append-only migration `0005_callback_data.sql`.
-- The new `unpin_message` tool calls Telegram's `unpinChatMessage` with an explicit chat ID and message ID and requires `confirm: true`.
-- Package, lockfile, Wrangler and MCP server version metadata are being aligned to `2.1.0` for the candidate.
-- `v2.1.0` is not published yet. Do not describe the candidate as a published tag or release until the owner creates it.
-- Release-candidate commit `77a9bf5cf4b4969422e6f2609b3ce3194db063de` contains the 33-tool source, v2.1.0 package/Worker/MCP metadata and release-preparation documentation.
+### Published v2.1.0 release
+- GitHub Release [v2.1.0](https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v2.1.0) was published on 20 December 2026. Its tag points to `ee057a90e4739ac9f5a03db9f5dddeacf39f6fc9` and includes the 33-tool release source.
+- The immutable [v2.0.0 release](https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v2.0.0) was published on 14 December 2026 and shipped 18 MCP tools.
+- The older [v1.0.0 release](https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v1.0.0) is an unauthenticated prototype. Do not deploy it for public or sensitive access.
+- The `v2.1.0` source contains 33 typed MCP tools and D1 schema version 5, including append-only migration `0005_callback_data.sql` and the message-specific `unpin_message` tool.
+- Package, lockfile, Wrangler and MCP server version metadata are aligned to `2.1.0`. The release workflow successfully built and attached `worker.js` and `worker.js.sha256`.
+- Do not rewrite, move or replace any published tag or its historical release assets.
 
 ## Automated CI and production deployment
 
-For release-candidate commit `77a9bf5cf4b4969422e6f2609b3ce3194db063de`:
+For the published `v2.1.0` source commit `ee057a90e4739ac9f5a03db9f5dddeacf39f6fc9` (the CI/deploy runs below executed on its parent release-preparation commit):
 
 - [CI run 50624755355](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/50624755355) passed on Node.js 22 and 24.
 - Node.js 22 recorded **112 passing unit tests** and **33 passing Worker/MCP compatibility checks**, with zero failures. Node.js 24 also passed its unit and compatibility jobs.
@@ -27,6 +28,13 @@ For release-candidate commit `77a9bf5cf4b4969422e6f2609b3ce3194db063de`:
 - The deployment run did not discard Telegram updates. The production webhook was later separately exercised by the owner through the MCP connection.
 
 These CI/compatibility tests use Telegram test doubles. The deployed smoke test checks selected public Worker routes, OAuth discovery and anonymous MCP rejection; it does not replace the live protected-tool tests below.
+
+## Rich Messages capability and Premium distinction
+
+- The `send_rich_message` tool calls Telegram's official `sendRichMessage` Bot API method and accepts Telegram Rich HTML, with optional right-to-left layout via `is_rtl`.
+- Supported structures include headings, paragraphs, lists, tables, block quotations, collapsible details, formatted code, links, date/time elements, formulas and supported rich buttons. The tool enforces a 32,768 Unicode-code-point content limit.
+- The Rich Message Bot API capability does not require the bot owner to purchase a personal Telegram Premium subscription. This must not be advertised as unlocking every Premium-only feature: custom emoji and other separately restricted features remain governed by Telegram's platform rules.
+- Browser HTML, CSS and JavaScript are not supported; the tool accepts Telegram Rich HTML, not arbitrary web markup.
 
 ## User-reported live OAuth/MCP and Telegram verification
 
