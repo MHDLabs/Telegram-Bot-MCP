@@ -1,11 +1,11 @@
 # Telegram Bot MCP
 
-A personal Telegram Bot API controller and OAuth-protected MCP server for one owner and one bot, built on Cloudflare Workers + D1.
+A personal MCP server that turns a Telegram bot into an actionable tool for AI agents. Agents can send messages to private chats and channels the bot can access, use Telegram Rich Messages, manage media and interact with Telegram through 33 scoped tools. Built on Cloudflare Workers + D1.
 
 **MIT · Node.js 22+ · Cloudflare Workers + D1**
 
 > [!IMPORTANT]
-> **The published `v2.0.0` release is the OAuth-protected major version.** Its immutable tag points to `e93689d` and includes Telegram-first administration, OAuth authorization, scoped MCP access and the security controls documented in [the security model](docs/SECURITY-MODEL.md). The older `v1.0.0` release is an unauthenticated prototype and must not be used for public or sensitive access. The current `main` branch has advanced beyond the `v2.0.0` tag and contains post-release changes, including 33 tools and D1 schema v5; these mainline changes are prepared for the unpublished `v2.1.0` candidate and are not part of the published `v2.0.0` tag. See [the agent handoff](docs/AGENT-HANDOFF-PHASES.md) for the next release gates.
+> **The published `v2.1.0` release is the current release.** It contains 33 typed MCP tools, D1 schema v5, advanced Telegram messaging and the OAuth-protected architecture. The immutable `v2.0.0` release remains available as the previous stable release; `v1.0.0` is an unauthenticated prototype and must not be used for public or sensitive access. Published tags are immutable; see [verification evidence](EVIDENCE.md) and [the agent handoff](docs/AGENT-HANDOFF-PHASES.md) for current status.
 
 ## How it works
 
@@ -14,8 +14,9 @@ A personal Telegram Bot API controller and OAuth-protected MCP server for one ow
 - 🔐 **OAuth approvals happen in Telegram.** When ChatGPT or another MCP client connects, the browser shows a small waiting page and the bot sends an approval message with **Approve** and **Deny** buttons.
 - ✅ **Approve** creates the OAuth authorization code and automatically returns the browser to the client. **Deny** returns the standard `access_denied` response.
 - 🧭 **The Telegram menu** manages pending requests, clients, active grants, bot status, observed chats, recent updates, event history and stored data.
-- 🧰 **33 typed MCP tools** expose scoped Telegram operations, including advanced media, albums, keyboards, callbacks, message copying/editing, pin/unpin and bounded file transfer.
-- 📦 **Release candidate:** mainline package metadata is prepared for `v2.1.0`; no `v2.1.0` tag or GitHub Release has been created yet.
+- 🧰 **33 typed MCP tools** expose scoped Telegram operations, including Rich Messages, advanced media, albums, keyboards, callbacks, message copying/editing, pin/unpin and bounded file transfer.
+- ✨ **Telegram Rich Messages:** agents can send structured HTML with headings, lists, tables, collapsible sections, quotations, code, math, links and supported rich buttons. The bot API feature does not require the owner's personal Telegram Premium subscription; Premium-only features such as custom emoji remain subject to Telegram's own rules.
+- 🚀 **Latest release:** `v2.1.0` is published. See [GitHub Releases](https://github.com/MHDLabs/Telegram-Bot-MCP/releases).
 - 🧹 **Daily retention cleanup** keeps expired OAuth records and old observed data bounded without requiring paid Cloudflare products.
 
 There is no web admin dashboard, owner login, admin password, browser session or web-based consent form. The MCP endpoint requires OAuth and enforces per-tool scopes.
