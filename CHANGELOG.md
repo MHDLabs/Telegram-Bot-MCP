@@ -1,11 +1,12 @@
 # Changelog
 
-All notable public changes to this project are documented here. Published release entries describe the exact tagged source; later changes stay unreleased until a tag is created.
+All notable public changes to this project are documented here. Published release entries describe the exact tagged source; subsequent changes remain under Unreleased until a new version is prepared.
 
-## [2.1.0] - Unreleased
+## [2.1.0] - 2026-12-20
 
 ### Added
 - Expand the OAuth-protected MCP surface from 18 to 33 typed tools, including advanced media, media albums, file upload/download, callback-query discovery/acknowledgement, message copy/edit, pinning and message-specific unpinning.
+- Add `send_rich_message`, exposing Telegram's official Rich Message Bot API method for structured HTML layouts and right-to-left content.
 - Add `unpin_message`, backed by Telegram's `unpinChatMessage`, requiring the exact chat ID, message ID and `confirm: true`.
 - Add D1 migration 0005 to persist namespaced `mcp:` callback payloads for callback routing on databases where migration 0004 was already applied.
 
@@ -17,7 +18,7 @@ All notable public changes to this project are documented here. Published releas
 ### Fixed
 - Accept additional non-empty OAuth client `grant_types` values in Client ID Metadata Documents so Claude's metadata can be recognized; the token endpoint continues to implement only Authorization Code and Refresh Token grants.
 - Correct the existing callback-query schema through migration 0005 rather than editing an already-applied migration.
-- Keep the MCP server-reported version and Worker/package metadata aligned with the v2.1.0 release candidate.
+- Keep the MCP server-reported version and Worker/package metadata aligned with the published v2.1.0 release.
 
 ### Verification
 - User-reported live tests exercised all 33 MCP tools through connected OAuth/MCP clients and the production Telegram bot. Per-tool evidence and limitations are recorded in [EVIDENCE.md](EVIDENCE.md).
@@ -25,7 +26,7 @@ All notable public changes to this project are documented here. Published releas
 - Production deployment passed D1 migrations, Worker deployment, webhook configuration and production smoke tests.
 - Claude OAuth/CIMD connection, callback persistence/acknowledgement, and webhook deletion/restoration were live-verified.
 
-This section is intentionally marked Unreleased until the owner creates the `v2.1.0` tag. The published `v2.0.0` tag and release remain unchanged.
+`v2.1.0` was published on 20 December 2026. Its tag and release are immutable; the earlier `v2.0.0` tag and release remain unchanged.
 
 ## [2.0.0] - 2026-12-14
 
