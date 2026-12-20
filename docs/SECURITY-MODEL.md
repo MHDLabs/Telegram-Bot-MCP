@@ -4,7 +4,7 @@
 
 This is a single-owner personal installation: one Cloudflare Worker, one D1 database, one Telegram bot and one registered private Telegram admin chat. It is not a multi-tenant SaaS service or a Telegram userbot.
 
-The published `v2.0.0` release (tag `e93689d`) introduced the OAuth-protected architecture and the security baseline described here. The current `main` branch adds post-release capabilities; use the exact ref when assessing controls.
+The published `v2.0.0` release (tag `e93689d`) introduced the OAuth-protected architecture and the security baseline described here. The published `v2.1.0` release adds the 33-tool surface and post-release capabilities while retaining this security model; use the exact ref when assessing controls.
 
 ## Control boundaries
 
