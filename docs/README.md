@@ -42,3 +42,8 @@ Telegram Bot MCP is a single-owner Telegram Bot API controller and OAuth-protect
 - [Operations and deployment](OPERATIONS.md)
 - [Specification notes and limitations](SPEC-NOTES.md)
 - [Verification evidence](../EVIDENCE.md)
+
+
+## Product focus
+
+Telegram Bot MCP is a personal MCP server that turns a Telegram bot into a tool for AI agents. The v2.1.0 release provides 33 typed tools, including `send_rich_message` for structured Telegram Rich HTML. Rich Messages support readable layouts for agent-generated reports and long-form content, including right-to-left Persian. This Bot API feature does not require a personal Premium subscription, but it does not remove Telegram's separate restrictions on other Premium-only features.
