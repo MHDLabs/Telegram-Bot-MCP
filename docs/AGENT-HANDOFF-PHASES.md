@@ -8,8 +8,9 @@ This document is the execution contract for the next agents working on Telegram 
 - Immutable release tag: `v2.0.0` → `e93689d686550f24181b155a30946a552170b3e1`.
 - The released v2.0.0 baseline includes the OAuth-protected MCP architecture, Telegram-only owner approval, scoped tools, token handling, webhook validation and the security controls implemented at that tag. It shipped 18 MCP tools.
 - Current `main` contains 33 MCP tools and D1 schema version 5, including migration 0005 and the `unpin_message` tool. Release-candidate commit `77a9bf5cf4b4969422e6f2609b3ce3194db063de` passed CI and production deployment.
-- The working release candidate is `v2.1.0`; package and lockfile metadata, Wrangler `APP_VERSION`, MCP server version and Changelog are being aligned for that tag. It has not been tagged or published yet.
-- Do not rewrite, move, force-push, retag or replace `v2.0.0`; its release body and assets are historical and immutable. Obtain explicit owner approval before creating `v2.1.0`.
+- `v2.1.0` was published on 20 December 2026 from commit `ee057a90e4739ac9f5a03db9f5dddeacf39f6fc9`; its release workflow built and attached `worker.js` and `worker.js.sha256` successfully.
+- The project is currently in a feedback-collection/maintenance pause. Do not start new implementation or prepare another release unless the owner explicitly resumes work.
+- Do not rewrite, move, force-push, retag or replace any published tag or release; `v2.0.0` and `v2.1.0` are historical immutable releases.
 
 ## Agent operating rules
 
@@ -166,4 +167,4 @@ Every agent completion report must include:
 - Known limitations, unresolved findings and risk.
 - Explicit statement of what was not tested.
 
-**Current status (20 December 2026):** Phase 3 has substantial live evidence: Claude/CIMD OAuth connected, all 33 tools received user-reported successful live operations, photo/video delivery succeeded, callback persistence/acknowledgement passed, and webhook deletion/restoration was verified. Full third-party token refresh/revocation and DCR interoperability, per-tool negative cases, Phase 4 recovery drills, Phase 5 security assurance and remaining Phase 6 reliability work are still open. The v2.1.0 candidate is being prepared; do not create its tag without the owner's explicit approval.
+**Current status (20 December 2026):** Phase 3 has substantial live evidence: Claude/CIMD OAuth connected, all 33 tools received user-reported successful live operations, photo/video delivery succeeded, callback persistence/acknowledgement passed, and webhook deletion/restoration was verified. Full third-party token refresh/revocation and DCR interoperability, per-tool negative cases, Phase 4 recovery drills, Phase 5 security assurance and remaining Phase 6 reliability work are still open. `v2.1.0` is published. The project is paused for feedback collection; preserve the released source and do not begin another implementation/release cycle without owner approval.
