@@ -51,14 +51,14 @@ The smoke test does not create an OAuth grant, invoke a protected MCP tool or se
 
 ## Recorded current-mainline CI and deployment
 
-For release-candidate commit `77a9bf5cf4b4969422e6f2609b3ce3194db063de`:
+For the `v2.1.0` release lineage: CI run `50624755355` and Deploy run `50624755379` ran on the release-preparation parent commit `77a9bf5cf4b4969422e6f2609b3ce3194db063de`; the final tag commit `ee057a90e4739ac9f5a03db9f5dddeacf39f6fc9` contains the final evidence documentation.
 
 - [CI run 50624755355](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/50624755355) passed on Node.js 22 and 24. Node.js 22 recorded 112 passing unit tests and 33 passing Worker/MCP compatibility checks; Node.js 24 also passed both jobs.
 - [Deploy run 50624755379](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/50624755379) completed successfully: D1 migrations, Worker deployment, Telegram webhook registration, sanitized runtime diagnostics and production smoke tests passed.
 
 ## Release workflow and immutable tags
 
-The published `v2.0.0` release points to `e93689d686550f24181b155a30946a552170b3e1` and shipped 18 tools. Current `main` is ahead of that tag and contains 33 tools. The release workflow validates tags against package and lockfile metadata plus a matching Changelog section, runs checks, builds the Worker bundle and attaches its SHA-256 checksum. Never edit the published v2.0.0 tag/release to include later code.
+The published `v2.1.0` release contains 33 tools; the earlier immutable `v2.0.0` release contains 18. The release workflow validates tags against package and lockfile metadata plus a matching Changelog section, runs checks, builds the Worker bundle and attaches its SHA-256 checksum. Never edit a published tag/release to include later code.
 
 ## Phase 3 — Real integration test plan
 
