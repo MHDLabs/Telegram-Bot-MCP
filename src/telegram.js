@@ -32,6 +32,7 @@ const ALLOWED_METHODS = new Set([
   "copyMessage",
   "forwardMessage",
   "pinChatMessage",
+  "unpinChatMessage",
 ]);
 
 export function isAllowedTelegramMethod(method) {

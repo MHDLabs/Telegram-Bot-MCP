@@ -23,14 +23,14 @@ const sendAuth = { grantId: "g2", clientId: "c1", scopes: ["telegram:read", "tel
 const manageAuth = { grantId: "g3", clientId: "c1", scopes: ["telegram:manage"] };
 const adminAuth = { grantId: "g4", clientId: "c1", scopes: ["telegram:admin"] };
 
-test("the tool set has 19 typed tools with declared scopes", () => {
-  assert.equal(TOOL_DEFS.length, 32);
+test("the tool set has 33 typed tools with declared scopes", () => {
+  assert.equal(TOOL_DEFS.length, 33);
   const names = new Set(TOOL_DEFS.map((d) => d.name));
   for (const expected of [
     "get_bot_info", "get_webhook_info", "get_chat_info", "get_chat_member_count",
     "list_observed_chats", "search_observed_contacts", "send_message", "send_rich_message", "send_photo",
     "send_video", "send_document", "send_location", "send_poll", "forward_message",
-    "edit_message_text", "delete_message", "pin_message", "set_webhook", "delete_webhook",
+    "edit_message_text", "delete_message", "pin_message", "unpin_message", "set_webhook", "delete_webhook",
     "send_audio", "send_voice", "send_animation", "send_sticker", "send_media_group",
     "copy_message", "edit_message_caption", "edit_message_reply_markup",
     "list_observed_callback_queries", "answer_callback_query", "get_file_info", "download_file", "upload_document",
@@ -84,6 +84,33 @@ test("destructive tools require confirm: true", async () => {
   const confirmed = await executeTool("delete_message", env, manageAuth, { chat_id: "123", message_id: 1, confirm: true }, telegramStub(calls));
   assert.equal(confirmed.isError, undefined);
   assert.equal(calls.length, 1);
+});
+
+test("unpin_message requires confirmation and only unpins the requested message", async () => {
+  clearRateLimits();
+  const env = await testEnv();
+  const calls = [];
+  const unconfirmed = await executeTool("unpin_message", env, manageAuth, {
+    chat_id: "-100123", message_id: 60883, confirm: false,
+  }, telegramStub(calls));
+  assert.equal(unconfirmed.isError, true);
+  assert.equal(calls.length, 0);
+
+  const missingMessageId = await executeTool("unpin_message", env, manageAuth, {
+    chat_id: "-100123", confirm: true,
+  }, telegramStub(calls));
+  assert.equal(missingMessageId.isError, true);
+  assert.equal(calls.length, 0);
+
+  const result = await executeTool("unpin_message", env, manageAuth, {
+    chat_id: "-100123", message_id: 60883, confirm: true,
+  }, telegramStub(calls));
+  assert.equal(result.isError, undefined);
+  assert.match(result.content[0].text, /unpinned successfully/u);
+  assert.deepEqual(calls[0], {
+    method: "unpinChatMessage",
+    body: { chat_id: "-100123", message_id: 60883 },
+  });
 });
 
 test("set_webhook requires HTTPS and the /webhook/telegram route", async () => {
@@ -169,6 +196,7 @@ test("send rate limiting blocks excess calls per grant", async () => {
 test("arbitrary Telegram methods are not allowlisted", () => {
   assert.equal(isAllowedTelegramMethod("sendMessage"), true);
   assert.equal(isAllowedTelegramMethod("getMe"), true);
+  assert.equal(isAllowedTelegramMethod("unpinChatMessage"), true);
   assert.equal(isAllowedTelegramMethod("arbitraryMethod"), false);
   assert.equal(isAllowedTelegramMethod("getUpdates"), false);
 });

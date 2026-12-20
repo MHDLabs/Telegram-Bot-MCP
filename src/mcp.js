@@ -696,6 +696,29 @@ export const TOOL_DEFS = [
     },
   },
   {
+    name: "unpin_message",
+    scope: "telegram:manage",
+    description: "Unpin one specific message in a chat (unpinChatMessage). A message_id is required so this tool never unpins every message. Requires confirm: true.",
+    inputSchema: z.object({
+      chat_id: chatIdSchema,
+      message_id: z.number().int().positive(),
+      confirm: z.boolean(),
+    }),
+    async handler(env, auth, args, fetchFn) {
+      const confirmError = requireConfirm(args);
+      if (confirmError) return errorResult(confirmError);
+      try {
+        await telegramRequest(env, "unpinChatMessage", {
+          chat_id: args.chat_id,
+          message_id: args.message_id,
+        }, fetchFn);
+        return textResult("Message unpinned successfully.");
+      } catch (error) {
+        return errorResult("Message was not unpinned: " + error.message);
+      }
+    },
+  },
+  {
     name: "set_webhook",
     scope: "telegram:admin",
     description: "Set the Telegram webhook URL (setWebhook). Requires confirm: true. The URL must be HTTPS and must point at this Worker's /webhook/telegram route. The webhook secret is configured as a Worker secret and is never returned by any tool.",

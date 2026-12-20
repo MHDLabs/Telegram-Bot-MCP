@@ -1,6 +1,6 @@
 # MCP tools
 
-The MCP server exposes exactly **32 typed tools** over Streamable HTTP at
+The MCP server exposes exactly **33 typed tools** over Streamable HTTP at
 `/mcp`. Every request must carry a valid OAuth access token bound to the
 `{origin}/mcp` audience, an active grant, and the scope listed for the tool.
 Scope checks run server-side in `executeTool` before any Telegram call.
@@ -57,6 +57,7 @@ user who has not started it.
 | `edit_message_reply_markup` | `editMessageReplyMarkup` | Replace or remove an inline keyboard. |
 | `delete_message` | `deleteMessage` | Delete a message. |
 | `pin_message` | `pinChatMessage` | Pin a message; bot permissions apply. |
+| `unpin_message` | `unpinChatMessage` | Unpin one specific message by required message ID; does not unpin all messages. |
 
 ## Admin tools — scope `telegram:admin`, `confirm: true` required
 
