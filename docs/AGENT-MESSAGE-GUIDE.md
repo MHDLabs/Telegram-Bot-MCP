@@ -51,3 +51,14 @@ The official bot Rich Message method does not require the bot owner to buy a per
 ## Capability caveat
 
 Available structures depend on the Bot API version and the receiving Telegram client. The agent must not invent support for a feature that the connected server does not advertise.
+
+
+## Rich Messages in practice
+
+Use `send_rich_message` when an agent needs to deliver a self-contained, structured message rather than a short chat reply. The tool calls Telegram's official `sendRichMessage` Bot API method and accepts Telegram Rich HTML in the `html` field. Set `is_rtl=true` for Persian and other right-to-left content.
+
+Supported structures include headings, paragraphs, ordered and unordered lists, tables, block quotations, collapsible details, formatted code, links, date/time elements, formulas and supported rich buttons. This makes Rich Messages useful for AI-generated reports, summaries, tutorials, structured announcements and long-form answers that benefit from hierarchy and readable layout.
+
+The Rich Message body is limited to 32,768 Unicode code points. Telegram Rich HTML is not browser HTML: CSS and JavaScript are not supported. Keep tables concise and do not assume every Telegram client renders every element identically.
+
+The official bot Rich Message method does not require the bot owner to buy a personal Telegram Premium subscription. This is not a bypass for all Premium-only features: custom emoji and other separately restricted Telegram features remain subject to Telegram's platform rules.
