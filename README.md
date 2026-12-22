@@ -1,5 +1,7 @@
 # Telegram Bot MCP
 
+[![M8ven Score](https://m8ven.ai/badge/mcp/mhdlabs/telegram-bot-mcp)](https://m8ven.ai/mcp/mhdlabs/telegram-bot-mcp?s=readme)
+
 A personal MCP server that turns a Telegram bot into an actionable tool for AI agents. Agents can send messages to private chats and channels the bot can access, use Telegram Rich Messages, manage media and interact with Telegram through 33 scoped tools. Built on Cloudflare Workers + D1.
 
 **MIT · Node.js 22+ · Cloudflare Workers + D1**
