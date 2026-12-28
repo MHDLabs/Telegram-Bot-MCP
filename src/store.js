@@ -462,6 +462,83 @@ export async function listUpdates(db, limit = 100) {
   return result.results ?? [];
 }
 
+
+const MESSAGE_RETENTION_SECONDS = 30 * 24 * 60 * 60;
+
+export async function getTelegramMessage(db, chatId, messageId) {
+  return db.prepare(
+    "SELECT * FROM telegram_messages WHERE chat_id = ? AND message_id = ? AND expires_at > ?",
+  ).bind(String(chatId), Number(messageId), Math.floor(Date.now() / 1000)).first();
+}
+
+export async function findTelegramMessageByFileId(db, fileId) {
+  return db.prepare(
+    "SELECT * FROM telegram_messages WHERE file_id = ? AND expires_at > ? ORDER BY updated_at DESC LIMIT 1",
+  ).bind(String(fileId), Math.floor(Date.now() / 1000)).first();
+}
+
+export async function listArchivedMessages(db, chatId, limit = 50, offset = 0) {
+  const result = await db.prepare(
+    "SELECT chat_id, message_id, chat_type, message_date, edit_date, text, caption, media_type, file_id, revision, source, updated_at FROM telegram_messages WHERE chat_id = ? AND expires_at > ? ORDER BY message_id DESC LIMIT ? OFFSET ?",
+  ).bind(String(chatId), Math.floor(Date.now() / 1000), limit, offset).all();
+  return result.results ?? [];
+}
+
+export async function upsertTelegramMessage(db, message, now, source = "webhook") {
+  const chatId = String(message.chat_id);
+  const messageId = Number(message.message_id);
+  const contentJson = JSON.stringify(message.content ?? {});
+  const existing = await db.prepare(
+    "SELECT content_json, revision, created_at FROM telegram_messages WHERE chat_id = ? AND message_id = ?",
+  ).bind(chatId, messageId).first();
+  const expiresAt = now + MESSAGE_RETENTION_SECONDS;
+  if (!existing) {
+    await db.prepare(
+      "INSERT INTO telegram_messages (chat_id, message_id, chat_type, message_date, edit_date, from_user_id, text, caption, content_json, file_id, file_unique_id, media_type, revision, source, created_at, updated_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)",
+    ).bind(chatId, messageId, message.chat_type ?? null, message.message_date ?? null,
+      message.edit_date ?? null, message.from_user_id ?? null, message.text ?? null,
+      message.caption ?? null, contentJson, message.file_id ?? null,
+      message.file_unique_id ?? null, message.media_type ?? null, source, now, now, expiresAt).run();
+    return { revision: 1, changed: true };
+  }
+  if (existing.content_json === contentJson) {
+    await db.prepare(
+      "UPDATE telegram_messages SET updated_at = ?, expires_at = ?, source = ? WHERE chat_id = ? AND message_id = ?",
+    ).bind(now, expiresAt, source, chatId, messageId).run();
+    return { revision: existing.revision, changed: false };
+  }
+  const nextRevision = Number(existing.revision) + 1;
+  await db.batch([
+    db.prepare(
+      "INSERT OR IGNORE INTO telegram_message_versions (chat_id, message_id, revision, content_json, snapshot_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)",
+    ).bind(chatId, messageId, existing.revision, existing.content_json, now, expiresAt),
+    db.prepare(
+      "UPDATE telegram_messages SET chat_type = ?, message_date = ?, edit_date = ?, from_user_id = ?, text = ?, caption = ?, content_json = ?, file_id = ?, file_unique_id = ?, media_type = ?, revision = ?, source = ?, updated_at = ?, expires_at = ? WHERE chat_id = ? AND message_id = ?",
+    ).bind(message.chat_type ?? null, message.message_date ?? null, message.edit_date ?? null,
+      message.from_user_id ?? null, message.text ?? null, message.caption ?? null, contentJson,
+      message.file_id ?? null, message.file_unique_id ?? null, message.media_type ?? null,
+      nextRevision, source, now, expiresAt, chatId, messageId),
+  ]);
+  return { revision: nextRevision, changed: true };
+}
+
+export async function recordTelegramMessageVersion(db, chatId, messageId, now) {
+  const current = await getTelegramMessage(db, chatId, messageId);
+  if (!current) return null;
+  await db.prepare(
+    "INSERT OR IGNORE INTO telegram_message_versions (chat_id, message_id, revision, content_json, snapshot_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)",
+  ).bind(String(chatId), Number(messageId), current.revision, current.content_json, now,
+    now + MESSAGE_RETENTION_SECONDS).run();
+  return current;
+}
+
+export async function listTelegramMessageVersions(db, chatId, messageId, limit = 20) {
+  const result = await db.prepare(
+    "SELECT revision, content_json, snapshot_at, expires_at FROM telegram_message_versions WHERE chat_id = ? AND message_id = ? ORDER BY revision DESC LIMIT ?",
+  ).bind(String(chatId), Number(messageId), limit).all();
+  return result.results ?? [];
+}
+
 export async function deleteObservedData(db) {
   await db.prepare("DELETE FROM telegram_callback_queries").run();
   await db.prepare("DELETE FROM telegram_updates").run();
@@ -510,6 +587,8 @@ export async function cleanupExpired(db, now) {
     ["DELETE FROM audit_events WHERE created_at < ?", [now - 7776000]],
     ["DELETE FROM telegram_callback_queries WHERE received_at < ?", [now - 86400]],
     ["DELETE FROM telegram_updates WHERE received_at < ?", [now - 2592000]],
+    ["DELETE FROM telegram_message_versions WHERE expires_at <= ?", [now]],
+    ["DELETE FROM telegram_messages WHERE expires_at <= ?", [now]],
     ["DELETE FROM telegram_chats WHERE last_seen_at < ?", [now - 15552000]],
     ["DELETE FROM telegram_contacts WHERE last_seen_at < ?", [now - 15552000]],
     ["DELETE FROM oauth_grants WHERE revoked_at IS NOT NULL AND revoked_at < ? AND NOT EXISTS (SELECT 1 FROM oauth_access_tokens t WHERE t.grant_id = oauth_grants.id) AND NOT EXISTS (SELECT 1 FROM oauth_refresh_tokens t WHERE t.grant_id = oauth_grants.id) AND NOT EXISTS (SELECT 1 FROM oauth_authorization_codes c WHERE c.grant_id = oauth_grants.id)", [now - 7776000]],

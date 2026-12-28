@@ -9,7 +9,7 @@ import { telegramRequest } from "./telegram.js";
 import {
   claimTelegramUpdate, completeTelegramUpdate, failTelegramUpdate,
   getTelegramUpdate, insertTelegramUpdate, logWebhookUpdate, recordCallbackQuery,
-  upsertChat, upsertContact,
+  upsertChat, upsertContact, upsertTelegramMessage,
 } from "./store.js";
 
 export const MAX_WEBHOOK_BYTES = 256 * 1024;
@@ -117,6 +117,72 @@ export async function handleWebhookSetup(request, env) {
   }
 }
 
+
+function messageArchiveRecord(message) {
+  if (!message?.chat || !Number.isInteger(message.message_id)) return null;
+  const mediaTypes = ["video", "animation", "document", "audio", "voice", "video_note", "sticker"];
+  let mediaType = null;
+  let media = null;
+  if (Array.isArray(message.photo) && message.photo.length) {
+    mediaType = "photo";
+    media = [...message.photo].sort((a, b) => (b.file_size ?? 0) - (a.file_size ?? 0)).at(-1);
+  } else {
+    for (const key of mediaTypes) {
+      if (message[key] && typeof message[key] === "object") {
+        mediaType = key;
+        media = message[key];
+        break;
+      }
+    }
+  }
+  const content = {
+    message_id: message.message_id,
+    chat: {
+      id: message.chat.id,
+      type: message.chat.type ?? null,
+      username: message.chat.username ?? null,
+      title: message.chat.title ?? null,
+    },
+    date: message.date ?? null,
+    edit_date: message.edit_date ?? null,
+    text: message.text ?? null,
+    caption: message.caption ?? null,
+    entities: message.entities ?? null,
+    caption_entities: message.caption_entities ?? null,
+    media_group_id: message.media_group_id ?? null,
+    media_type: mediaType,
+    media: media ? {
+      file_id: media.file_id ?? null,
+      file_unique_id: media.file_unique_id ?? null,
+      file_size: media.file_size ?? null,
+      width: media.width ?? null,
+      height: media.height ?? null,
+      duration: media.duration ?? null,
+      mime_type: media.mime_type ?? null,
+      emoji: media.emoji ?? null,
+      set_name: media.set_name ?? null,
+    } : null,
+    from: message.from ? {
+      id: message.from.id ?? null,
+      username: message.from.username ?? null,
+    } : null,
+  };
+  return {
+    chat_id: String(message.chat.id),
+    message_id: message.message_id,
+    chat_type: message.chat.type ?? null,
+    message_date: message.date ?? null,
+    edit_date: message.edit_date ?? null,
+    from_user_id: message.from?.id !== undefined ? String(message.from.id) : null,
+    text: typeof message.text === "string" ? message.text : null,
+    caption: typeof message.caption === "string" ? message.caption : null,
+    content,
+    file_id: media?.file_id ?? null,
+    file_unique_id: media?.file_unique_id ?? null,
+    media_type: mediaType,
+  };
+}
+
 export async function handleWebhook(request, env) {
   const db = env.DB;
   if (!db) return errorResponse("server_error", 503, "Database is not configured.");
@@ -174,6 +240,13 @@ export async function handleWebhook(request, env) {
       }, now);
     }
     for (const user of users) await persistUser(db, user, now);
+    const message = update.message ?? update.edited_message ?? update.channel_post ??
+      update.edited_channel_post ?? update.business_message ?? update.edited_business_message ??
+      update.guest_message ?? null;
+    const archiveRecord = messageArchiveRecord(message);
+    if (archiveRecord) {
+      await upsertTelegramMessage(db, archiveRecord, now, type);
+    }
     // Callback telemetry is only used for MCP-originated callbacks. OAuth
     // consent and bot-menu callbacks must not depend on this optional write.
     if (type === "callback_query" &&
