@@ -1,6 +1,6 @@
 # MCP tools
 
-The MCP server exposes exactly **33 typed tools** over Streamable HTTP at
+The MCP server exposes exactly **39 typed tools** over Streamable HTTP at
 `/mcp`. Every request must carry a valid OAuth access token bound to the
 `{origin}/mcp` audience, an active grant, and the scope listed for the tool.
 Scope checks run server-side in `executeTool` before any Telegram call.
@@ -16,6 +16,12 @@ arguments. Without it, the call fails and nothing is sent or changed.
 | `get_bot_info` | `getMe` | Bot identity. |
 | `get_webhook_info` | `getWebhookInfo` | Webhook status without exposing the URL or secret. |
 | `get_chat_info` | `getChat` | Chat metadata for a numeric chat ID. |
+| `list_archived_messages` | D1 | Paginated messages observed in one numeric chat during the 30-day local retention window. |
+| `get_archived_message` | D1 | Read one archived message and its stored content metadata. |
+| `find_archived_message_by_file_id` | D1 | Find the latest archived message referencing a reusable Telegram media `file_id`. |
+| `list_archived_message_versions` | D1 | List retained pre-edit snapshots for one archived message. |
+| `resolve_username_to_id` | Telegram `getChat` + D1 | Resolve public channel/supergroup usernames or exact previously observed usernames. |
+| `list_public_channel_posts` | Public `t.me/s` preview | Read recent public channel post previews without bot membership. |
 | `get_chat_member_count` | `getChatMemberCount` | Chat member count. |
 | `list_observed_chats` | D1 | Paginated chats observed through webhook updates. |
 | `search_observed_contacts` | D1 | Paginated observed contacts searchable by ID, name or username; not a global directory. |
@@ -68,6 +74,8 @@ user who has not started it.
 
 ## Key constraints
 
+- The local message archive stores messages delivered through supported webhook updates and messages sent/edited through this MCP server for 30 days. It is not complete Telegram history.
+- `list_archived_messages` is restricted to one explicit numeric chat ID and uses bounded pagination; it returns metadata/text fields, not raw webhook payloads.
 - Media file-ID tools accept Telegram reusable `file_id` values only, not
   `file_unique_id`, URLs or arbitrary paths. The file ID must be valid for
   this bot.

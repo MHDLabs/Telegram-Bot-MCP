@@ -8,7 +8,7 @@ import { telegramRequest, telegramUpload, telegramDownload, validateFileId, deco
 import { validateRichMessageHtml, validateTelegramCaption, validateTelegramText } from "./validation.js";
 import { hasScope } from "./oauth.js";
 import { nowSeconds } from "./db.js";
-import { checkRateLimit, listChats, listContacts, listPendingCallbackQueries, markCallbackQueryAnswered, getTelegramMessage, findTelegramMessageByFileId, listTelegramMessageVersions, findObservedUsername } from "./store.js";
+import { checkRateLimit, listChats, listContacts, listPendingCallbackQueries, markCallbackQueryAnswered, listArchivedMessages, getTelegramMessage, findTelegramMessageByFileId, listTelegramMessageVersions, findObservedUsername } from "./store.js";
 import { createMessageReview } from "./message-review.js";
 import { fetchPublicChannelPosts } from "./public-channel.js";
 
@@ -301,6 +301,31 @@ export const TOOL_DEFS = [
       } catch (error) {
         return errorResult("Could not read chat: " + error.message);
       }
+    },
+  },
+  {
+    name: "list_archived_messages",
+    scope: "telegram:read",
+    description: "List messages observed by this bot webhook or sent through this MCP server in one numeric chat. Results are limited to the 30-day local archive; this is not Telegram chat-history access.",
+    inputSchema: z.object({
+      chat_id: chatIdSchema,
+      limit: z.number().int().min(1).max(100).optional(),
+      offset: z.number().int().min(0).max(10000).optional(),
+    }),
+    async handler(env, auth, args) {
+      const limit = args.limit ?? 50;
+      const offset = args.offset ?? 0;
+      const rows = await listArchivedMessages(env.DB, args.chat_id, limit + 1, offset);
+      const hasMore = rows.length > limit;
+      const messages = hasMore ? rows.slice(0, limit) : rows;
+      return textResult(JSON.stringify({
+        chat_id: args.chat_id,
+        messages,
+        limit,
+        offset,
+        has_more: hasMore,
+        next_offset: hasMore ? offset + messages.length : null,
+      }));
     },
   },
   {

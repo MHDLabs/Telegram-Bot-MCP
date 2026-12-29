@@ -58,11 +58,11 @@ async function seedArchivedMessage(env, chatId = "456", messageId = 10) {
 
 
 test("the tool set has 38 typed tools with declared scopes", () => {
-  assert.equal(TOOL_DEFS.length, 38);
+  assert.equal(TOOL_DEFS.length, 39);
   const names = new Set(TOOL_DEFS.map((d) => d.name));
   for (const expected of [
     "get_bot_info", "get_webhook_info", "get_chat_info",
-    "get_archived_message", "find_archived_message_by_file_id", "list_archived_message_versions",
+    "list_archived_messages", "get_archived_message", "find_archived_message_by_file_id", "list_archived_message_versions",
     "resolve_username_to_id", "list_public_channel_posts", "get_chat_member_count",
     "list_observed_chats", "search_observed_contacts", "send_message", "send_rich_message", "send_photo",
     "send_video", "send_document", "send_location", "send_poll", "forward_message",
@@ -74,6 +74,50 @@ test("the tool set has 38 typed tools with declared scopes", () => {
     assert.ok(names.has(expected), "missing tool " + expected);
   }
   assert.ok(TOOL_DEFS.every((d) => d.scope && d.inputSchema));
+});
+
+test("list_archived_messages returns bounded chat-scoped pages from the 30-day archive", async () => {
+  clearRateLimits();
+  const env = await testEnv();
+  for (const messageId of [10, 11, 12, 13]) {
+    await seedArchivedMessage(env, "456", messageId);
+  }
+  await seedArchivedMessage(env, "789", 99);
+  const calls = [];
+
+  const first = await executeTool("list_archived_messages", env, readAuth, {
+    chat_id: "456", limit: 2,
+  }, telegramStub(calls));
+  assert.equal(first.isError, undefined, first.content?.[0]?.text);
+  const firstPage = JSON.parse(first.content[0].text);
+  assert.deepEqual(firstPage.messages.map((item) => item.message_id), [13, 12]);
+  assert.equal(firstPage.chat_id, "456");
+  assert.equal(firstPage.has_more, true);
+  assert.equal(firstPage.next_offset, 2);
+  assert.equal("content_json" in firstPage.messages[0], false);
+
+  const second = await executeTool("list_archived_messages", env, readAuth, {
+    chat_id: "456", limit: 2, offset: firstPage.next_offset,
+  }, telegramStub(calls));
+  assert.equal(second.isError, undefined, second.content?.[0]?.text);
+  const secondPage = JSON.parse(second.content[0].text);
+  assert.deepEqual(secondPage.messages.map((item) => item.message_id), [11, 10]);
+  assert.equal(secondPage.has_more, false);
+  assert.equal(secondPage.next_offset, null);
+
+  const denied = await executeTool("list_archived_messages", env, manageAuth, {
+    chat_id: "456",
+  }, telegramStub(calls));
+  assert.equal(denied.isError, true);
+  assert.match(denied.content[0].text, /telegram:read/u);
+
+  const invalid = await executeTool("list_archived_messages", env, readAuth, {
+    chat_id: "456", limit: 101,
+  }, telegramStub(calls));
+  assert.equal(invalid.isError, true);
+  assert.match(invalid.content[0].text, /limit/u);
+  assert.equal(calls.length, 0);
+  env.DB.close();
 });
 
 test("read-only scope cannot send, and send scope cannot manage", async () => {
