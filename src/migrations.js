@@ -294,3 +294,6 @@ CREATE TABLE IF NOT EXISTS message_review_upload_chunks (
   created_at INTEGER NOT NULL,
   PRIMARY KEY (token_hash, upload_index, chunk_index)
 );`;
+
+export const MIGRATION_11_SQL = `-- 0011: record when a browser review is awaiting the registered Telegram admin.
+ALTER TABLE message_review_requests ADD COLUMN admin_requested_at INTEGER;`;

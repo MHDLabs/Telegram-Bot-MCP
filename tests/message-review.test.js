@@ -876,7 +876,8 @@ test("browser review token only queues a request; only the registered Telegram a
   assert.equal((await queued.json()).status, "awaiting_admin");
   const tokenHash = await sha256Hex(token);
   let row = await getMessageReviewRequest(env.DB, tokenHash, false);
-  assert.equal(row.status, "awaiting_admin");
+  assert.equal(row.status, "pending");
+  assert.notEqual(row.admin_requested_at, null);
   assert.equal(deliveries, 0);
 
   const adminAction = await env.DB.prepare(
@@ -893,7 +894,8 @@ test("browser review token only queues a request; only the registered Telegram a
     },
   });
   row = await getMessageReviewRequest(env.DB, tokenHash, false);
-  assert.equal(row.status, "awaiting_admin");
+  assert.equal(row.status, "pending");
+  assert.notEqual(row.admin_requested_at, null);
   assert.equal(deliveries, 0);
 
   await handleBotUpdate(env.DB, env, {

@@ -560,8 +560,8 @@ test("copy and edit tools create previews from locally archived messages", async
   const editTokenHash = await sha256Hex(editReview.token);
   await seedTelegramAdmin(env, "777", "888");
   await env.DB.prepare(
-    "UPDATE message_review_requests SET status = 'awaiting_admin' WHERE token_hash = ?",
-  ).bind(editTokenHash).run();
+    "UPDATE message_review_requests SET admin_requested_at = ? WHERE token_hash = ?",
+  ).bind(Math.floor(Date.now() / 1000), editTokenHash).run();
   const release = await handleMessageReviewAdminDecision(
     env.DB, env, editTokenHash, "reject", { chatId: "777", userId: "888" },
   );

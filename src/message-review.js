@@ -192,7 +192,7 @@ export function messageReviewPage(row, token) {
       : payload.edit ? keyboardPreview(payload.edit.original_reply_markup, "دکمه‌های پیشنهادی") : "") +
     '</div></section>';
   const safeToken = JSON.stringify(token);
-  const decisionControls = row.status === "pending"
+  const decisionControls = row.status === "pending" && row.admin_requested_at == null
     ? '<label for="feedback" class="meta">توضیح برای مدیر (اختیاری)</label>' +
       '<textarea id="feedback" maxlength="1000" placeholder="توضیح یا نکته‌ای برای مدیر بنویس…"></textarea>' +
       '<div class="actions"><button id="approve">درخواست تأیید و اجرا</button>' +
@@ -384,7 +384,7 @@ export async function handleMessageReviewMedia(request, env, token, mediaIndex) 
   const tokenHash = await sha256Hex(token);
   const row = await getMessageReviewRequest(env.DB, tokenHash);
   const now = nowSeconds();
-  if (!row || !["pending", "awaiting_admin"].includes(row.status) || row.expires_at <= now) {
+  if (!row || row.status !== "pending" || row.expires_at <= now) {
     if (row?.status === "pending" && row.expires_at <= now) {
       await finishMessageReviewRequest(env.DB, tokenHash, "expired", now);
       await releaseReviewEditLock(env.DB, row, tokenHash).catch(() => {});
@@ -582,7 +582,7 @@ export async function handleMessageReviewAdminDecision(db, env, tokenHash, decis
 
   const row = await getMessageReviewRequest(db, tokenHash, false);
   const now = nowSeconds();
-  if (!row || row.status !== "awaiting_admin" || row.expires_at <= now) {
+  if (!row || row.status !== "pending" || row.admin_requested_at == null || row.expires_at <= now) {
     await deleteMessageReviewMenuActions(db, tokenHash).catch(() => {});
     return { status: "expired", message: "این درخواست منقضی شده یا قبلاً تعیین تکلیف شده است." };
   }
@@ -759,7 +759,7 @@ export async function handleMessageReview(request, env, token, decision = false)
   if (!row) return new Response("Not found.", { status: 404, headers: { "cache-control": "no-store" } });
 
   const now = nowSeconds();
-  const reviewIsOpen = row.status === "pending" || row.status === "awaiting_admin";
+  const reviewIsOpen = row.status === "pending";
   if (row.expires_at <= now && reviewIsOpen) {
     await finishMessageReviewRequest(db, tokenHash, "expired", now);
     await releaseReviewEditLock(db, row, tokenHash).catch(() => {});
@@ -842,7 +842,7 @@ export async function handleMessageReview(request, env, token, decision = false)
       status: 400, headers: { "content-type": "application/json", "cache-control": "no-store" },
     });
   }
-  if (row.status !== "pending" || row.expires_at <= now) {
+  if (row.status !== "pending" || row.admin_requested_at != null || row.expires_at <= now) {
     return new Response(JSON.stringify({ error: "conflict", error_description: "This review request has already expired or has a decision pending." }), {
       status: 409, headers: { "content-type": "application/json", "cache-control": "no-store" },
     });
