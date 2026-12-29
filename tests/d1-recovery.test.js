@@ -299,7 +299,7 @@ test("restore verifies a checksum and imports only into an empty non-production 
   assert.equal(restored.targetDatabase.id, TARGET_ID);
   assert.equal(restored.tableCount, 2);
   assert.equal(restored.indexCount, 1);
-  assert.deepEqual(restored.rowCounts, { _migrations: "10", oauth_clients: "2" });
+  assert.deepEqual(restored.rowCounts, { _migrations: "11", oauth_clients: "2" });
   assert.ok(f.calls.some((args) => args[1] === "execute" && args.includes("--file") && args.includes("--remote")));
 });
 
