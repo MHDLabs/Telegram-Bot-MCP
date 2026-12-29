@@ -628,6 +628,7 @@ export async function cleanupExpired(db, now) {
     ["DELETE FROM telegram_callback_queries WHERE received_at < ?", [now - 86400]],
     ["DELETE FROM telegram_updates WHERE received_at < ?", [now - 2592000]],
     ["DELETE FROM telegram_message_versions WHERE expires_at <= ?", [now]],
+    ["DELETE FROM message_review_requests WHERE expires_at <= ? OR (status IN ('approved', 'rejected', 'changes_requested', 'failed', 'expired') AND decided_at < ?)", [now, now - 86400]],
     ["DELETE FROM telegram_messages WHERE expires_at <= ?", [now]],
     ["DELETE FROM telegram_chats WHERE last_seen_at < ?", [now - 15552000]],
     ["DELETE FROM telegram_contacts WHERE last_seen_at < ?", [now - 15552000]],

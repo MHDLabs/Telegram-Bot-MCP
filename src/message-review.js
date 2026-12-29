@@ -1,6 +1,6 @@
 import { randomToken, sha256Hex } from "./crypto.js";
 import { escapeHtml } from "./http.js";
-import { telegramRequest } from "./telegram.js";
+import { telegramRequest, telegramUpload } from "./telegram.js";
 import {
   claimMessageReviewRequest,
   createMessageReviewRequest,
@@ -247,20 +247,38 @@ export async function handleMessageReview(request, env, token, decision = false)
       }
       await recordTelegramMessageVersion(db,payload.edit.chat_id,payload.edit.message_id,now);
     }
-    const result = await telegramRequest(env,payload.telegram.method,payload.telegram.payload,env.__telegramFetch??fetch);
+    let result;
+    if (payload.telegram.upload) {
+      const upload = payload.telegram.upload;
+      let binary;
+      try { binary = atob(upload.content_base64); } catch { throw new Error("Stored upload payload is invalid."); }
+      if (binary.length > 8 * 1024 * 1024) throw new Error("Stored upload exceeds the 8 MiB limit.");
+      const bytes = new Uint8Array(binary.length);
+      for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+      result = await telegramUpload(env,payload.telegram.method,payload.telegram.payload,{
+        bytes,filename:upload.filename,contentType:upload.content_type,
+      },env.__telegramFetch??fetch);
+    } else {
+      result = await telegramRequest(env,payload.telegram.method,payload.telegram.payload,env.__telegramFetch??fetch);
+    }
     if (result?.chat?.id !== undefined && Number.isInteger(result.message_id)) {
       await upsertTelegramMessage(db,archiveMessage(result),now,"mcp");
     } else if (oldRecord && payload.edit) {
       let content = {};
       try { content=JSON.parse(oldRecord.content_json); } catch {}
-      const next = {...content, ...(payload.edit.field==="text" ? {text:payload.edit.new_value,caption:null} : {caption:payload.edit.new_value, text:null}), edit_date:now};
       const nextMessage = {
         chat:{id:Number(oldRecord.chat_id),type:oldRecord.chat_type},
         message_id:oldRecord.message_id,date:oldRecord.message_date,edit_date:now,
-        text:payload.edit.field==="text"?payload.edit.new_value:null,
-        caption:payload.edit.field==="caption"?payload.edit.new_value:null,
+        text:payload.edit.field==="text"?payload.edit.new_value:oldRecord.text,
+        caption:payload.edit.field==="caption"?payload.edit.new_value:oldRecord.caption,
+        reply_markup:payload.edit.field==="markup"?payload.edit.new_value:content.reply_markup,
       };
-      nextMessage[oldRecord.media_type] = content.media ? {file_id:content.media.file_id,file_unique_id:content.media.file_unique_id} : undefined;
+      if (oldRecord.media_type && content.media) {
+        nextMessage[oldRecord.media_type] = {
+          file_id:content.media.file_id,file_unique_id:content.media.file_unique_id,
+          file_size:content.media.file_size,width:content.media.width,height:content.media.height,
+        };
+      }
       await upsertTelegramMessage(db,archiveMessage(nextMessage),now,"mcp_edit");
     }
     const resultSummary = {message_id:result?.message_id??payload.edit?.message_id??null,chat_id:payload.telegram.payload.chat_id};

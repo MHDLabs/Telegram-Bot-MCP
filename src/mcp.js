@@ -8,12 +8,12 @@ import { telegramRequest, telegramUpload, telegramDownload, validateFileId } fro
 import { validateRichMessageHtml, validateTelegramCaption, validateTelegramText } from "./validation.js";
 import { hasScope } from "./oauth.js";
 import { nowSeconds } from "./db.js";
-import { checkRateLimit, listChats, listContacts, listPendingCallbackQueries, markCallbackQueryAnswered } from "./store.js";
+import { checkRateLimit, listChats, listContacts, listPendingCallbackQueries, markCallbackQueryAnswered, getTelegramMessage, findTelegramMessageByFileId, listTelegramMessageVersions, findObservedUsername } from "./store.js";
+import { createMessageReview } from "./message-review.js";
+import { fetchPublicChannelPosts } from "./public-channel.js";
 
-const chatIdSchema = z.string().regex(
-  /^-?\d{1,20}$/u,
-  "chat_id must be a numeric Telegram user or chat ID.",
-);
+const chatIdSchema = z.string().regex(/^-?\d{1,20}$/u, "chat_id must be a numeric Telegram user or chat ID.");
+const chatTargetSchema = z.string().refine((value) => /^-?\d{1,20}$/u.test(value) || /^@[A-Za-z0-9_]{5,32}$/u.test(value), "chat_id must be a numeric ID or public channel/supergroup @username.");
 
 const captionSchema = z.string().min(1).refine(
   (value) => Array.from(value).length <= 1024,
@@ -116,6 +116,45 @@ function mediaInputSchema(field) {
   );
 }
 
+async function createReviewResult(env, auth, context, action, scope, telegram, preview, edit = null) {
+  if (!context?.origin) return errorResult("A review origin is not available; no Telegram operation was executed.");
+  try {
+    const review = await createMessageReview(env, auth, context.origin, action, scope, telegram, preview, edit);
+    return textResult(JSON.stringify(review));
+  } catch (error) {
+    return errorResult("Could not create the message review: " + error.message);
+  }
+}
+
+function archivedPreview(row) {
+  let content = {};
+  try { content = JSON.parse(row.content_json); } catch {}
+  return {
+    kind: "text",
+    text: row.text ?? row.caption ?? "(پیام رسانه‌ای بدون متن)",
+    media: row.media_type ? [{ type: row.media_type, file_id: row.file_id ?? "", label: "پیام اصلی" }] : [],
+    original_content: content,
+  };
+}
+
+async function proposeEdit(env, auth, context, args, field, method) {
+  const row = await getTelegramMessage(env.DB, args.chat_id, args.message_id);
+  if (!row) return errorResult("This message is not in the local archive. Safe editing preview requires a stored original message; the Bot API cannot fetch arbitrary message history.");
+  const newValue = field === "text" ? args.text : args.caption;
+  const payload = {
+    chat_id: args.chat_id, message_id: args.message_id,
+    [field]: newValue,
+    ...(args.parse_mode ? { parse_mode: args.parse_mode } : {}),
+    ...(args.reply_markup ? { reply_markup: args.reply_markup } : {}),
+  };
+  return createReviewResult(env, auth, context, method, "telegram:manage",
+    { method, payload },
+    { kind: "text", text: String(newValue ?? ""), media: row.media_type ? [{ type: row.media_type, file_id: row.file_id ?? "", label: "رسانهٔ پیام" }] : [] },
+    { chat_id: args.chat_id, message_id: args.message_id, field,
+      original_text: row.text, original_caption: row.caption,
+      new_value: newValue, original_content_json: row.content_json });
+}
+
 function textResult(text) {
   return { content: [{ type: "text", text }] };
 }
@@ -134,7 +173,7 @@ function requireConfirm(args) {
 // Compatibility helper retained for tests; rate limits now live in D1.
 export function clearRateLimits() {}
 
-async function sendMedia(env, auth, args, method, mediaField, fetchFn) {
+async function sendMedia(env, auth, args, method, mediaField, fetchFn, context = {}) {
   const fileError = validateFileId(args[mediaField]);
   if (fileError) return errorResult(fileError);
   const payload = appendMessageOptions({ chat_id: args.chat_id, [mediaField]: args[mediaField] }, args);
@@ -143,14 +182,10 @@ async function sendMedia(env, auth, args, method, mediaField, fetchFn) {
     if (captionError) return errorResult(captionError);
     payload.caption = args.caption;
   }
-  try {
-    const message = await telegramRequest(env, method, payload, fetchFn);
-    return textResult(
-      "Telegram message sent successfully. Message ID: " + message.message_id,
-    );
-  } catch (error) {
-    return errorResult("Message was not sent: " + error.message);
-  }
+  const kind = mediaField === "photo" ? "photo" : mediaField === "video" ? "video" : mediaField === "animation" ? "GIF/animation" : mediaField;
+  return createReviewResult(env, auth, context, "send_" + mediaField, "telegram:send",
+    { method, payload },
+    { kind: "text", text: args.caption ?? "", media: [{ type: kind, file_id: args[mediaField] }] });
 }
 
 export const TOOL_DEFS = [
@@ -197,7 +232,7 @@ export const TOOL_DEFS = [
     name: "get_chat_info",
     scope: "telegram:read",
     description: "Get metadata for a chat by numeric chat ID (getChat). Read-only.",
-    inputSchema: z.object({ chat_id: chatIdSchema }),
+    inputSchema: z.object({ chat_id: chatTargetSchema }),
     async handler(env, auth, args, fetchFn) {
       try {
         const chat = await telegramRequest(env, "getChat", { chat_id: args.chat_id }, fetchFn);
@@ -210,6 +245,96 @@ export const TOOL_DEFS = [
       } catch (error) {
         return errorResult("Could not read chat: " + error.message);
       }
+    },
+  },
+  {
+    name: "get_archived_message",
+    scope: "telegram:read",
+    description: "Read a message previously observed by this bot webhook or sent through this MCP server. Only messages in the 30-day local archive are available; Telegram has no general arbitrary chat history method.",
+    inputSchema: z.object({ chat_id: chatIdSchema, message_id: z.number().int().positive() }),
+    async handler(env, auth, args) {
+      const row = await getTelegramMessage(env.DB,args.chat_id,args.message_id);
+      if (!row) return errorResult("Message not found in the local 30-day archive.");
+      return textResult(JSON.stringify({
+        chat_id:row.chat_id,message_id:row.message_id,text:row.text,caption:row.caption,
+        media_type:row.media_type,file_id:row.file_id,file_unique_id:row.file_unique_id,
+        revision:row.revision,source:row.source,updated_at:row.updated_at,
+        content:JSON.parse(row.content_json),
+      }));
+    },
+  },
+  {
+    name: "find_archived_message_by_file_id",
+    scope: "telegram:read",
+    description: "Find the locally archived message that references this Telegram media file_id and return its text/caption. A file_id identifies a media file, not a message; lookup is through the local archive.",
+    inputSchema: z.object({ file_id: z.string().min(1).max(1024) }),
+    async handler(env, auth, args) {
+      const row = await findTelegramMessageByFileId(env.DB,args.file_id);
+      if (!row) return errorResult("No archived message references this file_id.");
+      return textResult(JSON.stringify({
+        chat_id:row.chat_id,message_id:row.message_id,text:row.text,caption:row.caption,
+        media_type:row.media_type,revision:row.revision,source:row.source,
+        content:JSON.parse(row.content_json),
+      }));
+    },
+  },
+  {
+    name: "list_archived_message_versions",
+    scope: "telegram:read",
+    description: "List stored previous versions of one archived message. Pre-edit snapshots are retained for 30 days.",
+    inputSchema: z.object({
+      chat_id: chatIdSchema,
+      message_id: z.number().int().positive(),
+      limit: z.number().int().min(1).max(50).optional(),
+    }),
+    async handler(env, auth, args) {
+      const rows = await listTelegramMessageVersions(env.DB,args.chat_id,args.message_id,args.limit??20);
+      return textResult(JSON.stringify(rows.map((item)=>({
+        revision:item.revision,snapshot_at:item.snapshot_at,expires_at:item.expires_at,
+        content:JSON.parse(item.content_json),
+      }))));
+    },
+  },
+  {
+    name: "resolve_username_to_id",
+    scope: "telegram:read",
+    description: "Resolve public channel/supergroup usernames via Telegram getChat or look up exact usernames already observed by this bot. Arbitrary user usernames cannot be resolved through Bot API.",
+    inputSchema: z.object({
+      username: z.string().trim().min(5).max(33).regex(/^@?[A-Za-z0-9_]{5,32}$/u),
+    }),
+    async handler(env, auth, args, fetchFn) {
+      const username=args.username.replace(/^@/u,"");
+      try {
+        const chat=await telegramRequest(env,"getChat",{chat_id:"@"+username},fetchFn);
+        return textResult(JSON.stringify({
+          id:String(chat.id),type:chat.type,title:chat.title??null,
+          username:chat.username??username,source:"telegram_getChat",
+        }));
+      } catch {
+        const observed=await findObservedUsername(env.DB,username);
+        if (!observed.length) return errorResult("Not found as a public channel/supergroup and not present in observed contacts. Telegram Bot API cannot resolve arbitrary user usernames.");
+        return textResult(JSON.stringify(observed.map((item)=>({
+          id:String(item.id),type:item.type,username:item.username,title:item.title,
+          source:"observed_webhook",
+        }))));
+      }
+    },
+  },
+  {
+    name: "list_public_channel_posts",
+    scope: "telegram:read",
+    description: "Read recent text and public preview metadata from a public Telegram channel even if the bot is not a member. Uses t.me/s HTML preview, not Bot API; private channels and unavailable previews are not accessible. Returns direct post links.",
+    inputSchema: z.object({
+      channel_username: z.string().trim().min(5).max(32).regex(/^[A-Za-z0-9_]+$/u),
+      limit: z.number().int().min(1).max(20).optional(),
+      before_message_id: z.number().int().positive().optional(),
+    }),
+    async handler(env, auth, args) {
+      try {
+        return textResult(JSON.stringify(await fetchPublicChannelPosts(
+          args.channel_username,{limit:args.limit??20,beforeMessageId:args.before_message_id}
+        )));
+      } catch (error) { return errorResult("Public channel preview failed: "+error.message); }
     },
   },
   {
@@ -284,17 +409,14 @@ export const TOOL_DEFS = [
       parse_mode: z.enum(["HTML"]).optional(),
       ...threadOptions,
     }),
-    async handler(env, auth, args, fetchFn) {
+    async handler(env, auth, args, fetchFn, context = {}) {
       const validationError = validateTelegramText(args.text);
       if (validationError) return errorResult(validationError);
       const payload = appendMessageOptions({ chat_id: args.chat_id, text: args.text }, args);
       if (args.parse_mode) payload.parse_mode = args.parse_mode;
-      try {
-        const message = await telegramRequest(env, "sendMessage", payload, fetchFn);
-        return textResult("Telegram message sent successfully. Message ID: " + message.message_id);
-      } catch (error) {
-        return errorResult("Message was not sent: " + error.message);
-      }
+      return createReviewResult(env, auth, context, "send_message", "telegram:send",
+        { method: "sendMessage", payload },
+        { kind: "text", text: args.text });
     },
   },
   {
@@ -314,21 +436,32 @@ export const TOOL_DEFS = [
       html: z.string().min(1).max(65536),
       is_rtl: z.boolean().optional(),
       skip_entity_detection: z.boolean().optional(),
+      media: z.array(z.object({
+        id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/u),
+        type: z.enum(["photo","video","document","audio","animation","voice"]),
+        file_id: z.string().min(1).max(1024),
+        caption: z.string().max(1024).optional(),
+      })).max(10).optional(),
     }),
-    async handler(env, auth, args, fetchFn) {
+    async handler(env, auth, args, fetchFn, context = {}) {
       const validationError = validateRichMessageHtml(args.html);
       if (validationError) return errorResult(validationError);
       const richMessage = { html: args.html };
       if (args.is_rtl !== undefined) richMessage.is_rtl = args.is_rtl;
-      if (args.skip_entity_detection !== undefined) {
-        richMessage.skip_entity_detection = args.skip_entity_detection;
+      if (args.skip_entity_detection !== undefined) richMessage.skip_entity_detection = args.skip_entity_detection;
+      if (args.media?.length) {
+        richMessage.media = args.media.map((item) => ({
+          id: item.id,
+          media: {
+            type: item.type,
+            media: item.file_id,
+            ...(item.caption ? { caption: item.caption } : {}),
+          },
+        }));
       }
-      try {
-        const message = await telegramRequest(env, "sendRichMessage", { chat_id: args.chat_id, rich_message: richMessage }, fetchFn);
-        return textResult("Telegram Rich Message sent successfully. Message ID: " + message.message_id);
-      } catch (error) {
-        return errorResult("Rich Message was not sent: " + error.message);
-      }
+      return createReviewResult(env, auth, context, "send_rich_message", "telegram:send",
+        { method: "sendRichMessage", payload: { chat_id: args.chat_id, rich_message: richMessage } },
+        { kind: "rich", html: args.html, media: (args.media ?? []).map((item) => ({ type: item.type, label: item.id, file_id: item.file_id })) });
     },
   },
   {
@@ -336,11 +469,11 @@ export const TOOL_DEFS = [
     scope: "telegram:send",
     description: "Send a photo by Telegram file_id to a numeric chat ID (sendPhoto). URLs are not accepted. Only send media the user explicitly requests.",
     inputSchema: mediaInputSchema("photo"),
-    async handler(env, auth, args, fetchFn) {
+    async handler(env, auth, args, fetchFn, context = {}) {
       return sendMedia(env, auth, {
         ...args,
         photo: args.photo ?? args.file_id,
-      }, "sendPhoto", "photo", fetchFn);
+      }, "sendPhoto", "photo", fetchFn, context);
     },
   },
   {
@@ -348,11 +481,11 @@ export const TOOL_DEFS = [
     scope: "telegram:send",
     description: "Send a video by Telegram file_id to a numeric chat ID (sendVideo). URLs are not accepted. Only send media the user explicitly requests.",
     inputSchema: mediaInputSchema("video"),
-    async handler(env, auth, args, fetchFn) {
+    async handler(env, auth, args, fetchFn, context = {}) {
       return sendMedia(env, auth, {
         ...args,
         video: args.video ?? args.file_id,
-      }, "sendVideo", "video", fetchFn);
+      }, "sendVideo", "video", fetchFn, context);
     },
   },
   {
@@ -360,11 +493,11 @@ export const TOOL_DEFS = [
     scope: "telegram:send",
     description: "Send a document by Telegram file_id to a numeric chat ID (sendDocument). URLs are not accepted. Only send files the user explicitly requests.",
     inputSchema: mediaInputSchema("document"),
-    async handler(env, auth, args, fetchFn) {
+    async handler(env, auth, args, fetchFn, context = {}) {
       return sendMedia(env, auth, {
         ...args,
         document: args.document ?? args.file_id,
-      }, "sendDocument", "document", fetchFn);
+      }, "sendDocument", "document", fetchFn, context);
     },
   },
   {
@@ -378,17 +511,13 @@ export const TOOL_DEFS = [
       ...threadOptions,
     }),
     async handler(env, auth, args, fetchFn) {
-      try {
-        const message = await telegramRequest(env, "sendLocation", {
-          chat_id: args.chat_id,
-          latitude: args.latitude,
-          longitude: args.longitude,
-          ...Object.fromEntries(["message_thread_id", "reply_parameters", "reply_markup"].filter((key) => args[key] !== undefined).map((key) => [key, args[key]])),
-        }, fetchFn);
-        return textResult("Location sent successfully. Message ID: " + message.message_id);
-      } catch (error) {
-        return errorResult("Location was not sent: " + error.message);
-      }
+      const payload = {
+        chat_id: args.chat_id, latitude: args.latitude, longitude: args.longitude,
+        ...Object.fromEntries(["message_thread_id", "reply_parameters", "reply_markup"].filter((key) => args[key] !== undefined).map((key) => [key, args[key]])),
+      };
+      return createReviewResult(env, auth, context, "send_location", "telegram:send",
+        { method: "sendLocation", payload },
+        { kind: "text", text: "📍 موقعیت: " + args.latitude + ", " + args.longitude });
     },
   },
   {
@@ -402,17 +531,13 @@ export const TOOL_DEFS = [
       ...threadOptions,
     }),
     async handler(env, auth, args, fetchFn) {
-      try {
-        const message = await telegramRequest(env, "sendPoll", {
-          chat_id: args.chat_id,
-          question: args.question,
-          options: args.options,
-          ...Object.fromEntries(["message_thread_id", "reply_parameters", "reply_markup"].filter((key) => args[key] !== undefined).map((key) => [key, args[key]])),
-        }, fetchFn);
-        return textResult("Poll sent successfully. Message ID: " + message.message_id);
-      } catch (error) {
-        return errorResult("Poll was not sent: " + error.message);
-      }
+      const payload = {
+        chat_id: args.chat_id, question: args.question, options: args.options,
+        ...Object.fromEntries(["message_thread_id", "reply_parameters", "reply_markup"].filter((key) => args[key] !== undefined).map((key) => [key, args[key]])),
+      };
+      return createReviewResult(env, auth, context, "send_poll", "telegram:send",
+        { method: "sendPoll", payload },
+        { kind: "text", text: args.question + "\\n" + args.options.map((item,index)=>(index+1)+". "+item).join("\\n") });
     },
   },
   {
@@ -425,20 +550,30 @@ export const TOOL_DEFS = [
       message_id: z.number().int().positive(),
       message_thread_id: z.number().int().positive().optional(),
     }),
-    async handler(env, auth, args, fetchFn) {
-      try {
-        const message = await telegramRequest(env, "forwardMessage", args, fetchFn);
-        return textResult("Message forwarded successfully. Message ID: " + message.message_id);
-      } catch (error) {
-        return errorResult("Message was not forwarded: " + error.message);
-      }
+    async handler(env, auth, args, fetchFn, context = {}) {
+      const original = await getTelegramMessage(env.DB,args.from_chat_id,args.message_id);
+      if (!original) return errorResult("The source message is not in the local archive, so a safe forwarding preview cannot be generated.");
+      const preview = archivedPreview(original);
+      return createReviewResult(env,auth,context,"forward_message","telegram:send",
+        {method:"forwardMessage",payload:args},
+        {...preview,text:"Forward from "+args.from_chat_id+"\n"+preview.text});
     },
   },
 
-  fileIdTool("send_audio", "sendAudio", "audio", "Send an audio track by Telegram file_id. Supports MP3/M4A, captions, forum topics and reply markup."),
-  fileIdTool("send_voice", "sendVoice", "voice", "Send a voice message by Telegram file_id. Supports OGG/OPUS, MP3 or M4A, captions, forum topics and reply markup."),
-  fileIdTool("send_animation", "sendAnimation", "animation", "Send an animation (GIF or silent MPEG-4) by Telegram file_id, with optional caption and reply options."),
-  fileIdTool("send_sticker", "sendSticker", "sticker", "Send a Telegram sticker by file_id. URLs and arbitrary file paths are not accepted.", false),
+  ...["audio","voice","animation","sticker"].map((kind) =>
+    fileIdTool("send_" + kind, "send" + kind[0].toUpperCase() + kind.slice(1), kind,
+      "Create a Telegram send preview for " + kind + " by reusable file_id. The operation runs only after browser approval.", kind !== "sticker")
+  ).map((tool) => ({ ...tool, handler: async (env, auth, args, fetchFn, context = {}) => {
+    const fileError = validateFileId(args[tool.name.slice(5)] ?? args.file_id);
+    if (fileError) return errorResult(fileError);
+    const field = tool.name.slice(5);
+    const mediaId = args[field] ?? args.file_id;
+    const payload = appendMessageOptions({ chat_id: args.chat_id, [field]: mediaId }, args);
+    if (args.caption) payload.caption = args.caption;
+    return createReviewResult(env, auth, context, tool.name, "telegram:send",
+      { method: "send" + field[0].toUpperCase() + field.slice(1), payload },
+      { kind: "text", text: args.caption ?? "", media: [{ type: field, file_id: mediaId }] });
+  }})),
   {
     name: "send_media_group",
     scope: "telegram:send",
@@ -457,7 +592,7 @@ export const TOOL_DEFS = [
       const types = new Set(value.media.map((item) => item.type));
       return !(types.has("document") && types.size > 1) && !(types.has("audio") && types.size > 1);
     }, { message: "Document and audio albums must contain items of the same type." }),
-    async handler(env, auth, args, fetchFn) {
+    async handler(env, auth, args, fetchFn, context = {}) {
       for (const item of args.media) {
         const error = validateFileId(item.media);
         if (error) return errorResult(error);
@@ -466,11 +601,10 @@ export const TOOL_DEFS = [
           if (captionError) return errorResult(captionError);
         }
       }
-      try {
-        const payload = appendMessageOptions({ chat_id: args.chat_id, media: args.media }, args);
-        const messages = await telegramRequest(env, "sendMediaGroup", payload, fetchFn);
-        return textResult("Media group sent successfully. Message IDs: " + messages.map((item) => item.message_id).join(", "));
-      } catch (error) { return errorResult("Media group was not sent: " + error.message); }
+      const payload = appendMessageOptions({ chat_id: args.chat_id, media: args.media }, args);
+      return createReviewResult(env, auth, context, "send_media_group", "telegram:send",
+        { method: "sendMediaGroup", payload },
+        { kind: "text", text: "پیش‌نمایش آلبوم", media: args.media.map((item) => ({ type: item.type, file_id: item.media, label: item.caption ?? "" })) });
     },
   },
   {
@@ -484,11 +618,13 @@ export const TOOL_DEFS = [
       parse_mode: z.enum(["HTML"]).optional(),
       message_thread_id: z.number().int().positive().optional(),
     }),
-    async handler(env, auth, args, fetchFn) {
-      try {
-        const result = await telegramRequest(env, "copyMessage", args, fetchFn);
-        return textResult("Message copied successfully. New message ID: " + result.message_id);
-      } catch (error) { return errorResult("Message was not copied: " + error.message); }
+    async handler(env, auth, args, fetchFn, context = {}) {
+      const original = await getTelegramMessage(env.DB,args.from_chat_id,args.message_id);
+      if (!original) return errorResult("The source message is not in the local archive, so a safe copy preview cannot be generated.");
+      const preview = archivedPreview(original);
+      return createReviewResult(env,auth,context,"copy_message","telegram:send",
+        {method:"copyMessage",payload:args},
+        {...preview,text:args.caption??preview.text});
     },
   },
   {
@@ -502,14 +638,8 @@ export const TOOL_DEFS = [
       reply_markup: inlineKeyboardSchema.optional(),
       confirm: z.boolean(),
     }),
-    async handler(env, auth, args, fetchFn) {
-      const confirmError = requireConfirm(args);
-      if (confirmError) return errorResult(confirmError);
-      const { confirm, ...payload } = args;
-      try {
-        const result = await telegramRequest(env, "editMessageCaption", payload, fetchFn);
-        return textResult("Message caption edited successfully. Message ID: " + (result?.message_id ?? args.message_id));
-      } catch (error) { return errorResult("Caption was not edited: " + error.message); }
+    async handler(env, auth, args, fetchFn, context = {}) {
+      return proposeEdit(env,auth,context,args,"caption","editMessageCaption");
     },
   },
   {
@@ -521,14 +651,16 @@ export const TOOL_DEFS = [
       reply_markup: z.object({ inline_keyboard: z.array(z.array(inlineKeyboardButtonSchema).max(8)).max(100) }).optional(),
       confirm: z.boolean(),
     }),
-    async handler(env, auth, args, fetchFn) {
-      const confirmError = requireConfirm(args);
-      if (confirmError) return errorResult(confirmError);
-      const { confirm, ...payload } = args;
-      try {
-        const result = await telegramRequest(env, "editMessageReplyMarkup", payload, fetchFn);
-        return textResult("Inline keyboard updated. Message ID: " + (result?.message_id ?? args.message_id));
-      } catch (error) { return errorResult("Inline keyboard was not updated: " + error.message); }
+    async handler(env, auth, args, fetchFn, context = {}) {
+      const row = await getTelegramMessage(env.DB,args.chat_id,args.message_id);
+      if (!row) return errorResult("This message is not in the local archive, so a safe keyboard edit preview cannot be generated.");
+      const payload = {chat_id:args.chat_id,message_id:args.message_id};
+      if (args.reply_markup !== undefined) payload.reply_markup=args.reply_markup;
+      const preview = archivedPreview(row);
+      return createReviewResult(env,auth,context,"edit_message_reply_markup","telegram:manage",
+        {method:"editMessageReplyMarkup",payload},
+        {...preview,text:preview.text+"\n[Inline keyboard changes]"},
+        {chat_id:args.chat_id,message_id:args.message_id,field:"markup",original_content_json:row.content_json,new_value:args.reply_markup});
     },
   },
   {
@@ -603,7 +735,7 @@ export const TOOL_DEFS = [
       reply_parameters: replyParametersSchema.optional(),
       reply_markup: replyMarkupSchema.optional(),
     }),
-    async handler(env, auth, args, fetchFn) {
+    async handler(env, auth, args, fetchFn, context = {}) {
       let binary;
       try { binary = atob(args.content_base64); }
       catch { return errorResult("content_base64 must be valid base64."); }
@@ -614,15 +746,12 @@ export const TOOL_DEFS = [
       for (const key of ["caption", "message_thread_id", "reply_parameters", "reply_markup"]) {
         if (args[key] !== undefined) fields[key] = args[key];
       }
-      try {
-        const message = await telegramUpload(env, "sendDocument", fields, {
-          bytes, filename: args.filename, contentType: args.content_type,
-        }, fetchFn);
-        return textResult("Document uploaded and sent successfully. Message ID: " + message.message_id);
-      } catch (error) { return errorResult("Document upload failed: " + error.message); }
+      return createReviewResult(env, auth, context, "upload_document", "telegram:send",
+        { method: "sendDocument", payload: fields,
+          upload: { filename: args.filename, content_base64: args.content_base64, content_type: args.content_type ?? "application/octet-stream" } },
+        { kind: "text", text: args.caption ?? "فایل سند", media: [{ type: "document", label: args.filename }] });
     },
   },
-  {
     name: "edit_message_text",
     scope: "telegram:manage",
     description: "Edit the text of a message the bot sent (editMessageText). Requires confirm: true.",
@@ -634,20 +763,10 @@ export const TOOL_DEFS = [
       reply_markup: inlineKeyboardSchema.optional(),
       confirm: z.boolean(),
     }),
-    async handler(env, auth, args, fetchFn) {
-      const confirmError = requireConfirm(args);
-      if (confirmError) return errorResult(confirmError);
+    async handler(env, auth, args, fetchFn, context = {}) {
       const validationError = validateTelegramText(args.text);
       if (validationError) return errorResult(validationError);
-      const payload = { chat_id: args.chat_id, message_id: args.message_id, text: args.text };
-      if (args.reply_markup) payload.reply_markup = args.reply_markup;
-      if (args.parse_mode) payload.parse_mode = args.parse_mode;
-      try {
-        const message = await telegramRequest(env, "editMessageText", payload, fetchFn);
-        return textResult("Message edited successfully. Message ID: " + message.message_id);
-      } catch (error) {
-        return errorResult("Message was not edited: " + error.message);
-      }
+      return proposeEdit(env,auth,context,args,"text","editMessageText");
     },
   },
   {
