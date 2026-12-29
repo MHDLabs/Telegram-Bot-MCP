@@ -32,7 +32,7 @@ A criterion is complete only when its implementation, tests and evidence support
 - [ ] Production rollback is verified against a known-good deployment.
 - [ ] A protected GitHub Environment or equivalent approval gate is configured and tested for production deployments.
 - [ ] Main branch protection requires review and passing checks.
-- [ ] Dependency and secret scans complete successfully.
+- [x] Feature-branch `npm audit --audit-level=high` passed on SHA `d20bc1a` with zero reported vulnerabilities. This covers the dependency advisory audit only.\n- [ ] Secret scanning covers current source and relevant Git history without exposing secret values.
 
 ## Telegram administration and OAuth
 
@@ -78,9 +78,9 @@ A criterion is complete only when its implementation, tests and evidence support
 - [ ] Production rollback and recovery are verified against a known-good Worker deployment.
 - [ ] Migration compatibility across Worker rollback boundaries is verified.
 
-## Phase 3 — Real integration
+## Phase 3 — Real integration (deferred until after merge)
 
-- [ ] A supported third-party MCP client completes the full OAuth flow without manual token injection.
+- [ ] After merge, a supported third-party MCP client completes the full OAuth flow without manual token injection.
 - [x] A user-reported live positive-operation matrix covers all 33 tools; details and known limitations are recorded in `EVIDENCE.md`.
 - [ ] A separate per-tool negative-input/insufficient-scope matrix is complete for every tool.
 - [ ] Photo/video `file_id`, albums, upload/download, callback routing, keyboards, replies and forum topics are live-tested where supported.
@@ -95,15 +95,14 @@ A criterion is complete only when its implementation, tests and evidence support
 - [x] A recovery runbook defines approval and production safety checkpoints.
 
 
-## Feature branch progress — archive and Phase 4 recovery
+## Feature branch progress — archive, deployment safeguards and recovery
 
-The following items describe `feat/message-archive-review-ui`, not the immutable published `v2.1.0` release.
+The following items describe `feat/message-archive-review-ui`, not the immutable published `v2.1.0` release. Live verification is intentionally deferred until after merge and separate owner authorization.
 
 - [x] Feature branch exposes 39 typed MCP tools and D1 schema version 10 (migrations `0001`–`0010`).
 - [x] A guarded D1 export utility verifies the configured database ID and pinned Wrangler version, checks ordered migration history, records schema objects/table row counts, exports SQL outside the repository, and writes a SHA-256 manifest with a 14-day retention expiry.
 - [x] A guarded isolated-restore verifier checks the backup hash, source ID, target database name/ID, empty target, migration history, schema objects, row counts and foreign-key integrity; it never deletes a failed target.
-- [x] A recovery runbook documents backup confidentiality, retention, isolated restore and production approval checkpoints.
-- [x] GitHub Actions run 52527123093 passed on Node.js 24.24.0: 150 unit tests and 33 compatibility checks passed, with no failures. The recovery tests used a mocked Wrangler runner.
+- [x] A recovery runbook documents backup confidentiality, retention, isolated restore and production approval checkpoints.\n- [x] D1 deployment validation fails closed: it refuses missing/ambiguous databases, invalid UUIDs and mismatched configured IDs; mocked tests cover these cases without creating a database.\n- [x] The deploy job is restricted to `refs/heads/main`, including manual workflow dispatch; its runtime uses Node.js 24.\n- [x] `package.json` and the lockfile require Node.js `>=24.11.0`.\n- [x] CI runs `npm audit --audit-level=high` before unit and compatibility tests.\n- [x] GitHub Actions run 52549790798 passed on implementation SHA `d20bc1a`: **167 unit tests passed**, **33 compatibility checks passed**, and npm audit reported **0 vulnerabilities**.\n- [x] Branch-only behavior tests cover archive reads, historical `file_id` lookup, message revisions, observed/public username resolution and public-channel preview parsing/request boundaries.\n- [ ] Owner-facing acceptance of 30-day message archive retention and archived inline-keyboard `callback_data` is recorded before release.
 - [ ] A real D1 export and isolated restore have been completed and verified against a non-production Cloudflare database.
 - [ ] A Worker bound to the restored database has passed isolated application smoke tests.
 - [ ] A rollback to a known-good Worker version has been tested with compatible D1 schema.
