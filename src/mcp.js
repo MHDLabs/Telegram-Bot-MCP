@@ -765,6 +765,7 @@ export const TOOL_DEFS = [
         { kind: "text", text: args.caption ?? "فایل سند", media: [{ type: "document", label: args.filename }] });
     },
   },
+  {
     name: "edit_message_text",
     scope: "telegram:manage",
     description: "Edit the text of a message the bot sent (editMessageText). Requires confirm: true.",
