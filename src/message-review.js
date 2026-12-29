@@ -1,6 +1,6 @@
 import { randomToken, sha256Hex } from "./crypto.js";
 import { escapeHtml } from "./http.js";
-import { telegramRequest, telegramUpload, telegramDownload, validateFileId } from "./telegram.js";
+import { telegramRequest, telegramUpload, telegramDownload, validateFileId, decodeBase64Upload, MAX_UPLOAD_BYTES } from "./telegram.js";
 import {
   claimMessageEditLock,
   claimMessageReviewRequest,
@@ -16,6 +16,48 @@ import {
 import { nowSeconds } from "./db.js";
 
 const REVIEW_TTL_SECONDS = 20 * 60;
+const REVIEW_UPLOAD_CHUNK_BYTES = 512 * 1024 - 2;
+
+function encodeUploadChunk(bytes) {
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  }
+  return btoa(binary);
+}
+
+function prepareReviewUploads(payload) {
+  const uploads = payload?.telegram?.uploads;
+  if (!Array.isArray(uploads) || uploads.length === 0) return { payload, uploadChunks: [] };
+
+  const storedPayload = JSON.parse(JSON.stringify(payload));
+  const storedUploads = storedPayload.telegram.uploads;
+  const uploadChunks = [];
+  let totalBytes = 0;
+
+  for (const [uploadIndex, upload] of storedUploads.entries()) {
+    const bytes = decodeBase64Upload(upload.content_base64, MAX_UPLOAD_BYTES);
+    totalBytes += bytes.byteLength;
+    if (totalBytes > MAX_UPLOAD_BYTES) {
+      throw new Error("All files in one review request are limited to 8 MiB combined.");
+    }
+
+    const chunkCount = Math.ceil(bytes.byteLength / REVIEW_UPLOAD_CHUNK_BYTES);
+    delete upload.content_base64;
+    upload.chunk_count = chunkCount;
+    upload.size_bytes = bytes.byteLength;
+
+    for (let offset = 0, chunkIndex = 0; offset < bytes.byteLength;
+      offset += REVIEW_UPLOAD_CHUNK_BYTES, chunkIndex += 1) {
+      uploadChunks.push({
+        uploadIndex,
+        chunkIndex,
+        contentBase64: encodeUploadChunk(bytes.subarray(offset, offset + REVIEW_UPLOAD_CHUNK_BYTES)),
+      });
+    }
+  }
+  return { payload: storedPayload, uploadChunks };
+}
 
 export async function createMessageReview(env, auth, origin, action, requiredScope, telegram, preview, edit = null) {
   if (!env?.DB || !auth?.grantId || !Array.isArray(auth.scopes) || !auth.scopes.includes(requiredScope)) {
@@ -23,6 +65,13 @@ export async function createMessageReview(env, auth, origin, action, requiredSco
   }
   const token = randomToken(32);
   const tokenHash = await sha256Hex(token);
+  let storedPayload;
+  let uploadChunks;
+  try {
+    ({ payload: storedPayload, uploadChunks } = prepareReviewUploads({ telegram, preview, edit }));
+  } catch (error) {
+    throw new Error("Could not prepare review uploads: " + error.message);
+  }
   const createdAt = nowSeconds();
   if (edit) {
     const locked = await claimMessageEditLock(
@@ -37,7 +86,8 @@ export async function createMessageReview(env, auth, origin, action, requiredSco
       grantId: auth.grantId,
       requiredScope,
       action,
-      payload: { telegram, preview, edit },
+      payload: storedPayload,
+      uploadChunks,
       createdAt,
       expiresAt: createdAt + REVIEW_TTL_SECONDS,
     });
@@ -75,7 +125,11 @@ function mediaSummary(preview, token) {
     const type = String(item.type ?? "").toLowerCase();
     const source = "/review/" + encodeURIComponent(token) + "/media/" + index;
     const label = escapeHtml(item.label ?? "پیش‌نمایش رسانه");
-    if (["photo", "image", "sticker"].includes(type)) {
+    if (item.previewable === false) {
+      return '<div class="media">🎞️ <b>' + escapeHtml(type || "media") +
+        '</b><span>' + label + '</span></div>';
+    }
+    if (item.preview_as === "image" || ["photo", "image", "sticker"].includes(type)) {
       return '<figure><img src="' + source + '" alt="' + label + '" loading="lazy"></figure>';
     }
     if (["video", "animation"].includes(type)) {
@@ -294,11 +348,42 @@ export async function handleMessageReviewMedia(request, env, token, mediaIndex) 
   let payload;
   try { payload = JSON.parse(row.payload_json); } catch { payload = null; }
   const item = Array.isArray(payload?.preview?.media) ? payload.preview.media[mediaIndex] : null;
-  if (!item || validateFileId(item.file_id)) return mediaResponseError("Not found.", 404);
+  if (!item) return mediaResponseError("Not found.", 404);
   const type = String(item.type ?? "").toLowerCase();
   const isImage = ["photo", "image", "sticker"].includes(type);
   const isVideo = ["video", "animation"].includes(type);
   if (!isImage && !isVideo) return mediaResponseError("Unsupported media preview.", 415);
+
+  if (Number.isInteger(item.upload_index)) {
+    const upload = payload?.telegram?.uploads?.[item.upload_index];
+    if (!upload || (item.upload_field && item.upload_field !== upload.field) ||
+        typeof upload.content_base64 !== "string") {
+      return mediaResponseError("Not found.", 404);
+    }
+    let bytes;
+    try { bytes = decodeBase64Upload(upload.content_base64, MAX_UPLOAD_BYTES); }
+    catch { return mediaResponseError("Uploaded media is unavailable.", 415); }
+    if (bytes.byteLength > REVIEW_MEDIA_MAX_BYTES) return mediaResponseError("Media exceeds the preview limit.", 413);
+    const contentType = String(upload.content_type ?? "").split(";")[0].trim().toLowerCase();
+    const allowed = isImage
+      ? REVIEW_IMAGE_TYPES.has(contentType)
+      : contentType === "video/mp4" || contentType === "image/gif";
+    if (!allowed) return mediaResponseError("Uploaded media is not previewable.", 415);
+    return new Response(bytes, {
+      status: 200,
+      headers: {
+        "content-type": contentType,
+        "content-length": String(bytes.byteLength),
+        "content-disposition": "inline",
+        "cache-control": "no-store",
+        "cross-origin-resource-policy": "same-origin",
+        "referrer-policy": "no-referrer",
+        "x-content-type-options": "nosniff",
+        "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      },
+    });
+  }
+  if (validateFileId(item.file_id)) return mediaResponseError("Not found.", 404);
 
   try {
     const fetchFn = env.__telegramFetch ?? fetch;
@@ -337,7 +422,7 @@ export async function handleMessageReview(request, env, token, decision = false)
   if (!db) return new Response("Database unavailable.", { status:503 });
   if (!/^[A-Za-z0-9_-]{40,60}$/u.test(token)) return new Response("Not found.", {status:404});
   const tokenHash = await sha256Hex(token);
-  const row = await getMessageReviewRequest(db,tokenHash);
+  const row = await getMessageReviewRequest(db,tokenHash,decision);
   if (!row) return new Response("Not found.",{status:404,headers:{"cache-control":"no-store"}});
   const now = nowSeconds();
   if (row.expires_at <= now && row.status === "pending") {
@@ -424,16 +509,28 @@ export async function handleMessageReview(request, env, token, decision = false)
       await recordTelegramMessageVersion(db,payload.edit.chat_id,payload.edit.message_id,now);
     }
     let result;
-    if (payload.telegram.upload) {
-      const upload = payload.telegram.upload;
-      let binary;
-      try { binary = atob(upload.content_base64); } catch { throw new Error("Stored upload payload is invalid."); }
-      if (binary.length > 8 * 1024 * 1024) throw new Error("Stored upload exceeds the 8 MiB limit.");
-      const bytes = new Uint8Array(binary.length);
-      for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
-      result = await telegramUpload(env,payload.telegram.method,payload.telegram.payload,{
-        bytes,filename:upload.filename,contentType:upload.content_type,
-      },env.__telegramFetch??fetch);
+    if (payload.telegram.upload || payload.telegram.uploads) {
+      const storedUploads = Array.isArray(payload.telegram.uploads)
+        ? payload.telegram.uploads
+        : [{
+            field: payload.telegram.method === "sendDocument" ? "document" : "",
+            ...payload.telegram.upload,
+          }];
+      if (!storedUploads.length || storedUploads.length > 10) throw new Error("Stored upload list is invalid.");
+      const files = [];
+      let totalBytes = 0;
+      for (const upload of storedUploads) {
+        const bytes = decodeBase64Upload(upload.content_base64, MAX_UPLOAD_BYTES);
+        totalBytes += bytes.byteLength;
+        if (totalBytes > MAX_UPLOAD_BYTES) throw new Error("Stored uploads exceed the 8 MiB combined limit.");
+        files.push({
+          field: upload.field,
+          bytes,
+          filename: upload.filename,
+          contentType: upload.content_type,
+        });
+      }
+      result = await telegramUpload(env,payload.telegram.method,payload.telegram.payload,files,env.__telegramFetch??fetch);
     } else {
       result = await telegramRequest(env,payload.telegram.method,payload.telegram.payload,env.__telegramFetch??fetch);
     }

@@ -4,7 +4,7 @@
 // context. Destructive and administrative tools require confirm: true.
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { telegramRequest, telegramUpload, telegramDownload, validateFileId } from "./telegram.js";
+import { telegramRequest, telegramUpload, telegramDownload, validateFileId, decodeBase64Upload, MAX_UPLOAD_BASE64_LENGTH } from "./telegram.js";
 import { validateRichMessageHtml, validateTelegramCaption, validateTelegramText } from "./validation.js";
 import { hasScope } from "./oauth.js";
 import { nowSeconds } from "./db.js";
@@ -78,19 +78,72 @@ function appendMessageOptions(payload, args) {
   return payload;
 }
 
-function fileIdTool(name, method, field, description, allowCaption = true) {
+const uploadBase64Schema = z.string().min(4).max(MAX_UPLOAD_BASE64_LENGTH)
+  .regex(/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/u, "content_base64 must be canonical base64.");
+const uploadFilenameSchema = z.string().min(1).max(128).regex(/^[A-Za-z0-9._ -]+$/u);
+const uploadContentTypeSchema = z.string().min(1).max(100)
+  .regex(/^[A-Za-z0-9!#$&^_.+-]+\/[A-Za-z0-9!#$&^_.+-]+$/u)
+  .transform((value) => value.toLowerCase());
+function mediaUploadMimeAllowed(kind, contentType) {
+  const allowed = {
+    animation: ["image/gif", "video/mp4"],
+    sticker: ["image/webp", "application/x-tgsticker", "video/webm"],
+  };
+  return allowed[kind]?.includes(contentType) ?? false;
+}
+
+function richMediaUploadMimeAllowed(kind, contentType) {
+  const allowed = {
+    photo: ["image/jpeg", "image/png", "image/webp"],
+    video: ["video/mp4"],
+    audio: ["audio/mpeg", "audio/mp4", "audio/ogg", "audio/wav", "audio/flac", "audio/aac"],
+    animation: ["image/gif", "video/mp4"],
+    voice: ["audio/ogg", "audio/mpeg", "audio/mp4"],
+  };
+  if (kind === "document") return true;
+  return allowed[kind]?.includes(contentType) ?? false;
+}
+
+function richMediaPreviewable(kind, contentType) {
+  if (kind === "photo" || kind === "sticker") return ["image/jpeg", "image/png", "image/webp"].includes(contentType);
+  if (kind === "video") return contentType === "video/mp4";
+  if (kind === "animation") return ["image/gif", "video/mp4"].includes(contentType);
+  return false;
+}
+
+function fileIdTool(name, method, field, description, allowCaption = true, allowUpload = false) {
+  const schema = z.object({
+    chat_id: chatIdSchema,
+    [field]: z.string().min(1).max(1024).optional(),
+    file_id: z.string().min(1).max(1024).optional(),
+    caption: allowCaption ? z.string().max(1024).optional() : z.never().optional(),
+    ...threadOptions,
+  });
+  const inputSchema = allowUpload
+    ? schema.extend({
+        filename: uploadFilenameSchema.optional(),
+        content_base64: uploadBase64Schema.optional(),
+        content_type: uploadContentTypeSchema.optional(),
+      }).superRefine((value, ctx) => {
+        const sources = [value[field], value.file_id, value.content_base64].filter((item) => item !== undefined);
+        if (sources.length !== 1) ctx.addIssue({ code: "custom", message: "Provide exactly one Telegram file_id or base64 upload." });
+        if (value.content_base64 !== undefined) {
+          if (!value.filename) ctx.addIssue({ code: "custom", path: ["filename"], message: "filename is required for an upload." });
+          if (!value.content_type) ctx.addIssue({ code: "custom", path: ["content_type"], message: "content_type is required for an upload." });
+          else if (!mediaUploadMimeAllowed(field, value.content_type)) {
+            ctx.addIssue({ code: "custom", path: ["content_type"], message: "Unsupported content_type for this media kind." });
+          }
+        } else if (value.filename !== undefined || value.content_type !== undefined) {
+          ctx.addIssue({ code: "custom", message: "filename and content_type are only valid with content_base64." });
+        }
+      })
+    : schema.refine((value) => Boolean(value[field] || value.file_id), { message: "Provide the media field or file_id." })
+      .refine((value) => !(value[field] && value.file_id), { message: "Provide either the media field or file_id, not both." });
   return {
     name,
     scope: "telegram:send",
     description,
-    inputSchema: z.object({
-      chat_id: chatIdSchema,
-      [field]: z.string().min(1).max(1024).optional(),
-      file_id: z.string().min(1).max(1024).optional(),
-      caption: allowCaption ? z.string().max(1024).optional() : z.never().optional(),
-      ...threadOptions,
-    }).refine((value) => Boolean(value[field] || value.file_id), { message: "Provide the media field or file_id." })
-      .refine((value) => !(value[field] && value.file_id), { message: "Provide either the media field or file_id, not both." }),
+    inputSchema,
     async handler(env, auth, args, fetchFn) {
       const fileId = args[field] ?? args.file_id;
       const fileError = validateFileId(fileId);
@@ -432,7 +485,7 @@ export const TOOL_DEFS = [
       "block quotations, collapsible details, formatted code, links, and supported rich buttons. " +
       "The html field must use Telegram's documented Rich HTML tags; browser HTML, CSS, and " +
       "JavaScript are not supported. Set is_rtl=true for right-to-left content such as Persian. " +
-      "The rich message limit is 32768 Unicode code points. " +
+      "The rich message limit is 32768 Unicode code points. Media items accept a Telegram file_id or a bounded base64 upload; upload bytes are retained only in the 20-minute browser review request and sent only after approval. " +
       "Before calling this tool, ask for the numeric recipient chat ID unless it was explicitly " +
       "provided. Never guess or invent an ID. Only send messages the user explicitly requests.",
     inputSchema: z.object({
@@ -443,9 +496,32 @@ export const TOOL_DEFS = [
       media: z.array(z.object({
         id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/u),
         type: z.enum(["photo","video","document","audio","animation","voice"]),
-        file_id: z.string().min(1).max(1024),
+        file_id: z.string().min(1).max(1024).optional(),
+        filename: uploadFilenameSchema.optional(),
+        content_base64: uploadBase64Schema.optional(),
+        content_type: uploadContentTypeSchema.optional(),
         caption: z.string().max(1024).optional(),
-      })).max(10).optional(),
+      })).max(10).superRefine((items, ctx) => {
+        const ids = new Set();
+        for (const [index, item] of items.entries()) {
+          if (ids.has(item.id)) ctx.addIssue({ code: "custom", path: [index, "id"], message: "Media IDs must be unique." });
+          ids.add(item.id);
+          const hasFileId = item.file_id !== undefined;
+          const hasUpload = item.content_base64 !== undefined;
+          if (Number(hasFileId) + Number(hasUpload) !== 1) {
+            ctx.addIssue({ code: "custom", path: [index], message: "Provide exactly one file_id or base64 upload for each media item." });
+          }
+          if (hasUpload) {
+            if (!item.filename) ctx.addIssue({ code: "custom", path: [index, "filename"], message: "filename is required for an upload." });
+            if (!item.content_type) ctx.addIssue({ code: "custom", path: [index, "content_type"], message: "content_type is required for an upload." });
+            else if (!richMediaUploadMimeAllowed(item.type, item.content_type)) {
+              ctx.addIssue({ code: "custom", path: [index, "content_type"], message: "Unsupported content_type for this rich media type." });
+            }
+          } else if (item.filename !== undefined || item.content_type !== undefined) {
+            ctx.addIssue({ code: "custom", path: [index], message: "filename and content_type are only valid with content_base64." });
+          }
+        }
+      }).optional(),
     }),
     async handler(env, auth, args, fetchFn, context = {}) {
       const validationError = validateRichMessageHtml(args.html);
@@ -453,19 +529,58 @@ export const TOOL_DEFS = [
       const richMessage = { html: args.html };
       if (args.is_rtl !== undefined) richMessage.is_rtl = args.is_rtl;
       if (args.skip_entity_detection !== undefined) richMessage.skip_entity_detection = args.skip_entity_detection;
+      const uploads = [];
+      const previewMedia = [];
+      let totalUploadBytes = 0;
       if (args.media?.length) {
-        richMessage.media = args.media.map((item) => ({
-          id: item.id,
-          media: {
-            type: item.type,
-            media: item.file_id,
-            ...(item.caption ? { caption: item.caption } : {}),
-          },
-        }));
+        for (const item of args.media) {
+          if (item.content_base64 !== undefined) {
+            let bytes;
+            try { bytes = decodeBase64Upload(item.content_base64); }
+            catch (error) { return errorResult(error.message); }
+            totalUploadBytes += bytes.byteLength;
+            if (totalUploadBytes > 8 * 1024 * 1024) return errorResult("All files in one Rich Message are limited to 8 MiB combined.");
+          } else {
+            const fileError = validateFileId(item.file_id);
+            if (fileError) return errorResult(fileError);
+          }
+        }
+        richMessage.media = args.media.map((item) => {
+          let mediaValue = item.file_id;
+          if (item.content_base64 !== undefined) {
+            const field = "rich_" + item.id;
+            const uploadIndex = uploads.length;
+            mediaValue = "attach://" + field;
+            uploads.push({
+              field, filename: item.filename, content_type: item.content_type,
+              content_base64: item.content_base64,
+            });
+            previewMedia.push({
+              type: item.type, label: item.filename,
+              upload_index: uploadIndex, upload_field: field,
+              previewable: richMediaPreviewable(item.type, item.content_type),
+              preview_as: item.content_type === "image/gif" ? "image" : undefined,
+            });
+          } else {
+            previewMedia.push({ type: item.type, label: item.id, file_id: item.file_id });
+          }
+          return {
+            id: item.id,
+            media: {
+              type: item.type,
+              media: mediaValue,
+              ...(item.caption ? { caption: item.caption } : {}),
+            },
+          };
+        });
       }
       return createReviewResult(env, auth, context, "send_rich_message", "telegram:send",
-        { method: "sendRichMessage", payload: { chat_id: args.chat_id, rich_message: richMessage } },
-        { kind: "rich", html: args.html, media: (args.media ?? []).map((item) => ({ type: item.type, label: item.id, file_id: item.file_id })) });
+        {
+          method: "sendRichMessage",
+          payload: { chat_id: args.chat_id, rich_message: richMessage },
+          ...(uploads.length ? { uploads } : {}),
+        },
+        { kind: "rich", html: args.html, media: previewMedia });
     },
   },
   {
@@ -514,7 +629,7 @@ export const TOOL_DEFS = [
       longitude: z.number().min(-180).max(180),
       ...threadOptions,
     }),
-    async handler(env, auth, args, fetchFn) {
+    async handler(env, auth, args, fetchFn, context = {}) {
       const payload = {
         chat_id: args.chat_id, latitude: args.latitude, longitude: args.longitude,
         ...Object.fromEntries(["message_thread_id", "reply_parameters", "reply_markup"].filter((key) => args[key] !== undefined).map((key) => [key, args[key]])),
@@ -534,7 +649,7 @@ export const TOOL_DEFS = [
       options: z.array(z.string().min(1).max(100)).min(2).max(10),
       ...threadOptions,
     }),
-    async handler(env, auth, args, fetchFn) {
+    async handler(env, auth, args, fetchFn, context = {}) {
       const payload = {
         chat_id: args.chat_id, question: args.question, options: args.options,
         ...Object.fromEntries(["message_thread_id", "reply_parameters", "reply_markup"].filter((key) => args[key] !== undefined).map((key) => [key, args[key]])),
@@ -566,16 +681,34 @@ export const TOOL_DEFS = [
 
   ...["audio","voice","animation","sticker"].map((kind) =>
     fileIdTool("send_" + kind, "send" + kind[0].toUpperCase() + kind.slice(1), kind,
-      "Create a Telegram send preview for " + kind + " by reusable file_id. The operation runs only after browser approval.", kind !== "sticker")
+      "Create a Telegram send preview for " + kind + " by reusable file_id or a bounded base64 upload. Upload bytes are held in the D1 review record for the 20-minute approval window and sent only after browser approval.", kind !== "sticker", kind === "animation" || kind === "sticker")
   ).map((tool) => ({ ...tool, handler: async (env, auth, args, fetchFn, context = {}) => {
-    const fileError = validateFileId(args[tool.name.slice(5)] ?? args.file_id);
-    if (fileError) return errorResult(fileError);
     const field = tool.name.slice(5);
+    const method = "send" + field[0].toUpperCase() + field.slice(1);
+    if (args.content_base64 !== undefined) {
+      try { decodeBase64Upload(args.content_base64); }
+      catch (error) { return errorResult(error.message); }
+      const upload = {
+        field, filename: args.filename, content_type: args.content_type,
+        content_base64: args.content_base64,
+      };
+      const payload = appendMessageOptions({ chat_id: args.chat_id, [field]: "attach://" + field }, args);
+      if (args.caption) payload.caption = args.caption;
+      return createReviewResult(env, auth, context, tool.name, "telegram:send",
+        { method, payload, uploads: [upload] },
+        { kind: "text", text: args.caption ?? "", media: [{
+          type: field, label: args.filename, upload_index: 0, upload_field: field,
+          previewable: richMediaPreviewable(field, args.content_type),
+          preview_as: args.content_type === "image/gif" ? "image" : undefined,
+        }], ...(args.reply_markup !== undefined ? { reply_markup: args.reply_markup } : {}) });
+    }
     const mediaId = args[field] ?? args.file_id;
+    const fileError = validateFileId(mediaId);
+    if (fileError) return errorResult(fileError);
     const payload = appendMessageOptions({ chat_id: args.chat_id, [field]: mediaId }, args);
     if (args.caption) payload.caption = args.caption;
     return createReviewResult(env, auth, context, tool.name, "telegram:send",
-      { method: "send" + field[0].toUpperCase() + field.slice(1), payload },
+      { method, payload },
       { kind: "text", text: args.caption ?? "", media: [{ type: field, file_id: mediaId }], ...(args.reply_markup !== undefined ? { reply_markup: args.reply_markup } : {}) });
   }})),
   {
@@ -737,11 +870,11 @@ export const TOOL_DEFS = [
   {
     name: "upload_document",
     scope: "telegram:send",
-    description: "Upload a new document using base64 content and multipart/form-data. Maximum 8 MiB. This sends the supplied bytes to Telegram; it does not retain them.",
+    description: "Upload a new document using base64 content and multipart/form-data. Maximum 8 MiB. The bytes are stored temporarily in the D1 review record during the 20-minute approval window and are sent to Telegram only after browser approval; expired review rows are removed by scheduled cleanup.",
     inputSchema: z.object({
       chat_id: chatIdSchema,
       filename: z.string().min(1).max(128).regex(/^[A-Za-z0-9._ -]+$/u),
-      content_base64: z.string().min(4).max(11184812),
+      content_base64: uploadBase64Schema,
       content_type: z.string().max(100).optional(),
       caption: z.string().max(1024).optional(),
       message_thread_id: z.number().int().positive().optional(),
@@ -749,20 +882,18 @@ export const TOOL_DEFS = [
       reply_markup: replyMarkupSchema.optional(),
     }),
     async handler(env, auth, args, fetchFn, context = {}) {
-      let binary;
-      try { binary = atob(args.content_base64); }
-      catch { return errorResult("content_base64 must be valid base64."); }
-      if (binary.length > 8 * 1024 * 1024) return errorResult("Uploads are limited to 8 MiB.");
-      const bytes = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+      try { decodeBase64Upload(args.content_base64); }
+      catch (error) { return errorResult(error.message); }
       const fields = { chat_id: args.chat_id };
       for (const key of ["caption", "message_thread_id", "reply_parameters", "reply_markup"]) {
         if (args[key] !== undefined) fields[key] = args[key];
       }
       return createReviewResult(env, auth, context, "upload_document", "telegram:send",
-        { method: "sendDocument", payload: fields,
-          upload: { filename: args.filename, content_base64: args.content_base64, content_type: args.content_type ?? "application/octet-stream" } },
-        { kind: "text", text: args.caption ?? "فایل سند", media: [{ type: "document", label: args.filename }] });
+        {
+          method: "sendDocument", payload: fields,
+          uploads: [{ field: "document", filename: args.filename, content_base64: args.content_base64, content_type: args.content_type ?? "application/octet-stream" }],
+        },
+        { kind: "text", text: args.caption ?? "فایل سند", media: [{ type: "document", label: args.filename, upload_index: 0, upload_field: "document" }] });
     },
   },
   {

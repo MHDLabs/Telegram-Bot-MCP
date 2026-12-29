@@ -473,13 +473,105 @@ test("upload_document stores bounded bytes in a pending review without uploading
   const { row, payload } = await readReview(env, result);
   assert.equal(row.status, "pending");
   assert.equal(payload.telegram.method, "sendDocument");
-  assert.equal(payload.telegram.upload.filename, "note.txt");
-  assert.equal(payload.telegram.upload.content_base64, "aGVsbG8=");
+  assert.equal(payload.telegram.uploads[0].field, "document");
+  assert.equal(payload.telegram.uploads[0].filename, "note.txt");
+  assert.equal(payload.telegram.uploads[0].content_base64, "aGVsbG8=");
+  assert.equal(payload.preview.media[0].upload_index, 0);
   assert.equal(attempts, 0);
   const tooLarge = await executeTool("upload_document", env, sendAuth, {
     chat_id: "123", filename: "large.bin", content_base64: "A".repeat(11184812),
   }, stub, reviewContext);
   assert.equal(tooLarge.isError, true);
   assert.equal(attempts, 0);
+  env.DB.close();
+});
+
+
+test("send_location and send_poll create review requests with their validated context", async () => {
+  clearRateLimits();
+  const env = await testEnv();
+  const calls = [];
+  const location = await executeTool("send_location", env, sendAuth, {
+    chat_id: "123", latitude: 35.7, longitude: 51.4,
+  }, telegramStub(calls), reviewContext);
+  const locationReview = await readReview(env, location);
+  assert.equal(locationReview.payload.telegram.method, "sendLocation");
+  assert.deepEqual(locationReview.payload.telegram.payload, {
+    chat_id: "123", latitude: 35.7, longitude: 51.4,
+  });
+
+  const poll = await executeTool("send_poll", env, sendAuth, {
+    chat_id: "123", question: "Choose?", options: ["A", "B"],
+  }, telegramStub(calls), reviewContext);
+  const pollReview = await readReview(env, poll);
+  assert.equal(pollReview.payload.telegram.method, "sendPoll");
+  assert.deepEqual(pollReview.payload.telegram.payload, {
+    chat_id: "123", question: "Choose?", options: ["A", "B"],
+  });
+  assert.equal(calls.length, 0);
+  env.DB.close();
+});
+
+test("send_animation and send_sticker accept safe multipart uploads without sending before approval", async () => {
+  clearRateLimits();
+  const env = await testEnv();
+  const calls = [];
+  const cases = [
+    ["send_animation", "animation", "clip.mp4", "video/mp4", "AAAA", "sendAnimation"],
+    ["send_sticker", "sticker", "sticker.webp", "image/webp", "AQID", "sendSticker"],
+  ];
+  for (const [tool, field, filename, content_type, content_base64, method] of cases) {
+    const result = await executeTool(tool, env, sendAuth, {
+      chat_id: "123", filename, content_type, content_base64,
+    }, telegramStub(calls), reviewContext);
+    const { payload } = await readReview(env, result);
+    assert.equal(payload.telegram.method, method);
+    assert.equal(payload.telegram.payload[field], "attach://" + field);
+    assert.equal(payload.telegram.uploads[0].field, field);
+    assert.equal(payload.telegram.uploads[0].content_base64, content_base64);
+    assert.equal(payload.preview.media[0].upload_index, 0);
+    assert.equal(calls.length, 0);
+  }
+
+  const invalidMime = await executeTool("send_animation", env, sendAuth, {
+    chat_id: "123", filename: "clip.bin", content_type: "application/octet-stream", content_base64: "AQID",
+  }, telegramStub(calls), reviewContext);
+  assert.equal(invalidMime.isError, true);
+  const invalidBase64 = await executeTool("send_sticker", env, sendAuth, {
+    chat_id: "123", filename: "sticker.webp", content_type: "image/webp", content_base64: "%%%",
+  }, telegramStub(calls), reviewContext);
+  assert.equal(invalidBase64.isError, true);
+  assert.equal(calls.length, 0);
+  env.DB.close();
+});
+
+test("Rich Message accepts Telegram file_ids or bounded uploads and preserves attach references for review", async () => {
+  clearRateLimits();
+  const env = await testEnv();
+  const calls = [];
+  const result = await executeTool("send_rich_message", env, sendAuth, {
+    chat_id: "123",
+    html: "<p>Gallery</p>",
+    media: [
+      { id: "cover", type: "photo", filename: "cover.jpg", content_type: "image/jpeg", content_base64: "/9j/" },
+      { id: "clip", type: "animation", file_id: "telegram-animation-id" },
+    ],
+  }, telegramStub(calls), reviewContext);
+  const { payload } = await readReview(env, result);
+  const rich = payload.telegram.payload.rich_message;
+  assert.equal(payload.telegram.method, "sendRichMessage");
+  assert.equal(rich.media[0].media.media, "attach://rich_cover");
+  assert.equal(rich.media[1].media.media, "telegram-animation-id");
+  assert.equal(payload.telegram.uploads[0].field, "rich_cover");
+  assert.equal(payload.telegram.uploads[0].filename, "cover.jpg");
+  assert.deepEqual(payload.preview.media.map((item) => item.upload_index ?? null), [0, null]);
+  assert.equal(calls.length, 0);
+
+  const badFileId = await executeTool("send_rich_message", env, sendAuth, {
+    chat_id: "123", html: "<p>Bad</p>",
+    media: [{ id: "bad", type: "photo", file_id: "https://example.com/image.jpg" }],
+  }, telegramStub(calls), reviewContext);
+  assert.equal(badFileId.isError, true);
+  assert.equal(calls.length, 0);
   env.DB.close();
 });

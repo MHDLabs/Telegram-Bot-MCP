@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../src/index.js";
 import { createMessageReview } from "../src/message-review.js";
-import { getTelegramMessage, upsertTelegramMessage } from "../src/store.js";
+import { getTelegramMessage, upsertTelegramMessage, getMessageReviewRequest, cleanupExpired } from "../src/store.js";
 import { testEnv } from "./helpers.js";
 
 const ORIGIN = "https://example.workers.dev";
@@ -312,5 +312,235 @@ test("review decision rejects missing or cross-origin Origin headers", async () 
     body: JSON.stringify({ decision: "approve" }),
   }), env, {});
   assert.equal(missingOrigin.status, 403);
+  env.DB.close();
+});
+
+
+test("uploaded sticker and animation previews stay local until approval, then use Telegram multipart fields", async () => {
+  const env = await testEnv();
+  await setupGrant(env);
+  const cases = [
+    {
+      action: "send_animation",
+      method: "sendAnimation",
+      field: "animation",
+      type: "animation",
+      filename: "loop.mp4",
+      contentType: "video/mp4",
+      contentBase64: "AQID",
+    },
+    {
+      action: "send_sticker",
+      method: "sendSticker",
+      field: "sticker",
+      type: "sticker",
+      filename: "sticker.webp",
+      contentType: "image/webp",
+      contentBase64: "AQID",
+    },
+  ];
+  const pending = [];
+  for (const item of cases) {
+    const { token } = await makeReview(env, {
+      action: item.action,
+      telegram: {
+        method: item.method,
+        payload: { chat_id: CHAT_ID, [item.field]: "attach://" + item.field },
+        uploads: [{
+          field: item.field, filename: item.filename,
+          content_type: item.contentType, content_base64: item.contentBase64,
+        }],
+      },
+      preview: {
+        kind: "text", text: item.filename,
+        media: [{
+          type: item.type, label: item.filename, upload_index: 0,
+          upload_field: item.field, previewable: true,
+        }],
+      },
+    });
+    pending.push({ token, item });
+  }
+
+  let calls = 0;
+  env.__telegramFetch = async (url, init) => {
+    calls += 1;
+    const item = cases.find((candidate) => candidate.method === String(url).split("/").pop());
+    assert.ok(item);
+    assert.ok(init.body instanceof FormData);
+    const file = init.body.get(item.field);
+    assert.ok(file);
+    assert.equal(file.name, item.filename);
+    assert.deepEqual([...new Uint8Array(await file.arrayBuffer())], [1, 2, 3]);
+    return new Response(JSON.stringify({
+      ok: true,
+      result: {
+        message_id: 88, date: 1700000000,
+        chat: { id: Number(CHAT_ID), type: "private" },
+      },
+    }), { headers: { "content-type": "application/json" } });
+  };
+
+  for (const { token, item } of pending) {
+    const preview = await worker.fetch(new Request(ORIGIN + "/review/" + token + "/media/0"), env, {});
+    assert.equal(preview.status, 200);
+    assert.equal(preview.headers.get("content-type"), item.contentType);
+    assert.deepEqual([...new Uint8Array(await preview.arrayBuffer())], [1, 2, 3]);
+    const page = await getReviewPage(env, token);
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), new RegExp("/review/" + token + "/media/0"));
+  }
+  assert.equal(calls, 0);
+
+  for (const { token } of pending) {
+    const response = await decide(env, token);
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).status, "approved");
+  }
+  assert.equal(calls, 2);
+  env.DB.close();
+});
+
+test("Rich Message multipart uploads are previewed locally and sent only after browser approval", async () => {
+  const env = await testEnv();
+  await setupGrant(env);
+  const uploads = [
+    { field: "rich_cover", filename: "cover.jpg", content_type: "image/jpeg", content_base64: "/9j/" },
+    { field: "rich_clip", filename: "clip.mp4", content_type: "video/mp4", content_base64: "AAAA" },
+  ];
+  const { token } = await makeReview(env, {
+    action: "send_rich_message",
+    telegram: {
+      method: "sendRichMessage",
+      payload: {
+        chat_id: CHAT_ID,
+        rich_message: {
+          html: "<p>Gallery</p>",
+          media: [
+            { id: "cover", media: { type: "photo", media: "attach://rich_cover" } },
+            { id: "clip", media: { type: "animation", media: "attach://rich_clip" } },
+          ],
+        },
+      },
+      uploads,
+    },
+    preview: {
+      kind: "rich", html: "<p>Gallery</p>",
+      media: [
+        { type: "photo", label: "cover.jpg", upload_index: 0, upload_field: "rich_cover", previewable: true },
+        { type: "animation", label: "clip.mp4", upload_index: 1, upload_field: "rich_clip", previewable: true },
+      ],
+    },
+  });
+
+  let calls = 0;
+  env.__telegramFetch = async (url, init) => {
+    calls += 1;
+    assert.equal(String(url).split("/").pop(), "sendRichMessage");
+    assert.ok(init.body instanceof FormData);
+    const rich = JSON.parse(init.body.get("rich_message"));
+    assert.equal(rich.media[0].media.media, "attach://rich_cover");
+    assert.equal(rich.media[1].media.media, "attach://rich_clip");
+    for (const expected of uploads) {
+      const file = init.body.get(expected.field);
+      assert.ok(file);
+      assert.equal(file.name, expected.filename);
+      const expectedBytes = expected.field === "rich_cover" ? [0xff, 0xd8, 0xff] : [0, 0, 0];
+      assert.deepEqual([...new Uint8Array(await file.arrayBuffer())], expectedBytes);
+    }
+    return new Response(JSON.stringify({
+      ok: true,
+      result: {
+        message_id: 90, date: 1700000000,
+        chat: { id: Number(CHAT_ID), type: "private" },
+      },
+    }), { headers: { "content-type": "application/json" } });
+  };
+
+  const photoPreview = await worker.fetch(new Request(ORIGIN + "/review/" + token + "/media/0"), env, {});
+  const videoPreview = await worker.fetch(new Request(ORIGIN + "/review/" + token + "/media/1"), env, {});
+  assert.equal(photoPreview.status, 200);
+  assert.equal(photoPreview.headers.get("content-type"), "image/jpeg");
+  assert.equal(videoPreview.status, 200);
+  assert.equal(videoPreview.headers.get("content-type"), "video/mp4");
+  assert.equal(calls, 0);
+
+  const response = await decide(env, token);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).status, "approved");
+  assert.equal(calls, 1);
+  env.DB.close();
+});
+
+
+test("review upload bytes are chunked below D1 row limits and cleaned after expiry", async () => {
+  const env = await testEnv();
+  await setupGrant(env);
+  const contentBase64 = Buffer.alloc(600 * 1024, 65).toString("base64");
+  await makeReview(env, {
+    action: "upload_document",
+    telegram: {
+      method: "sendDocument",
+      payload: { chat_id: CHAT_ID },
+      uploads: [{
+        field: "document", filename: "large.bin",
+        content_type: "application/octet-stream", content_base64: contentBase64,
+      }],
+    },
+    preview: { kind: "text", text: "large.bin", media: [{ type: "document", label: "large.bin" }] },
+  });
+
+  const raw = await env.DB.prepare(
+    "SELECT token_hash, payload_json, expires_at FROM message_review_requests WHERE status = 'pending'",
+  ).first();
+  assert.ok(raw);
+  assert.ok(Buffer.byteLength(raw.payload_json) < 2_000_000);
+  assert.doesNotMatch(raw.payload_json, /content_base64/u);
+
+  const chunks = await env.DB.prepare(
+    "SELECT chunk_index, content_base64 FROM message_review_upload_chunks WHERE token_hash = ? ORDER BY chunk_index",
+  ).bind(raw.token_hash).all();
+  assert.equal(chunks.results.length, 2);
+  assert.ok(chunks.results.every((chunk) => Buffer.byteLength(chunk.content_base64) < 1_000_000));
+
+  const reconstructed = await getMessageReviewRequest(env.DB, raw.token_hash);
+  const restored = JSON.parse(reconstructed.payload_json);
+  assert.equal(restored.telegram.uploads[0].content_base64, contentBase64);
+
+  await cleanupExpired(env.DB, raw.expires_at + 1);
+  const remaining = await env.DB.prepare(
+    "SELECT COUNT(*) AS count FROM message_review_upload_chunks WHERE token_hash = ?",
+  ).bind(raw.token_hash).first();
+  assert.equal(remaining.count, 0);
+  env.DB.close();
+});
+
+
+test("GIF animations use an image preview instead of an HTML video element", async () => {
+  const env = await testEnv();
+  await setupGrant(env);
+  const { token } = await makeReview(env, {
+    action: "send_animation",
+    telegram: {
+      method: "sendAnimation",
+      payload: { chat_id: CHAT_ID, animation: "attach://animation" },
+      uploads: [{
+        field: "animation", filename: "loop.gif",
+        content_type: "image/gif", content_base64: "AQID",
+      }],
+    },
+    preview: {
+      kind: "text", text: "loop.gif",
+      media: [{
+        type: "animation", label: "loop.gif",
+        upload_index: 0, upload_field: "animation",
+        previewable: true, preview_as: "image",
+      }],
+    },
+  });
+  const page = await getReviewPage(env, token);
+  const html = await page.text();
+  assert.match(html, new RegExp('<img src="/review/' + token + '/media/0"'));
+  assert.doesNotMatch(html, new RegExp('<video src="/review/' + token + '/media/0"'));
   env.DB.close();
 });

@@ -592,15 +592,52 @@ export async function releaseMessageEditLock(db, chatId, messageId, tokenHash) {
 }
 
 export async function createMessageReviewRequest(db, request) {
-  await db.prepare(
-    "INSERT INTO message_review_requests (token_hash, grant_id, required_scope, action, payload_json, status, created_at, expires_at) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)",
-  ).bind(request.tokenHash, request.grantId, request.requiredScope, request.action,
-    JSON.stringify(request.payload), request.createdAt, request.expiresAt).run();
+  const statements = [
+    db.prepare(
+      "INSERT INTO message_review_requests (token_hash, grant_id, required_scope, action, payload_json, status, created_at, expires_at) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)",
+    ).bind(request.tokenHash, request.grantId, request.requiredScope, request.action,
+      JSON.stringify(request.payload), request.createdAt, request.expiresAt),
+  ];
+  for (const chunk of request.uploadChunks ?? []) {
+    statements.push(db.prepare(
+      "INSERT INTO message_review_upload_chunks (token_hash, upload_index, chunk_index, content_base64, created_at) VALUES (?, ?, ?, ?, ?)",
+    ).bind(request.tokenHash, chunk.uploadIndex, chunk.chunkIndex, chunk.contentBase64, request.createdAt));
+  }
+  await db.batch(statements);
 }
 
-export async function getMessageReviewRequest(db, tokenHash) {
-  return db.prepare("SELECT * FROM message_review_requests WHERE token_hash = ?")
+export async function getMessageReviewRequest(db, tokenHash, includeUploads = true) {
+  const row = await db.prepare("SELECT * FROM message_review_requests WHERE token_hash = ?")
     .bind(tokenHash).first();
+  if (!row || !includeUploads) return row;
+
+  let payload;
+  try { payload = JSON.parse(row.payload_json); } catch { return row; }
+  const uploads = payload?.telegram?.uploads;
+  if (!Array.isArray(uploads) || !uploads.some((upload) => Number.isSafeInteger(upload?.chunk_count))) {
+    return row;
+  }
+
+  const stored = await db.prepare(
+    "SELECT upload_index, chunk_index, content_base64 FROM message_review_upload_chunks WHERE token_hash = ? ORDER BY upload_index, chunk_index",
+  ).bind(tokenHash).all();
+  const grouped = new Map();
+  for (const chunk of stored.results ?? []) {
+    if (!grouped.has(chunk.upload_index)) grouped.set(chunk.upload_index, []);
+    grouped.get(chunk.upload_index)[chunk.chunk_index] = chunk.content_base64;
+  }
+
+  for (const [uploadIndex, upload] of uploads.entries()) {
+    if (!Number.isSafeInteger(upload?.chunk_count)) continue;
+    const parts = grouped.get(uploadIndex) ?? [];
+    const expectedParts = Array.from({ length: upload.chunk_count }, (_item, index) => parts[index]);
+    if (parts.length !== upload.chunk_count ||
+        expectedParts.some((part) => typeof part !== "string" || part.length === 0)) {
+      throw new Error("Stored review upload is incomplete.");
+    }
+    upload.content_base64 = expectedParts.join("");
+  }
+  return { ...row, payload_json: JSON.stringify(payload) };
 }
 
 export async function claimMessageReviewRequest(db, tokenHash, now) {
@@ -632,6 +669,7 @@ export async function findObservedUsername(db, username) {
 
 export async function deleteObservedData(db) {
   await db.batch([
+    db.prepare("DELETE FROM message_review_upload_chunks"),
     db.prepare("DELETE FROM message_review_requests"),
     db.prepare("DELETE FROM telegram_message_edit_locks"),
     db.prepare("DELETE FROM telegram_message_files"),
@@ -687,6 +725,7 @@ export async function cleanupExpired(db, now) {
     ["DELETE FROM telegram_updates WHERE received_at < ?", [now - 2592000]],
     ["DELETE FROM telegram_message_versions WHERE expires_at <= ?", [now]],
     ["DELETE FROM message_review_requests WHERE expires_at <= ? OR (status IN ('approved', 'rejected', 'changes_requested', 'failed', 'expired') AND decided_at < ?)", [now, now - 86400]],
+    ["DELETE FROM message_review_upload_chunks WHERE NOT EXISTS (SELECT 1 FROM message_review_requests r WHERE r.token_hash = message_review_upload_chunks.token_hash)", []],
     ["DELETE FROM telegram_message_edit_locks WHERE expires_at <= ?", [now]],
     ["DELETE FROM telegram_messages WHERE expires_at <= ?", [now]],
     ["DELETE FROM telegram_message_files WHERE NOT EXISTS (SELECT 1 FROM telegram_messages m WHERE m.chat_id = telegram_message_files.chat_id AND m.message_id = telegram_message_files.message_id)", []],
