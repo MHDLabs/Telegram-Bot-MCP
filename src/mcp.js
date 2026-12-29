@@ -410,10 +410,10 @@ export const TOOL_DEFS = [
       limit: z.number().int().min(1).max(20).optional(),
       before_message_id: z.number().int().positive().optional(),
     }),
-    async handler(env, auth, args) {
+    async handler(env, auth, args, fetchFn = fetch) {
       try {
         return textResult(JSON.stringify(await fetchPublicChannelPosts(
-          args.channel_username,{limit:args.limit??20,beforeMessageId:args.before_message_id}
+          args.channel_username,{limit:args.limit??20,beforeMessageId:args.before_message_id},fetchFn
         )));
       } catch (error) { return errorResult("Public channel preview failed: "+error.message); }
     },
