@@ -57,7 +57,7 @@ async function seedArchivedMessage(env, chatId = "456", messageId = 10) {
 }
 
 
-test("the tool set has 38 typed tools with declared scopes", () => {
+test("the tool set has 39 typed tools with declared scopes", () => {
   assert.equal(TOOL_DEFS.length, 39);
   const names = new Set(TOOL_DEFS.map((d) => d.name));
   for (const expected of [
