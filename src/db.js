@@ -3,9 +3,9 @@
 // against a real D1 binding in Workers and the node:sqlite test adapter.
 // The canonical SQL also lives in migrations/0001_initial.sql for
 // `wrangler d1 migrations apply`; tests assert the two copies stay in sync.
-import { MIGRATION_SQL, MIGRATION_2_SQL, MIGRATION_3_SQL, MIGRATION_4_SQL, MIGRATION_5_SQL, MIGRATION_6_SQL, MIGRATION_7_SQL } from "./migrations.js";
+import { MIGRATION_SQL, MIGRATION_2_SQL, MIGRATION_3_SQL, MIGRATION_4_SQL, MIGRATION_5_SQL, MIGRATION_6_SQL, MIGRATION_7_SQL, MIGRATION_8_SQL, MIGRATION_9_SQL } from "./migrations.js";
 
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 9;
 
 const MIGRATIONS = [
   { version: 1, sql: MIGRATION_SQL },
@@ -15,6 +15,8 @@ const MIGRATIONS = [
   { version: 5, sql: MIGRATION_5_SQL },
   { version: 6, sql: MIGRATION_6_SQL },
   { version: 7, sql: MIGRATION_7_SQL },
+  { version: 8, sql: MIGRATION_8_SQL },
+  { version: 9, sql: MIGRATION_9_SQL },
 ];
 
 export function nowSeconds() {

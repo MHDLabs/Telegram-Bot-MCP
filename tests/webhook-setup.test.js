@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../src/index.js";
 import { testEnv } from "./helpers.js";
+import { SUPPORTED_TYPES } from "../src/webhook.js";
 
 const ORIGIN = "https://example.workers.dev";
 const SECRET = "test-webhook-secret";
@@ -15,14 +16,16 @@ function request(env, { method = "POST", secret = SECRET } = {}) {
 
 test("internal webhook setup configures and verifies Telegram webhook", async () => {
   const calls = [];
+  let configuredUpdates = ["message", "callback_query"];
   const env = await testEnv({
     __telegramFetch: async (url, init) => {
       const method = String(url).split("/").pop();
       const body = JSON.parse(init.body);
       calls.push({ method, body });
+      if (method === "setWebhook") configuredUpdates = body.allowed_updates;
       const result = method === "setWebhook" ? true : {
         url: ORIGIN + "/webhook/telegram",
-        allowed_updates: ["message", "callback_query"],
+        allowed_updates: configuredUpdates,
       };
       return new Response(JSON.stringify({ ok: true, result }), {
         status: 200,
@@ -37,7 +40,9 @@ test("internal webhook setup configures and verifies Telegram webhook", async ()
   assert.equal(result.ok, true);
   assert.equal(result.webhook_url, ORIGIN + "/webhook/telegram");
   assert.deepEqual(calls.map((call) => call.method), ["getWebhookInfo", "setWebhook", "getWebhookInfo"]);
-  assert.deepEqual(calls[1].body.allowed_updates, ["message", "callback_query"]);
+  for (const updateType of SUPPORTED_TYPES) {
+    assert.ok(calls[1].body.allowed_updates.includes(updateType), "missing allowed update " + updateType);
+  }
   assert.equal(calls[1].body.secret_token, SECRET);
   assert.equal(calls[1].body.drop_pending_updates, false);
 });

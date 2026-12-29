@@ -4,8 +4,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { TestDb, freshDb } from "./helpers.js";
-import { applyMigrations, splitSqlStatements } from "../src/db.js";
-import { MIGRATION_SQL, MIGRATION_2_SQL, MIGRATION_3_SQL, MIGRATION_4_SQL, MIGRATION_5_SQL } from "../src/migrations.js";
+import { applyMigrations, splitSqlStatements, SCHEMA_VERSION } from "../src/db.js";
+import { MIGRATION_SQL, MIGRATION_2_SQL, MIGRATION_3_SQL, MIGRATION_4_SQL, MIGRATION_5_SQL, MIGRATION_6_SQL, MIGRATION_7_SQL, MIGRATION_8_SQL, MIGRATION_9_SQL } from "../src/migrations.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -47,6 +47,11 @@ test("migrations apply to a fresh database and are idempotent", async () => {
     "telegram_chats",
     "telegram_contacts",
     "audit_events",
+    "telegram_messages",
+    "telegram_message_versions",
+    "message_review_requests",
+    "telegram_message_edit_locks",
+    "telegram_message_files",
     "_migrations",
   ]) {
     assert.ok(names.has(expected), "missing table " + expected);
@@ -55,8 +60,8 @@ test("migrations apply to a fresh database and are idempotent", async () => {
   const columns = await db.prepare("PRAGMA table_info(telegram_updates)").all();
   assert.ok(columns.results.some((column) => column.name === "attempts"));
   assert.ok(columns.results.some((column) => column.name === "processing_at"));
-  const versions = await db.prepare("SELECT version FROM _migrations").all();
-  assert.deepEqual(versions.results.map((r) => r.version), [1, 2, 3, 4, 5]);
+  const versions = await db.prepare("SELECT version FROM _migrations ORDER BY version").all();
+  assert.deepEqual(versions.results.map((r) => r.version), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
   assert.equal(names.has("owner"), false);
   assert.equal(names.has("owner_sessions"), false);
   assert.equal(names.has("login_attempts"), false);
@@ -95,7 +100,7 @@ test("migration 5 upgrades an existing v4 callback table without losing rows", a
     callback_data: null,
   });
   const versions = await db.prepare("SELECT version FROM _migrations ORDER BY version").all();
-  assert.deepEqual(versions.results.map((item) => item.version), [1, 2, 3, 4, 5]);
+  assert.deepEqual(versions.results.map((item) => item.version), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
   db.close();
 });
 
@@ -106,7 +111,7 @@ test("runtime migration execution does not pass multi-line scripts to D1 exec", 
   };
   await applyMigrations(db);
   const versions = await db.prepare("SELECT version FROM _migrations").all();
-  assert.deepEqual(versions.results.map((r) => r.version), [1, 2, 3, 4, 5]);
+  assert.deepEqual(versions.results.map((r) => r.version), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
   db.close();
 });
 
@@ -163,4 +168,18 @@ test("bundled migration 5 matches migrations/0005_callback_data.sql", () => {
     "utf8",
   );
   assert.equal(MIGRATION_5_SQL, onDisk);
+});
+
+
+test("schema version and bundled migrations include archive locks and media index", () => {
+  assert.equal(SCHEMA_VERSION, 9);
+  for (const [filename, bundled] of [
+    ["0006_message_archive.sql", MIGRATION_6_SQL],
+    ["0007_message_reviews.sql", MIGRATION_7_SQL],
+    ["0008_message_edit_locks.sql", MIGRATION_8_SQL],
+    ["0009_message_file_index.sql", MIGRATION_9_SQL],
+  ]) {
+    const onDisk = fs.readFileSync(path.join(here, "..", "migrations", filename), "utf8");
+    assert.equal(bundled.trimEnd(), onDisk.trimEnd(), filename + " must match its bundled SQL");
+  }
 });

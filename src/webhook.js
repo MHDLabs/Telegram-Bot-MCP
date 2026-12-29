@@ -13,6 +13,11 @@ import {
 } from "./store.js";
 
 export const MAX_WEBHOOK_BYTES = 256 * 1024;
+export const ARCHIVE_UPDATE_TYPES = [
+  "message", "edited_message", "channel_post", "edited_channel_post",
+  "business_message", "edited_business_message", "guest_message",
+  "callback_query",
+];
 export const SUPPORTED_TYPES = new Set([
   "message", "edited_message", "channel_post", "edited_channel_post",
   "business_connection", "business_message", "edited_business_message",
@@ -91,8 +96,7 @@ export async function handleWebhookSetup(request, env) {
       : [];
     const allowedUpdates = [...new Set([
       ...previousUpdates,
-      "message",
-      "callback_query",
+      ...SUPPORTED_TYPES,
     ])];
     await telegramRequest(env, "setWebhook", {
       url: webhookUrl,
@@ -123,18 +127,27 @@ function messageArchiveRecord(message) {
   const mediaTypes = ["video", "animation", "document", "audio", "voice", "video_note", "sticker"];
   let mediaType = null;
   let media = null;
+  let mediaItems = [];
   if (Array.isArray(message.photo) && message.photo.length) {
     mediaType = "photo";
-    media = [...message.photo].sort((a, b) => (b.file_size ?? 0) - (a.file_size ?? 0)).at(-1);
+    mediaItems = message.photo.map((item) => ({ type: "photo", ...serializeMedia(item) }));
+    media = message.photo.reduce((largest, item) => {
+      if (!largest) return item;
+      const score = (value) => Number(value.file_size ?? 0) ||
+        (Number(value.width ?? 0) * Number(value.height ?? 0));
+      return score(item) > score(largest) ? item : largest;
+    }, null);
   } else {
     for (const key of mediaTypes) {
       if (message[key] && typeof message[key] === "object") {
         mediaType = key;
         media = message[key];
+        mediaItems = [{ type: key, ...serializeMedia(media) }];
         break;
       }
     }
   }
+  const mediaSnapshot = media ? { ...serializeMedia(media), type: mediaType } : null;
   const content = {
     message_id: message.message_id,
     chat: {
@@ -151,17 +164,8 @@ function messageArchiveRecord(message) {
     caption_entities: message.caption_entities ?? null,
     media_group_id: message.media_group_id ?? null,
     media_type: mediaType,
-    media: media ? {
-      file_id: media.file_id ?? null,
-      file_unique_id: media.file_unique_id ?? null,
-      file_size: media.file_size ?? null,
-      width: media.width ?? null,
-      height: media.height ?? null,
-      duration: media.duration ?? null,
-      mime_type: media.mime_type ?? null,
-      emoji: media.emoji ?? null,
-      set_name: media.set_name ?? null,
-    } : null,
+    media: mediaSnapshot,
+    media_items: mediaItems,
     from: message.from ? {
       id: message.from.id ?? null,
       username: message.from.username ?? null,
@@ -180,6 +184,21 @@ function messageArchiveRecord(message) {
     file_id: media?.file_id ?? null,
     file_unique_id: media?.file_unique_id ?? null,
     media_type: mediaType,
+  };
+}
+
+function serializeMedia(media) {
+  return {
+    file_id: media?.file_id ?? null,
+    file_unique_id: media?.file_unique_id ?? null,
+    file_size: media?.file_size ?? null,
+    width: media?.width ?? null,
+    height: media?.height ?? null,
+    duration: media?.duration ?? null,
+    mime_type: media?.mime_type ?? null,
+    emoji: media?.emoji ?? null,
+    set_name: media?.set_name ?? null,
+    file_name: media?.file_name ?? null,
   };
 }
 

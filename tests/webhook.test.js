@@ -201,3 +201,106 @@ test("callback query metadata is stored without callback payload", async () => {
   assert.equal(row.answered_at, null);
   assert.equal(row.callback_data, "mcp:action:1");
 });
+
+
+test("webhook archives message text and indexes every photo file_id", async () => {
+  const env = await testEnv();
+  const response = await send(env, {
+    update_id: 115,
+    message: {
+      message_id: 51,
+      date: 1700000000,
+      text: "archived text",
+      chat: { id: -10051, type: "supergroup", title: "Archive test" },
+      photo: [
+        { file_id: "photo-small", file_unique_id: "small-unique", width: 90, height: 90, file_size: 1000 },
+        { file_id: "photo-medium", file_unique_id: "medium-unique", width: 640, height: 480, file_size: 12000 },
+        { file_id: "photo-large", file_unique_id: "large-unique", width: 1280, height: 960, file_size: 48000 },
+      ],
+    },
+  });
+  assert.equal(response.status, 200);
+  const row = await env.DB.prepare(
+    "SELECT * FROM telegram_messages WHERE chat_id = ? AND message_id = ?",
+  ).bind("-10051", 51).first();
+  assert.equal(row.text, "archived text");
+  assert.equal(row.file_id, "photo-large");
+  const content = JSON.parse(row.content_json);
+  assert.equal(content.media_items.length, 3);
+  assert.equal(content.media.file_id, "photo-large");
+  const indexed = await env.DB.prepare(
+    "SELECT file_id FROM telegram_message_files WHERE chat_id = ? AND message_id = ? ORDER BY ordinal",
+  ).bind("-10051", 51).all();
+  assert.deepEqual(indexed.results.map((item) => item.file_id), [
+    "photo-small", "photo-medium", "photo-large",
+  ]);
+  const { findTelegramMessageByFileId } = await import("../src/store.js");
+  const foundBySmall = await findTelegramMessageByFileId(env.DB, "photo-small");
+  const foundByLarge = await findTelegramMessageByFileId(env.DB, "photo-large");
+  assert.equal(foundBySmall.message_id, 51);
+  assert.equal(foundByLarge.message_id, 51);
+});
+
+test("edited messages create immutable revisions and replace their media index", async () => {
+  const env = await testEnv();
+  const first = await send(env, {
+    update_id: 116,
+    message: {
+      message_id: 52, date: 1700000000, text: "before edit",
+      chat: { id: -10052, type: "supergroup" },
+      document: { file_id: "before-file", file_unique_id: "before-unique" },
+    },
+  });
+  assert.equal(first.status, 200);
+  const edited = await send(env, {
+    update_id: 117,
+    edited_message: {
+      message_id: 52, date: 1700000000, edit_date: 1700000100, text: "after edit",
+      chat: { id: -10052, type: "supergroup" },
+      video: { file_id: "after-file", file_unique_id: "after-unique" },
+    },
+  });
+  assert.equal(edited.status, 200);
+  const current = await env.DB.prepare(
+    "SELECT text, revision, file_id FROM telegram_messages WHERE chat_id = ? AND message_id = ?",
+  ).bind("-10052", 52).first();
+  assert.deepEqual({ ...current }, { text: "after edit", revision: 2, file_id: "after-file" });
+  const versions = await env.DB.prepare(
+    "SELECT revision, content_json FROM telegram_message_versions WHERE chat_id = ? AND message_id = ?",
+  ).bind("-10052", 52).all();
+  assert.equal(versions.results.length, 1);
+  assert.equal(versions.results[0].revision, 1);
+  assert.equal(JSON.parse(versions.results[0].content_json).text, "before edit");
+  const oldFile = await env.DB.prepare(
+    "SELECT COUNT(*) AS n FROM telegram_message_files WHERE file_id = 'before-file'",
+  ).first();
+  const newFile = await env.DB.prepare(
+    "SELECT COUNT(*) AS n FROM telegram_message_files WHERE file_id = 'after-file'",
+  ).first();
+  assert.equal(oldFile.n, 1, "the previous file_id remains searchable in the archived revision");
+  assert.equal(newFile.n, 1);
+});
+
+test("channel posts and edited channel posts are archived", async () => {
+  const env = await testEnv();
+  const first = await send(env, {
+    update_id: 118,
+    channel_post: {
+      message_id: 53, date: 1700000000, text: "channel original",
+      chat: { id: -10053, type: "channel", title: "Public archive" },
+    },
+  });
+  assert.equal(first.status, 200);
+  const edited = await send(env, {
+    update_id: 119,
+    edited_channel_post: {
+      message_id: 53, date: 1700000000, edit_date: 1700000200, text: "channel revised",
+      chat: { id: -10053, type: "channel", title: "Public archive" },
+    },
+  });
+  assert.equal(edited.status, 200);
+  const row = await env.DB.prepare(
+    "SELECT text, revision FROM telegram_messages WHERE chat_id = ? AND message_id = ?",
+  ).bind("-10053", 53).first();
+  assert.deepEqual({ ...row }, { text: "channel revised", revision: 2 });
+});
