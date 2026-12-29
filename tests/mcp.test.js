@@ -619,3 +619,150 @@ test("Rich Message accepts Telegram file_ids or bounded uploads and preserves at
   assert.equal(calls.length, 0);
   env.DB.close();
 });
+
+
+test("archive read tools expose latest state, historical media references and prior revisions", async () => {
+  clearRateLimits();
+  const env = await testEnv();
+  await seedArchivedMessage(env, "456", 10);
+  const now = Math.floor(Date.now() / 1000);
+  const latestContent = {
+    message_id: 10,
+    chat: { id: 456, type: "private" },
+    date: 1700000000,
+    edit_date: 1700000100,
+    text: "Updated archived text",
+    caption: "Updated archived caption",
+    reply_markup: { inline_keyboard: [[{ text: "New", callback_data: "new:1" }]] },
+    media_type: "document",
+    media: { file_id: "new-archive-document", file_unique_id: "new-archive-document-unique" },
+    media_items: [
+      { type: "document", file_id: "new-archive-document", file_unique_id: "new-archive-document-unique" },
+    ],
+  };
+  await upsertTelegramMessage(env.DB, {
+    chat_id: "456",
+    message_id: 10,
+    chat_type: "private",
+    message_date: 1700000000,
+    edit_date: 1700000100,
+    text: latestContent.text,
+    caption: latestContent.caption,
+    content: latestContent,
+    file_id: "new-archive-document",
+    file_unique_id: "new-archive-document-unique",
+    media_type: "document",
+  }, now + 1);
+  const calls = [];
+  const stub = telegramStub(calls);
+
+  const current = await executeTool("get_archived_message", env, readAuth, {
+    chat_id: "456", message_id: 10,
+  }, stub);
+  assert.equal(current.isError, undefined, current.content?.[0]?.text);
+  const currentMessage = JSON.parse(current.content[0].text);
+  assert.equal(currentMessage.text, "Updated archived text");
+  assert.equal(currentMessage.revision, 2);
+  assert.equal(currentMessage.content.reply_markup.inline_keyboard[0][0].text, "New");
+
+  const oldMedia = await executeTool("find_archived_message_by_file_id", env, readAuth, {
+    file_id: "archived-photo",
+  }, stub);
+  assert.equal(oldMedia.isError, undefined, oldMedia.content?.[0]?.text);
+  const oldMediaMessage = JSON.parse(oldMedia.content[0].text);
+  assert.equal(oldMediaMessage.message_id, 10);
+  assert.equal(oldMediaMessage.text, "Updated archived text");
+  assert.equal(oldMediaMessage.revision, 2);
+
+  const currentMedia = await executeTool("find_archived_message_by_file_id", env, readAuth, {
+    file_id: "new-archive-document",
+  }, stub);
+  assert.equal(currentMedia.isError, undefined, currentMedia.content?.[0]?.text);
+  assert.equal(JSON.parse(currentMedia.content[0].text).media_type, "document");
+
+  const versions = await executeTool("list_archived_message_versions", env, readAuth, {
+    chat_id: "456", message_id: 10, limit: 5,
+  }, stub);
+  assert.equal(versions.isError, undefined, versions.content?.[0]?.text);
+  const revisions = JSON.parse(versions.content[0].text);
+  assert.equal(revisions.length, 1);
+  assert.equal(revisions[0].revision, 1);
+  assert.equal(revisions[0].content.text, "Original text");
+  assert.equal(calls.length, 0);
+  env.DB.close();
+});
+
+test("resolve_username_to_id uses Telegram getChat then falls back to exact observed chat usernames", async () => {
+  clearRateLimits();
+  const env = await testEnv();
+  const calls = [];
+  const success = await executeTool("resolve_username_to_id", env, readAuth, {
+    username: "@sample_channel",
+  }, telegramStub(calls, {
+    id: -1001234567890,
+    type: "channel",
+    title: "Sample Channel",
+    username: "sample_channel",
+  }));
+  assert.equal(success.isError, undefined, success.content?.[0]?.text);
+  const resolved = JSON.parse(success.content[0].text);
+  assert.equal(resolved.id, "-1001234567890");
+  assert.equal(resolved.username, "sample_channel");
+  assert.equal(resolved.source, "telegram_getChat");
+  assert.equal(calls[0].method, "getChat");
+  assert.equal(calls[0].body.chat_id, "@sample_channel");
+
+  const now = Math.floor(Date.now() / 1000);
+  await env.DB.prepare(
+    "INSERT INTO telegram_chats (chat_id, type, title, username, source, first_seen_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+  ).bind("-1009876543210", "channel", "Observed Channel", "observed_channel", "webhook", now, now).run();
+  const fallback = await executeTool("resolve_username_to_id", env, readAuth, {
+    username: "observed_channel",
+  }, async () => { throw new Error("Telegram lookup unavailable"); });
+  assert.equal(fallback.isError, undefined, fallback.content?.[0]?.text);
+  const observed = JSON.parse(fallback.content[0].text);
+  assert.equal(observed.length, 1);
+  assert.equal(observed[0].id, "-1009876543210");
+  assert.equal(observed[0].source, "observed_webhook");
+  env.DB.close();
+});
+
+test("list_public_channel_posts passes the bounded preview request through the injected fetch", async () => {
+  clearRateLimits();
+  const env = await testEnv();
+  const html = `
+    <div class="tgme_widget_message" data-post="sample_channel/42">
+      <div class="tgme_widget_message_text js-message_text">Hello &amp; welcome<br/>second line</div>
+      <time datetime="2026-12-29T12:00:00+00:00"></time>
+      <span class="tgme_widget_message_views">1.2K</span>
+      <div class="tgme_widget_message_photo"></div>
+    </div>
+    <div class="tgme_widget_message" data-post="sample_channel/41">
+      <div class="tgme_widget_message_text">Older post</div>
+      <time datetime="2026-12-28T12:00:00+00:00"></time>
+    </div>`;
+  let request;
+  const fetchStub = async (url, options) => {
+    request = { url: String(url), options };
+    return new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
+  };
+  const result = await executeTool("list_public_channel_posts", env, readAuth, {
+    channel_username: "sample_channel",
+    limit: 2,
+    before_message_id: 43,
+  }, fetchStub);
+  assert.equal(result.isError, undefined, result.content?.[0]?.text);
+  const payload = JSON.parse(result.content[0].text);
+  assert.equal(payload.channel_username, "sample_channel");
+  assert.deepEqual(payload.posts.map((post) => post.message_id), [42, 41]);
+  assert.equal(payload.posts[0].text, "Hello & welcome\nsecond line");
+  assert.equal(payload.posts[0].views, "1.2K");
+  assert.equal(payload.posts[0].has_media, true);
+  assert.equal(payload.posts[0].url, "https://t.me/sample_channel/42");
+  assert.equal(payload.next_before_message_id, 41);
+  assert.equal(request.url, "https://t.me/s/sample_channel?before=43");
+  assert.equal(request.options.method, "GET");
+  assert.equal(request.options.redirect, "error");
+  assert.equal(request.options.headers.accept, "text/html");
+  env.DB.close();
+});
