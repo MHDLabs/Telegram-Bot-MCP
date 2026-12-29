@@ -165,21 +165,32 @@ export default {
           );
         }
         return new Response(errorPage("خطای اتصال", validated.description ?? validated.error), {
-          status: 400,
-          headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
+          status: validated.status ?? 400,
+          headers: {
+            "content-type": "text/html; charset=utf-8",
+            "cache-control": "no-store",
+            ...(validated.status === 429 ? { "retry-after": "3600" } : {}),
+          },
         });
       }
 
       try {
         const requestId = await requestAuthorizationApproval(db, env, validated, url.origin);
         return waitingResponse(requestId);
-      } catch {
+      } catch (error) {
+        const queueFull = error?.code === "AUTHORIZATION_QUEUE_FULL";
         return new Response(errorPage(
-          "ارسال درخواست ناموفق بود",
-          "درخواست به ربات مدیریت نرسید. ابتدا ربات تلگرام را با /start فعال کن و دوباره تلاش کن.",
+          queueFull ? "صف درخواست‌ها تکمیل است" : "ارسال درخواست ناموفق بود",
+          queueFull
+            ? "در حال حاضر تعداد درخواست‌های در انتظار به سقف مجاز رسیده است. پس از رسیدگی به درخواست‌های قبلی دوباره تلاش کن."
+            : "درخواست به ربات مدیریت نرسید. ابتدا ربات تلگرام را با /start فعال کن و دوباره تلاش کن.",
         ), {
-          status: 503,
-          headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
+          status: queueFull ? 429 : 503,
+          headers: {
+            "content-type": "text/html; charset=utf-8",
+            "cache-control": "no-store",
+            ...(queueFull ? { "retry-after": "300" } : {}),
+          },
         });
       }
     }
