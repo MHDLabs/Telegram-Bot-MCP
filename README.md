@@ -5,7 +5,7 @@
 
 A personal MCP server that turns a Telegram bot into an actionable tool for AI agents. The published `v2.1.0` release exposes 33 scoped tools; the active `feat/message-archive-review-ui` branch extends the source to 39 tools with message archive/review capabilities. Built on Cloudflare Workers + D1.
 
-**MIT · Node.js 24 · Cloudflare Workers + D1**
+**MIT · Node.js 24.11+ · Cloudflare Workers + D1**
 
 > [!IMPORTANT]
 > **The published `v2.1.0` release is the current release.** It contains 33 typed MCP tools, D1 schema v5, advanced Telegram messaging and the OAuth-protected architecture. The immutable `v2.0.0` release remains available as the previous stable release; `v1.0.0` is an unauthenticated prototype and must not be used for public or sensitive access. Published tags are immutable; see [verification evidence](EVIDENCE.md) and [the agent handoff](docs/AGENT-HANDOFF-PHASES.md) for current status.
@@ -26,7 +26,7 @@ There is no web admin dashboard, owner login, admin password, browser session or
 
 ## Run locally
 
-Requires Node.js 22 or newer.
+Requires Node.js 24.11 or newer.
 
 ```sh
 npm ci
@@ -49,7 +49,7 @@ The compatibility suite uses a SQLite-backed D1 test adapter and a stubbed Teleg
 Production deploys automatically on every push to `main`. GitHub Actions:
 
 1. Runs unit and compatibility checks.
-2. Creates the D1 database if it does not exist and applies numbered migrations.
+2. Verifies that the configured D1 database already exists, then applies numbered migrations. It refuses to create or switch databases automatically.
 3. Derives the webhook secret from the Telegram bot token, configures it as a Worker secret and deploys the Worker.
 4. Registers the Telegram webhook from the Worker and verifies the result.
 5. Runs live post-deploy smoke tests for health, OAuth discovery and anonymous MCP rejection.
