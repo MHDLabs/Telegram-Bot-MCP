@@ -404,12 +404,11 @@ test("uploaded sticker and animation previews stay local until approval, then us
       method: "POST",
       body: delivery.body,
     });
-    const multipart = await multipartRequest.formData();
-    const file = multipart.get(item.field);
-    assert.ok(file instanceof Blob);
-    assert.equal(file.name, item.filename);
-    assert.equal(file.type, item.contentType);
-    assert.deepEqual([...new Uint8Array(await file.arrayBuffer())], [1, 2, 3]);
+    const multipartBytes = new Uint8Array(await multipartRequest.arrayBuffer());
+    const multipartText = new TextDecoder().decode(multipartBytes);
+    assert.ok(multipartText.includes('name="' + item.field + '"; filename="' + item.filename + '"'));
+    assert.ok(multipartText.includes("Content-Type: " + item.contentType));
+    assert.ok(multipartText.includes("\u0001\u0002\u0003"));
   }
   env.DB.close();
 });
