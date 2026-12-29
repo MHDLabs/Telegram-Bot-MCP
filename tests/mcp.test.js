@@ -89,7 +89,7 @@ test("all 39 tools have self-contained runtime guidance", () => {
   assert.match(TOOL_GUIDANCE.send_rich_message, /tg-button-row/u);
   assert.match(TOOL_GUIDANCE.send_rich_message, /8 MiB/u);
   assert.match(TOOL_GUIDANCE.send_animation, /content_base64/u);
-  assert.doesNotMatch(TOOL_GUIDANCE.send_video, /base64 upload/u);
+  assert.match(TOOL_GUIDANCE.send_video, /file_id-only and has no base64 upload path/u);
 });
 
 test("list_archived_messages returns bounded chat-scoped pages from the 30-day archive", async () => {
