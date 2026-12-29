@@ -400,9 +400,15 @@ test("uploaded sticker and animation previews stay local until approval, then us
     const item = cases.find((candidate) => candidate.method === delivery.method);
     assert.ok(item);
     assert.ok(delivery.body instanceof FormData);
-    const file = delivery.body.get(item.field);
-    assert.ok(file);
+    const multipartRequest = new Request("https://upload.example.test/telegram", {
+      method: "POST",
+      body: delivery.body,
+    });
+    const multipart = await multipartRequest.formData();
+    const file = multipart.get(item.field);
+    assert.ok(file instanceof Blob);
     assert.equal(file.name, item.filename);
+    assert.equal(file.type, item.contentType);
     assert.deepEqual([...new Uint8Array(await file.arrayBuffer())], [1, 2, 3]);
   }
   env.DB.close();
