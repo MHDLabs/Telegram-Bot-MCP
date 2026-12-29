@@ -23,6 +23,7 @@ import { authorizationWaitingPage, errorPage } from "./panel.js";
 import { requestAuthorizationApproval } from "./bot.js";
 import { handleWebhook, handleWebhookSetup } from "./webhook.js";
 import { getPendingAuthorization, expirePendingAuthorization, cleanupExpired } from "./store.js";
+import { handleMessageReview } from "./message-review.js";
 
 function methodNotAllowed(allowed) {
   return new Response("Method Not Allowed", {
@@ -80,6 +81,19 @@ export default {
         status: 200,
         headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
       });
+    }
+
+    if (pathname.startsWith("/review/")) {
+      const parts = pathname.split("/").filter(Boolean);
+      const token = parts[1] ?? "";
+      const decision = parts.length === 3 && parts[2] === "decision";
+      if (parts.length > 3 || (parts.length === 3 && !decision)) return new Response("Not Found", { status:404 });
+      if (decision && request.method !== "POST") return methodNotAllowed(["POST"]);
+      if (!decision && request.method !== "GET") return methodNotAllowed(["GET"]);
+      const db = requireDb(env);
+      if (!db) return errorResponse("server_error",503,"Database is not configured.");
+      await applyMigrations(db);
+      return handleMessageReview(request,env,token,decision);
     }
 
     if (pathname === "/internal/setup-telegram") {

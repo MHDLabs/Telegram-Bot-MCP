@@ -567,6 +567,18 @@ export async function finishMessageReviewRequest(db, tokenHash, status, now, opt
   return (result.meta?.changes ?? 0) === 1;
 }
 
+export async function findObservedUsername(db, username) {
+  const normalized = String(username).replace(/^@/u, "");
+  const contacts = await db.prepare(
+    "SELECT user_id AS id, NULL AS type, username, NULL AS title FROM telegram_contacts WHERE username = ? COLLATE NOCASE ORDER BY last_seen_at DESC LIMIT 10",
+  ).bind(normalized).all();
+  const chats = await db.prepare(
+    "SELECT chat_id AS id, type, username, title FROM telegram_chats WHERE username = ? COLLATE NOCASE ORDER BY last_seen_at DESC LIMIT 10",
+  ).bind(normalized).all();
+  const rows = [...(contacts.results ?? []), ...(chats.results ?? [])];
+  return [...new Map(rows.map((item) => [String(item.id), item])).values()].slice(0, 10);
+}
+
 export async function deleteObservedData(db) {
   await db.prepare("DELETE FROM telegram_callback_queries").run();
   await db.prepare("DELETE FROM telegram_updates").run();
