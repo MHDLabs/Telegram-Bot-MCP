@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- Node.js 22 or newer.
+- Node.js 24.11 or newer.
 - Dependencies installed from the committed lockfile.
 - Use GitHub Actions for project CI/build verification. Do not run project installs or tests on the repository owner's Arch machine.
 
