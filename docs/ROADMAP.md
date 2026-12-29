@@ -28,6 +28,12 @@
 - Current mainline capability count: 33 MCP tools; current D1 schema version: 5.
 - CI on Node.js 22 and 24 and the production deploy/smoke workflow passed for commit `8eb9d9bd`. Node.js 22 recorded 112 unit tests and 33 compatibility checks. Separate owner-reported live results are documented in `EVIDENCE.md`.
 
+## Active feature branch
+
+The owner resumed implementation on `feat/message-archive-review-ui`. This branch adds a 30-day local message archive, edit-review workflow and four archive-related MCP tools, bringing the branch to 39 tools and D1 schema version 10. These changes are not part of the published `v2.1.0` release.
+
+Phase 4 code-level work now includes a guarded D1 SQL export with a 14-day manifest, checksum/schema/migration/table-count metadata, an isolated empty-database restore verifier, and the [D1 recovery runbook](RECOVERY-RUNBOOK.md). These are implementation and mock-test capabilities only: a real D1 export/restore, Worker application compatibility check and Worker rollback remain unverified.
+
 ## Planned execution phases
 
 Detailed agent instructions and acceptance gates are in [Agent Handoff: Phases 3–6](AGENT-HANDOFF-PHASES.md).
@@ -35,7 +41,7 @@ Detailed agent instructions and acceptance gates are in [Agent Handoff: Phases 3
 | Phase | Focus | Status |
 | --- | --- | --- |
 | 3 | Real third-party MCP OAuth interoperability and live Telegram tool execution | Partial — Claude/CIMD and positive live operations for all 33 tools verified; full OAuth token lifecycle and negative-case matrix remain |
-| 4 | D1 backup/export, isolated restore, Worker rollback, migration compatibility and recovery runbooks | Planned |
+| 4 | D1 backup/export, isolated restore, Worker rollback, migration compatibility and recovery runbooks | In progress — guarded CLI and runbook implemented; live restore and rollback remain |
 | 5 | Dependency/secret scanning, security review, regression remediation and production deployment safeguards | Planned |
 | 6 | Safe retry policy, admin transfer/recovery, operational runbooks and next-release preparation | Planned |
 

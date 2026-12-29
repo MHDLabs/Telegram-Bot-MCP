@@ -82,9 +82,9 @@ The scheduled handler does not require Queues, Durable Objects, KV or R2.
 
 ## Database migration
 
-The current schema version is 4. Migration `0003_telegram_admin.sql` creates the Telegram admin, pending authorization and menu-action tables, then removes the old owner, login-attempt and browser-session tables. Migration `0004_callback_queries.sql` adds minimal callback-query metadata for the advanced messaging tools. Existing OAuth clients and grants are preserved.
+The `feat/message-archive-review-ui` branch uses schema version 10. Migrations `0001`–`0005` establish the OAuth, Telegram admin, webhook and callback state; `0006` adds the bounded message archive and pre-edit snapshots; `0007` adds short-lived message-review requests; `0008` adds per-message edit locks; `0009` indexes reusable media file IDs; and `0010` stores temporary review uploads in bounded chunks. The runtime migration registry and SQL files must remain aligned. The published `v2.1.0` release remains at schema version 5.
 
-Migrations are append-only. Do not edit an applied migration. Back up D1 before making manual database changes. The repeatable export/restore drill, backup retention policy and Worker rollback runbook are Phase 4 work; do not assume production recovery has been validated.
+Migrations are append-only. Do not edit an applied migration. Back up D1 before making manual database changes. The branch includes guarded D1 export and isolated-restore verification commands; see [Recovery runbook](RECOVERY-RUNBOOK.md). Automated tests use a mocked Wrangler runner. They do not prove a real export, isolated D1 restore, application-level recovery or Worker rollback.
 
 For local database setup:
 
@@ -109,7 +109,7 @@ There are no `/setup`, `/login`, `/dashboard` or `/recover` routes.
 
 ## Recovery status
 
-D1 export/restore and Worker rollback have not yet been verified end-to-end. Follow [Agent Handoff: Phase 4](AGENT-HANDOFF-PHASES.md#phase-4--d1-backup-restore-and-rollback). Use an isolated non-production database for drills. Production restore or rollback requires explicit owner approval.
+A guarded export/manifest utility and an isolated-restore verifier are available in this branch. A real D1 export, isolated restore, application compatibility check and Worker rollback are still unverified. Follow the [Recovery runbook](RECOVERY-RUNBOOK.md) and [Phase 4 handoff](AGENT-HANDOFF-PHASES.md#phase-4--d1-backup-restore-and-rollback). Use a newly created disposable D1 database for restore drills. Production restore, Time Travel restore or Worker rollback requires separate explicit owner approval.
 
 ## Troubleshooting
 

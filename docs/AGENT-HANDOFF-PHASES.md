@@ -9,6 +9,7 @@ This document is the execution contract for the next agents working on Telegram 
 - The released v2.0.0 baseline includes the OAuth-protected MCP architecture, Telegram-only owner approval, scoped tools, token handling, webhook validation and the security controls implemented at that tag. It shipped 18 MCP tools.
 - Current `main` contains 33 MCP tools and D1 schema version 5, including migration 0005 and the `unpin_message` tool. Release-candidate commit `77a9bf5cf4b4969422e6f2609b3ce3194db063de` passed CI and production deployment.
 - `v2.1.0` was published on 20 December 2026 from commit `ee057a90e4739ac9f5a03db9f5dddeacf39f6fc9`; its release workflow built and attached `worker.js` and `worker.js.sha256` successfully.
+- The `feat/message-archive-review-ui` feature branch has advanced beyond that release baseline: it contains 39 MCP tools and D1 schema version 10 (migrations 0001–0010). Do not attribute those branch-only changes to the immutable `v2.1.0` release.
 - The project is currently in a feedback-collection/maintenance pause. Do not start new implementation or prepare another release unless the owner explicitly resumes work.
 - Do not rewrite, move, force-push, retag or replace any published tag or release; `v2.0.0` and `v2.1.0` are historical immutable releases.
 
@@ -67,10 +68,10 @@ Stop and report before continuing if OAuth redirects to an unregistered URI, a t
 
 ### Work
 
-1. Document the current D1 schema version and every migration through `0005_callback_data.sql`. Confirm that all applied migrations are represented in both `migrations/` and the runtime migration registry.
+1. Document the exact ref's D1 schema version and every migration through the latest numbered SQL file. On `feat/message-archive-review-ui`, that is schema version 10 and migrations `0001`–`0010`; confirm the complete ordered set exists in both `migrations/` and the runtime migration registry.
 2. Define backup scope, frequency, retention, encryption-at-rest/in-transit expectations, access controls, integrity checks and deletion policy. Backups contain sensitive operational metadata even though OAuth tokens are hashed; treat backup files as confidential.
-3. Implement or document a repeatable D1 export process using the Wrangler version pinned by the repository. Capture the export timestamp, schema version, checksum and source database identity without exposing account/database secrets.
-4. Restore the export into an isolated non-production D1 database. Verify schema version, table/index presence, row counts, key relationships, OAuth client/grant state and cleanup behavior. Use synthetic or sanitized data; do not copy production secrets or unnecessary personal data.
+3. Use the branch's guarded `scripts/d1-recovery.mjs backup` command or document an equivalent repeatable D1 export process using the Wrangler version pinned by the repository. Capture the export timestamp, schema version, migration list, table/index list, row counts, checksum, retention expiry and source database identity without exposing account/database secrets. The branch command writes a plain SQL dump and manifest outside the repository; encryption and remote storage lifecycle remain operator responsibilities.
+4. Restore the export into a newly created, empty, isolated non-production D1 database using the branch's `restore-verify` command or an equivalent reviewed procedure. Verify schema version, migration history, table/index presence, row counts and foreign-key integrity. Then run a separate Worker/application compatibility check against the isolated database. Use synthetic or sanitized data; do not copy production secrets or unnecessary personal data.
 5. Test recovery from a partially failed migration and from a bad application deployment. Prefer forward-fix migrations; migrations are append-only and must not be edited or blindly reversed.
 6. Verify Worker rollback to a known-good deployment version using the current supported Cloudflare deployment mechanism. Record the deployed version identifiers and smoke-test the rollback.
 7. Verify application/database compatibility across rollback boundaries. A Worker rollback must not be assumed safe if it cannot read the current D1 schema. Document expand/contract migration requirements.
@@ -78,8 +79,8 @@ Stop and report before continuing if OAuth redirects to an unregistered URI, a t
 
 ### Required evidence
 
-- A sanitized backup manifest with timestamp, schema version, checksum and retention expiry.
-- Successful isolated restore with integrity checks and before/after counts.
+- A sanitized backup manifest with timestamp, schema version, ordered migrations, table/index names, row counts, checksum and retention expiry. Never attach the SQL dump to repository artifacts.
+- Successful isolated restore with integrity checks and before/after counts, followed by application compatibility evidence.
 - A tested Worker rollback record and post-rollback smoke-test output.
 - A documented recovery runbook with explicit production approval checkpoints.
 
@@ -167,4 +168,4 @@ Every agent completion report must include:
 - Known limitations, unresolved findings and risk.
 - Explicit statement of what was not tested.
 
-**Current status (20 December 2026):** Phase 3 has substantial live evidence: Claude/CIMD OAuth connected, all 33 tools received user-reported successful live operations, photo/video delivery succeeded, callback persistence/acknowledgement passed, and webhook deletion/restoration was verified. Full third-party token refresh/revocation and DCR interoperability, per-tool negative cases, Phase 4 recovery drills, Phase 5 security assurance and remaining Phase 6 reliability work are still open. `v2.1.0` is published. The project is paused for feedback collection; preserve the released source and do not begin another implementation/release cycle without owner approval.
+**Current status (20 December 2026, published `v2.1.0` baseline):** Phase 3 has substantial live evidence: Claude/CIMD OAuth connected, all 33 tools received user-reported successful live operations, photo/video delivery succeeded, callback persistence/acknowledgement passed, and webhook deletion/restoration was verified. Full third-party token refresh/revocation and DCR interoperability, per-tool negative cases, Phase 4 recovery drills, Phase 5 security assurance and remaining Phase 6 reliability work are still open. `v2.1.0` is published. The project is paused for feedback collection; preserve the released source and do not begin another implementation/release cycle without owner approval.

@@ -94,6 +94,18 @@ A criterion is complete only when its implementation, tests and evidence support
 - [ ] Worker rollback to a known-good deployment succeeds and passes smoke checks.
 - [ ] A recovery runbook defines approval and production safety checkpoints.
 
+
+## Feature branch progress — archive and Phase 4 recovery
+
+The following items describe `feat/message-archive-review-ui`, not the immutable published `v2.1.0` release.
+
+- [x] Feature branch exposes 39 typed MCP tools and D1 schema version 10 (migrations `0001`–`0010`).
+- [x] A guarded D1 export utility verifies the configured database ID and pinned Wrangler version, checks ordered migration history, records schema objects/table row counts, exports SQL outside the repository, and writes a SHA-256 manifest with a 14-day retention expiry.
+- [x] A guarded isolated-restore verifier checks the backup hash, source ID, target database name/ID, empty target, migration history, schema objects, row counts and foreign-key integrity; it never deletes a failed target.
+- [x] A recovery runbook documents backup confidentiality, retention, isolated restore and production approval checkpoints.
+- [ ] A real D1 export and isolated restore have been completed and verified against a non-production Cloudflare database.
+- [ ] A Worker bound to the restored database has passed isolated application smoke tests.
+- [ ] A rollback to a known-good Worker version has been tested with compatible D1 schema.
 ## Phase 5 — Security assurance
 
 - [ ] Dependency audit completes from a permitted network and findings are triaged.
