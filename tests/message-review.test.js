@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../src/index.js";
 import { createMessageReview } from "../src/message-review.js";
-import { getTelegramMessage, upsertTelegramMessage, getMessageReviewRequest, cleanupExpired } from "../src/store.js";
+import { getTelegramMessage, upsertTelegramMessage, getMessageReviewRequest, cleanupExpired, cleanupExpiredMessageReviewUploads } from "../src/store.js";
+import { sha256Hex } from "../src/crypto.js";
 import { testEnv } from "./helpers.js";
 
 const ORIGIN = "https://example.workers.dev";
@@ -554,5 +555,126 @@ test("GIF animations use an image preview instead of an HTML video element", asy
   const html = await page.text();
   assert.match(html, new RegExp('<img src="/review/' + token + '/media/0"'));
   assert.doesNotMatch(html, new RegExp('<video src="/review/' + token + '/media/0"'));
+  env.DB.close();
+});
+
+
+test("review decisions validate origin and body size before loading uploads", async () => {
+  const env = await testEnv();
+  await setupGrant(env);
+  const contentBase64 = Buffer.alloc(600 * 1024, 65).toString("base64");
+  const options = {
+    action: "upload_document",
+    telegram: {
+      method: "sendDocument",
+      payload: { chat_id: CHAT_ID },
+      uploads: [{
+        field: "document",
+        filename: "large.bin",
+        content_type: "application/octet-stream",
+        content_base64: contentBase64,
+      }],
+    },
+    preview: {
+      kind: "text",
+      text: "large.bin",
+      media: [{ type: "document", label: "large.bin" }],
+    },
+  };
+
+  const first = await makeReview(env, options);
+  const firstHash = await sha256Hex(first.token);
+  await env.DB.prepare(
+    "DELETE FROM message_review_upload_chunks WHERE token_hash = ?",
+  ).bind(firstHash).run();
+
+  const crossOrigin = await worker.fetch(new Request(
+    ORIGIN + "/review/" + first.token + "/decision",
+    {
+      method: "POST",
+      headers: { origin: "https://attacker.example", "content-type": "application/json" },
+      body: JSON.stringify({ decision: "approve" }),
+    },
+  ), env, {});
+  assert.equal(crossOrigin.status, 403);
+
+  const oversized = await worker.fetch(new Request(
+    ORIGIN + "/review/" + first.token + "/decision",
+    {
+      method: "POST",
+      headers: { origin: ORIGIN, "content-type": "application/json" },
+      body: JSON.stringify({ decision: "approve", feedback: "x".repeat(9000) }),
+    },
+  ), env, {});
+  assert.equal(oversized.status, 413);
+
+  const rejected = await decide(env, first.token, "reject");
+  assert.equal(rejected.status, 200);
+  assert.equal((await rejected.json()).status, "rejected");
+
+  const second = await makeReview(env, options);
+  const secondHash = await sha256Hex(second.token);
+  await env.DB.prepare(
+    "DELETE FROM message_review_upload_chunks WHERE token_hash = ?",
+  ).bind(secondHash).run();
+  await env.DB.prepare("UPDATE oauth_grants SET revoked_at = ? WHERE id = ?")
+    .bind(Math.floor(Date.now() / 1000), GRANT_ID).run();
+  const revokedApproval = await decide(env, second.token, "approve");
+  assert.equal(revokedApproval.status, 403);
+  env.DB.close();
+});
+
+test("upload cleanup expires stale processing leases but preserves active approvals", async () => {
+  const env = await testEnv();
+  await setupGrant(env);
+  const contentBase64 = Buffer.alloc(600 * 1024, 66).toString("base64");
+  const options = {
+    action: "upload_document",
+    telegram: {
+      method: "sendDocument",
+      payload: { chat_id: CHAT_ID },
+      uploads: [{
+        field: "document",
+        filename: "lease.bin",
+        content_type: "application/octet-stream",
+        content_base64: contentBase64,
+      }],
+    },
+    preview: { kind: "text", text: "lease.bin", media: [{ type: "document", label: "lease.bin" }] },
+  };
+
+  const stale = await makeReview(env, options);
+  const active = await makeReview(env, options);
+  const staleHash = await sha256Hex(stale.token);
+  const activeHash = await sha256Hex(active.token);
+  const now = Math.floor(Date.now() / 1000);
+  await env.DB.batch([
+    env.DB.prepare(
+      "UPDATE message_review_requests SET status = 'processing', decided_at = ? WHERE token_hash = ?",
+    ).bind(now - 600, staleHash),
+    env.DB.prepare(
+      "UPDATE message_review_requests SET status = 'processing', decided_at = ? WHERE token_hash = ?",
+    ).bind(now - 60, activeHash),
+  ]);
+
+  await cleanupExpiredMessageReviewUploads(env.DB, now);
+  const staleRow = await env.DB.prepare(
+    "SELECT status, feedback FROM message_review_requests WHERE token_hash = ?",
+  ).bind(staleHash).first();
+  const activeRow = await env.DB.prepare(
+    "SELECT status FROM message_review_requests WHERE token_hash = ?",
+  ).bind(activeHash).first();
+  const staleChunks = await env.DB.prepare(
+    "SELECT COUNT(*) AS count FROM message_review_upload_chunks WHERE token_hash = ?",
+  ).bind(staleHash).first();
+  const activeChunks = await env.DB.prepare(
+    "SELECT COUNT(*) AS count FROM message_review_upload_chunks WHERE token_hash = ?",
+  ).bind(activeHash).first();
+
+  assert.equal(staleRow.status, "failed");
+  assert.match(staleRow.feedback, /processing timed out/u);
+  assert.equal(activeRow.status, "processing");
+  assert.equal(staleChunks.count, 0);
+  assert.equal(activeChunks.count, 2);
   env.DB.close();
 });
