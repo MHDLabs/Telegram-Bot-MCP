@@ -18,7 +18,7 @@ Recommended baseline:
 
 Cloudflare D1 Time Travel is a separate point-in-time recovery option. It is always enabled for databases on D1's production storage backend and retains 7 days on Workers Free or 30 days on Workers Paid. Check the database's storage version first; legacy alpha databases do not support the Time Travel API. A Time Travel restore overwrites the database in place and is destructive. It is not a substitute for a portable export. See [D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/).
 
-A Wrangler D1 export blocks other requests to that database while it runs, so schedule it outside peak usage. Wrangler supports full database export and importing a SQL dump using \`d1 execute --file\`; D1's documented bulk import limit is 5 GiB. See [D1 import and export](https://developers.cloudflare.com/d1/best-practices/import-export-data/) and [Wrangler D1 commands](https://developers.cloudflare.com/d1/cli-commands/).
+A Wrangler D1 export blocks other requests to that database while it runs, so schedule it outside peak usage. D1 export does not support virtual tables (including FTS5 virtual tables); confirm the source schema does not contain any before starting the export. If one exists, stop and plan a separately reviewed export/rebuild procedure rather than modifying production schema as part of this backup task. Wrangler supports full database export and importing a SQL dump using \`d1 execute --file\`; D1's documented bulk import limit is 5 GiB. See [D1 import and export](https://developers.cloudflare.com/d1/best-practices/import-export-data/) and [Wrangler D1 commands](https://developers.cloudflare.com/d1/cli-commands/).
 
 ## Create a portable backup
 
@@ -43,7 +43,7 @@ The command verifies that the supplied UUID matches the configured \`telegram-bo
 
 The snapshots detect schema, migration or row-count drift during the export window; they are not a content-level checksum of every live row. The SQL artifact checksum covers the exported file itself.
 
-A backup is accepted only when the export is non-empty and all checks complete. On failure, the incomplete backup directory is removed. Preserve the successful manifest with the SQL artifact.
+A backup is accepted only when the export is non-empty and all checks complete. On failure, the incomplete backup directory is removed. Preserve the successful manifest with the SQL artifact. The 14-day expiry is recorded in the manifest; the utility does not schedule exports or automatically delete expired backup directories, so retention cleanup must be performed under the external storage policy.
 
 ## Restore into an isolated D1 database
 

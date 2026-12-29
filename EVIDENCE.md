@@ -112,3 +112,14 @@ Every one of the current 33 tools received at least one live invocation with a s
 ## Scope and operational limits
 
 The deployment is designed for one owner, one bot, Cloudflare Workers and D1. Cloudflare usage limits still apply even where the architecture uses Free-plan products. The project does not provide complete Telegram chat history, a global directory of all users/groups, or visibility into updates Telegram does not deliver. Poll-vote collection is not exposed as an MCP tool.
+
+## Feature branch recovery implementation CI — 29 December 2026
+
+The following evidence applies only to `feat/message-archive-review-ui` at implementation commit `01bb5ec8aac3f72847b736414e8802310895fb93`; it does not change or extend the published `v2.1.0` release.
+
+- [GitHub Actions CI run 52527123093](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52527123093) completed successfully on Node.js `24.24.0` and npm `11.21.3`.
+- `npm ci --no-audit --no-fund` completed successfully.
+- `npm run check` completed syntax checks and the unit suite: **150 passed, 0 failed, 0 skipped**.
+- `npm run compat` completed: **33 passed, 0 failed**.
+- The recovery-tool tests use a mocked Wrangler runner and temporary filesystem fixtures. They cover confirmation gates, source/target identity checks, migration sequence, private backup paths and file modes, manifest/checksum integrity, row-count/schema verification, and fail-closed behavior for non-empty or mismatched restore targets.
+- No live Cloudflare D1 export/import, isolated D1 restore, restored-Worker application smoke test, production operation, Telegram live send, Worker rollback or deployment was performed. These remain separate verification gates.
