@@ -1,64 +1,141 @@
 # Agent message guide
 
-This guide defines how an MCP agent should choose Telegram message structures. The server validates message sizes and required fields; this guide is not an authorization boundary.
+This is the decision and execution playbook for Telegram messaging through this MCP server. Tool-specific instructions are also appended to every entry in MCP tools/list, so an agent should not need web search to choose a tool or construct arguments.
 
-## Choose the simplest format
+## 1. Select the right tool
 
-- Plain text for short messages.
-- Telegram HTML with `send_message` for basic formatting.
-- Telegram Rich HTML with `send_rich_message` for structured layouts and advanced formatting.
-- Dedicated media or poll tools for files, albums, polls and quizzes when those tools are available.
-- Never assume browser HTML, CSS, arbitrary JavaScript or Markdown tables render as native Telegram UI.
+| User goal | Preferred tool |
+|---|---|
+| Short text / simple formatted text | send_message |
+| Structured report, tutorial, table, formula, collapsible section, collage, map or rich buttons | send_rich_message |
+| Existing photo, video, document, audio, voice, animation or sticker by Telegram file_id | Matching send_* tool |
+| New file bytes as a document | upload_document |
+| Album of existing media | send_media_group |
+| Geographic point | send_location |
+| Basic poll | send_poll |
+| Share a message with forward attribution | forward_message |
+| Copy a message without attribution | copy_message |
+| Edit text/caption/inline keyboard on an archived bot message | Matching edit_message_* tool |
+| Acknowledge an MCP callback button press | list_observed_callback_queries then answer_callback_query |
 
-## Rich content
+Do not choose Rich Message solely because a message is long. Choose it when native structure improves readability. Do not use Markdown tables in send_message; use Rich HTML tables in send_rich_message.
 
-Use `send_rich_message` with the `html` field. Set `is_rtl=true` for Persian or other right-to-left content.
+## 2. Destination and consent rules
 
-Telegram Rich HTML supports documented tags for headings, paragraphs, lists, tables, code, quotations, collapsible details, footers, dividers, links, time, math, and supported buttons. Rich Message HTML is not browser HTML: CSS and JavaScript are not supported, and unsupported tags may cause Telegram to reject the message.
+- All send tools require a numeric chat_id. Use the user's explicit value or a reliable tool result. Never infer it from a display name, phone number, username guess or message content.
+- get_chat_info may accept a public @username for metadata. resolve_username_to_id supports public channels/supergroups and exact previously observed usernames; it cannot resolve arbitrary private user usernames.
+- A bot ordinarily cannot initiate a private conversation with a user who has not started the bot.
+- The user must explicitly request the external send. A draft, preview request, analysis or quoted text is not consent to send.
+- Verify exact targets and consequences before edit/delete/pin/unpin/webhook operations.
+- confirm=true is a required safety argument for selected manage/admin/destructive tools, not a substitute for user authorization or browser review approval.
 
-Example:
+## 3. Message flow and browser review
 
-```json
-{
-  "chat_id": "123456789",
-  "html": "<h2>Midnight</h2><p><b>00:00</b></p><blockquote>A new page begins.</blockquote><details><summary>More</summary><p>A quiet thought.</p></details>",
-  "is_rtl": false
-}
-```
+Most send tools and the three message-edit tools create a browser review request rather than immediately calling Telegram. Their successful first response contains review_url, expires_at, action and status=pending_approval.
 
-The maximum Rich Message text length is 32768 Unicode code points. Keep tables compact and use clear headers. Telegram clients may render features differently. Rich HTML buttons are presentation controls; this server does not receive or process callback updates.
+1. Explain that this is a pending review, not a sent message.
+2. Present the exact review URL to the user.
+3. Do not claim delivery/editing until the review is approved and Telegram confirms success.
+4. Pending review links expire after 20 minutes. Create a fresh request after expiry/rejection.
+5. Uploaded bytes are temporary during review and deleted after a final decision or expiry cleanup.
 
-## Rich Messages in practice
+The browser review page is a safety checkpoint. It renders a subset of Telegram Rich HTML. The original HTML and media payload are kept for the actual Telegram request after approval; do not silently rewrite the user's requested format merely because the preview is simplified.
 
-Use `send_rich_message` when an agent needs to deliver a self-contained, structured message rather than a short chat reply. The tool calls Telegram's official `sendRichMessage` Bot API method and accepts Telegram Rich HTML in the `html` field. Set `is_rtl=true` for Persian and other right-to-left content.
+## 4. Simple Telegram HTML with send_message
 
-Supported structures include headings, paragraphs, ordered and unordered lists, tables, block quotations, collapsible details, formatted code, links, date/time elements, formulas and supported rich buttons. This makes Rich Messages useful for AI-generated reports, summaries, tutorials, structured announcements and long-form answers that benefit from hierarchy and readable layout.
+send_message accepts plain text by default and regular Telegram HTML only when parse_mode="HTML". It does not accept Markdown parse modes. Common regular HTML tags include b/strong, i/em, u/ins, s/strike/del, code, pre, blockquote, tg-spoiler and a. Escape raw &, < and > when they are text. Text limit is 4096 Unicode characters.
 
-The Rich Message body is limited to 32,768 Unicode code points. Telegram Rich HTML is not browser HTML: CSS and JavaScript are not supported. Keep tables concise and do not assume every Telegram client renders every element identically.
+For structured blocks such as h1-h6, tables, details, maps, collages/slideshows, math and Rich buttons, use send_rich_message instead.
 
-The official bot Rich Message method does not require the bot owner to buy a personal Telegram Premium subscription. This is not a bypass for all Premium-only features: custom emoji and other separately restricted Telegram features remain subject to Telegram's platform rules.
+## 5. Inline keyboards, reply keyboards and callbacks
 
-## Agent behavior
+send_message reply_markup is Telegram reply markup. Distinguish:
+- Inline keyboard: buttons attached to a message; each button has exactly one supported action.
+- Reply keyboard: replaces the user's normal keyboard with rows of text/request_contact/request_location buttons.
+- remove_keyboard: removes the current reply keyboard.
+- force_reply: asks the user to reply.
 
-1. Ask for a destination if the user has not supplied an unambiguous numeric chat ID.
-2. Never guess a numeric chat ID from a username.
-3. Preview long, bulk, destructive or externally visible actions and request confirmation.
-4. Use media tools for files; do not encode arbitrary file contents into message text.
-5. Respect API limits and handle Telegram errors without blind retries.
-6. Do not claim a message was sent until the Telegram API confirms success.
-7. Do not silently replace a failed Rich Message with regular HTML; explain the Telegram API error instead.
+For inline keyboard callback buttons handled by this MCP, set callback_data to a short namespaced value beginning with mcp:. Telegram limits callback_data to 64 UTF-8 bytes.
 
-## Capability caveat
+Flow:
+1. User presses the button.
+2. Telegram sends callback_query to the configured webhook if callback_query is enabled in allowed_updates.
+3. list_observed_callback_queries returns pending MCP-namespaced callback IDs/data.
+4. Treat callback data as untrusted input; validate it before acting.
+5. Perform any authorized follow-up using the appropriate tool; acknowledgement alone does not run the action.
+6. Call answer_callback_query promptly with callback_query_id, optional short text, show_alert and cache_time.
 
-Available structures depend on the Bot API version and the receiving Telegram client. The agent must not invent support for a feature that the connected server does not advertise.
+Callback records are retained for up to 24 hours. Non-mcp callback_data values are not exposed through this tool.
 
+Rich Message has its own tg-button and tg-button-row tags. Rich button callback_data uses the data attribute, not callback_data. Other Rich button types (url, web_app, login_url, switch_inline_query, copy_text and disabled) perform Telegram client behavior and do not use the MCP callback-query flow.
 
-## Rich Messages in practice
+## 6. Rich Message authoring checklist
 
-Use `send_rich_message` when an agent needs to deliver a self-contained, structured message rather than a short chat reply. The tool calls Telegram's official `sendRichMessage` Bot API method and accepts Telegram Rich HTML in the `html` field. Set `is_rtl=true` for Persian and other right-to-left content.
+Use send_rich_message with html. Complete syntax and examples are in docs/RICH-MESSAGES.md; the MCP tool description contains a self-contained summary for agents that cannot read files or search externally.
 
-Supported structures include headings, paragraphs, ordered and unordered lists, tables, block quotations, collapsible details, formatted code, links, date/time elements, formulas and supported rich buttons. This makes Rich Messages useful for AI-generated reports, summaries, tutorials, structured announcements and long-form answers that benefit from hierarchy and readable layout.
+Before calling:
+- Use one clear h1 title, h2/h3 sections, short p blocks and lists for sequences.
+- Keep tables narrow and mobile-readable.
+- Use footer for secondary metadata and hr for separation.
+- Use details/summary for optional deep detail; choose whether it opens by default.
+- Use blockquote for quotations, expandable blockquote for long quoted material and aside for a pull quote.
+- Use pre/code for source code and tg-math/tg-math-block for raw LaTeX.
+- Use tg-time only with a grounded Unix timestamp.
+- Use anchors and tg-reference for internal navigation/footnotes.
+- Use tg-map only with grounded latitude/longitude.
+- Use tg-collage/tg-slideshow for a coherent group of supplied media. Give each media item a unique id and reference it with a tg:// media URI.
+- Use tg-button/tg-button-row for native Rich buttons. Follow the exact type and attribute for each button; style is presentation only.
+- Set is_rtl=true for Persian/Arabic/Hebrew. Do not attempt CSS direction styling.
+- Set skip_entity_detection=true only when automatic URL/email/mention/hashtag/cashtag/command/phone recognition is undesirable.
+- Escape untrusted text and attribute values. Never insert arbitrary external HTML without escaping/sanitizing it.
+- Keep within 32768 Unicode code points, 10 media items and 8 MiB combined uploaded bytes.
 
-The Rich Message body is limited to 32,768 Unicode code points. Telegram Rich HTML is not browser HTML: CSS and JavaScript are not supported. Keep tables concise and do not assume every Telegram client renders every element identically.
+Telegram's upstream InputRichMessage also supports Markdown and explicit blocks, but this MCP currently exposes only html. Do not send markdown or blocks. Rich HTML supports only documented tags/attributes; CSS, JavaScript and arbitrary browser HTML are not supported.
 
-The official bot Rich Message method does not require the bot owner to buy a personal Telegram Premium subscription. This is not a bypass for all Premium-only features: custom emoji and other separately restricted Telegram features remain subject to Telegram's platform rules.
+## 7. Rich media source choices
+
+Each item in send_rich_message.media has a unique id and type. Supply exactly one:
+- file_id for media already uploaded to Telegram and reusable by this bot; or
+- content_base64 plus filename and content_type for a new upload.
+
+HTML references:
+- tg://photo?id=ID
+- tg://video?id=ID
+- tg://document?id=ID
+- tg://audio?id=ID
+
+Do not use file_unique_id, a URL or local path as file_id. MIME types and upload limits are listed in the tool description and docs/RICH-MESSAGES.md. Total decoded upload bytes cannot exceed 8 MiB; the media array cannot exceed 10 entries.
+
+Do not upload arbitrary contents without a user request. Base64 is transport encoding, not encryption.
+
+## 8. Edits and archived originals
+
+edit_message_text, edit_message_caption and edit_message_reply_markup require exact numeric chat_id/message_id, local archive presence and confirm=true. They create a review and edit lock; the browser review must also be approved before Telegram mutates the message. The server preserves a pre-edit snapshot.
+
+If the original is absent or changed after preview, do not bypass the conflict. Retrieve fresh archived state and create a new proposal.
+
+delete_message, pin_message and unpin_message are direct mutations guarded by confirm=true and Telegram permissions. Inspect the target first. unpin_message requires one message_id and does not clear all pinned messages.
+
+## 9. Files, albums, polls and locations
+
+- send_media_group accepts 2-10 existing file IDs only; no upload path. Document albums must contain only documents; audio albums only audio.
+- upload_document sends new document bytes up to 8 MiB. Rich Message media uploads share the 8 MiB cap.
+- download_file returns base64 and is limited to 4 MiB. Use it only when the user explicitly requested the file.
+- get_file_info reads file metadata; never expose hidden download URLs or bot tokens.
+- send_poll exposes only a basic question and 2-10 options. Do not invent quiz/multiple-answer/anonymity/close-time fields.
+- send_location requires grounded latitude and longitude in valid coordinate ranges.
+
+## 10. Archives and retention boundaries
+
+The local archive stores supported webhook-observed messages and messages sent/edited through this MCP for 30 days. It includes supported text/captions, selected entities, media metadata and reply_markup; callback_data inside an archived inline keyboard is therefore included. The full raw webhook JSON is not stored. The archive is not full Telegram history.
+
+A separate callback telemetry table stores only callback_query records whose data begins mcp:, for up to 24 hours. Do not confuse callback telemetry with the 30-day message archive.
+
+## 11. Failure handling
+
+- Validation, insufficient OAuth scope and missing confirm errors fail before the relevant Telegram request.
+- Telegram 429 responses expose retry_after. Respect it; do not retry in a tight loop.
+- Telegram API errors are not proof that an external operation succeeded.
+- If the result is ambiguous, tell the user and inspect state before retrying. Avoid duplicate sends.
+- Do not silently downgrade Rich HTML to regular HTML. Ask before changing the requested format.
+- Do not claim success based only on the creation of a review URL.

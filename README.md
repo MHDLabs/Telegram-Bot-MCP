@@ -75,7 +75,7 @@ Connect an MCP client using the Worker URL and its normal OAuth flow. During aut
 - [Architecture](docs/ARCHITECTURE.md) · [Product](docs/PRODUCT-SPEC.md)
 - [OAuth flow](docs/OAUTH-ARCHITECTURE.md) · [Telegram admin](docs/AUTHENTICATION.md)
 - [Operations](docs/OPERATIONS.md) · [Database](docs/DATABASE-SCHEMA.md) · [Recovery runbook](docs/RECOVERY-RUNBOOK.md)
-- [MCP tools](docs/MCP-TOOLS.md) · [Telegram capability limits](docs/TELEGRAM-CAPABILITIES.md)
+- [MCP tools: complete agent reference](docs/MCP-TOOLS.md) · [Rich Messages](docs/RICH-MESSAGES.md) · [Agent message guide](docs/AGENT-MESSAGE-GUIDE.md) · [Telegram capability limits](docs/TELEGRAM-CAPABILITIES.md)
 - [Testing](docs/TESTING.md) · [Security model](docs/SECURITY-MODEL.md) · [Verification evidence](EVIDENCE.md)
 - [Agent handoff: Phases 3–6](docs/AGENT-HANDOFF-PHASES.md)
 

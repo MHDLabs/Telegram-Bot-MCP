@@ -11,6 +11,7 @@ import { nowSeconds } from "./db.js";
 import { checkRateLimit, listChats, listContacts, listPendingCallbackQueries, markCallbackQueryAnswered, listArchivedMessages, getTelegramMessage, findTelegramMessageByFileId, listTelegramMessageVersions, findObservedUsername } from "./store.js";
 import { createMessageReview } from "./message-review.js";
 import { fetchPublicChannelPosts } from "./public-channel.js";
+import { TOOL_GUIDANCE } from "./tool-guidance.js";
 
 const chatIdSchema = z.string().regex(/^-?\d{1,20}$/u, "chat_id must be a numeric Telegram user or chat ID.");
 const chatTargetSchema = z.string().refine((value) => /^-?\d{1,20}$/u.test(value) || /^@[A-Za-z0-9_]{5,32}$/u.test(value), "chat_id must be a numeric ID or public channel/supergroup @username.");
@@ -1116,7 +1117,7 @@ export function createMcpServer(env, auth, options = {}) {
   for (const def of TOOL_DEFS) {
     server.registerTool(
       def.name,
-      { description: def.description, inputSchema: def.inputSchema },
+      { description: [def.description, TOOL_GUIDANCE[def.name]].filter(Boolean).join("\n\nAgent usage guide:\n"), inputSchema: def.inputSchema },
       async (args) => executeTool(def.name, env, auth, args, fetchFn, options),
     );
   }

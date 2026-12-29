@@ -112,3 +112,76 @@ user who has not started it.
   `upload_document` stores its bytes temporarily in D1 for the approval
   window (maximum 20 minutes); bytes are removed when the request reaches a
   final state, or by the 15-minute expiry sweep for abandoned pending reviews.
+
+
+## Full argument reference
+
+The runtime tool descriptions include the corresponding operating instructions. This section records the complete argument surface so a tool consumer can work offline.
+
+### Read tools
+
+| Tool | Arguments | Behavior / output |
+|---|---|---|
+| get_bot_info | None | getMe identity metadata. |
+| get_webhook_info | None | Safe webhook status, pending count and last error metadata; never exposes webhook URL/secret. |
+| get_chat_info | chat_id: numeric ID or public @username | getChat metadata. Does not resolve arbitrary private user usernames. |
+| list_archived_messages | chat_id required; limit 1-100 default 50; offset 0-10000 default 0 | Chat-scoped archive page with has_more and next_offset. 30-day local coverage only. |
+| get_archived_message | chat_id numeric; message_id positive integer | One archived message with selected text/caption/media/reply_markup metadata. |
+| find_archived_message_by_file_id | file_id required | Finds latest archived message state whose retained history referenced that reusable file_id. |
+| list_archived_message_versions | chat_id; positive message_id; limit 1-50 default 20 | Retained pre-edit snapshots for 30 days. |
+| resolve_username_to_id | username 5-32 alphanumeric/underscore, optional @ | Public channel/supergroup resolution or exact observed username match; not arbitrary private users. |
+| list_public_channel_posts | channel_username without @; limit 1-20 default 10; optional before_message_id | Public t.me/s HTML preview only; returns available post text/metadata and links. |
+| get_chat_member_count | numeric chat_id | Current member count only. |
+| list_observed_chats | limit 1-100 default 50; offset 0-10000 default 0 | Chats observed through supported webhook updates, not a global directory. |
+| search_observed_contacts | optional query 1-128; limit 1-100 default 50; offset 0-10000 default 0 | Search/paginate contacts already observed by the bot. |
+| list_observed_callback_queries | limit 1-100 default 50; offset 0-10000 default 0 | Unacknowledged callback IDs/data only for callback_data beginning mcp:, retained up to 24 hours. |
+| get_file_info | reusable file_id | getFile metadata; no tokenized download URL/path. |
+| download_file | reusable file_id | Base64 bytes up to 4 MiB; do not expose unless requested. |
+
+### Send tools
+
+| Tool | Arguments | Constraints |
+|---|---|---|
+| send_message | chat_id; text 1-4096; optional parse_mode='HTML'; optional message_thread_id; reply_parameters; reply_markup | Plain text by default. reply_parameters: positive message_id, optional chat_id, allow_sending_without_reply, quote max 1024, quote_parse_mode='HTML', quote_position >=0. |
+| send_rich_message | chat_id; html; is_rtl; skip_entity_detection; media[] | HTML max 32768 Unicode code points; media max 10 unique IDs, types photo/video/document/audio/animation/voice; exactly one file_id or content_base64; upload requires filename/content_type; max 8 MiB total. See RICH-MESSAGES.md. |
+| send_photo | chat_id; exactly one photo or file_id; optional caption max 1024; thread/reply/reply_markup | Existing reusable file_id only. |
+| send_video | chat_id; exactly one video or file_id; optional caption max 1024; thread/reply/reply_markup | Existing reusable file_id only; no base64 upload. |
+| send_document | chat_id; exactly one document or file_id; optional caption max 1024; thread/reply/reply_markup | Existing reusable file_id only; use upload_document for new bytes. |
+| send_audio | chat_id; exactly one audio or file_id; optional caption max 1024; thread/reply/reply_markup | Existing reusable file_id only; no upload. |
+| send_voice | chat_id; exactly one voice or file_id; optional caption max 1024; thread/reply/reply_markup | Existing reusable file_id only; no upload. |
+| send_animation | chat_id; exactly one animation/file_id/content_base64; upload filename + content_type; optional caption/thread/reply/reply_markup | Upload content_type image/gif or video/mp4; shared decoded max 8 MiB. |
+| send_sticker | chat_id; exactly one sticker/file_id/content_base64; upload filename + content_type; thread/reply/reply_markup | No caption. Upload content_type image/webp, application/x-tgsticker or video/webm; max 8 MiB. |
+| send_media_group | chat_id; media array 2-10 of type photo/video/document/audio and reusable media file_id; optional caption max 1024 and parse_mode='HTML' per item; optional message_thread_id/reply_parameters | No URL or upload path; document/audio groups must be homogeneous. |
+| send_location | chat_id; latitude -90..90; longitude -180..180; optional thread/reply/reply_markup | Use grounded coordinates only. |
+| send_poll | chat_id; question 1-300; 2-10 options of 1-100 each; optional thread/reply/reply_markup | Basic poll schema only. |
+| forward_message | destination chat_id; source from_chat_id; positive message_id; optional destination message_thread_id | Keeps forward attribution. |
+| copy_message | destination chat_id; source from_chat_id; positive message_id; optional caption max 1024, parse_mode='HTML', message_thread_id | Copies without forward attribution. |
+| answer_callback_query | callback_query_id; optional text max 200; show_alert; cache_time 0-86400 | Acknowledges MCP-namespaced callback; does not execute associated business action. |
+| upload_document | chat_id; filename; content_base64; optional content_type/caption/thread/reply/reply_markup | Filename 1-128 ASCII letters/digits/dot/underscore/space/hyphen; decoded max 8 MiB; multipart sendDocument after review. |
+
+Common thread/reply fields where shown:
+- message_thread_id: optional positive forum/private-topic integer.
+- reply_parameters: positive message_id; optional numeric chat_id; allow_sending_without_reply; quote max 1024; quote_parse_mode='HTML'; quote_position non-negative.
+- reply_markup: one of inline keyboard, reply keyboard, remove_keyboard or force_reply where the specific tool schema includes it.
+
+### Manage tools
+
+| Tool | Arguments | Constraints |
+|---|---|---|
+| edit_message_text | chat_id; positive message_id; text 1-4096; optional parse_mode='HTML'; optional inline reply_markup; confirm=true | Original must be in local archive; creates preview/edit lock and pre-edit snapshot; browser approval still required. |
+| edit_message_caption | chat_id; positive message_id; optional caption max 1024; optional parse_mode='HTML'; optional inline reply_markup; confirm=true | Original must be archived; browser approval required. |
+| edit_message_reply_markup | chat_id; positive message_id; optional reply_markup.inline_keyboard; confirm=true | Up to 100 rows and 8 buttons per row; empty array removes inline buttons; original must be archived; browser approval required. |
+| delete_message | chat_id; positive message_id; confirm=true | Direct destructive mutation; Telegram time/permission restrictions apply. |
+| pin_message | chat_id; positive message_id; optional disable_notification; confirm=true | Requires bot pin rights/admin permission. |
+| unpin_message | chat_id; positive message_id; confirm=true | Requires explicit message_id; unpins exactly one message. |
+
+### Admin tools
+
+| Tool | Arguments | Constraints |
+|---|---|---|
+| set_webhook | HTTPS url; optional allowed_updates array max 30; confirm=true | URL must equal this Worker's exact origin and /webhook/telegram route; Worker secret must already be configured and is injected server-side. |
+| delete_webhook | optional drop_pending_updates; confirm=true | false/omitted retains pending updates; true discards them. |
+
+## Review and confirmation distinction
+
+A send/edit tool that creates a review returns pending_approval and review_url. The actual Telegram operation occurs only after the browser review is approved. confirm=true is additionally required by the edit schema but does not replace browser approval. delete/pin/unpin/webhook operations are direct mutations gated by confirm=true and explicit user intent.

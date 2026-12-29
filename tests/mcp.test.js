@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../src/index.js";
 import { executeTool, clearRateLimits, TOOL_DEFS } from "../src/mcp.js";
+import { TOOL_GUIDANCE } from "../src/tool-guidance.js";
 import { testEnv } from "./helpers.js";
 import { isAllowedTelegramMethod } from "../src/telegram.js";
 import { sha256Hex } from "../src/crypto.js";
@@ -74,6 +75,21 @@ test("the tool set has 39 typed tools with declared scopes", () => {
     assert.ok(names.has(expected), "missing tool " + expected);
   }
   assert.ok(TOOL_DEFS.every((d) => d.scope && d.inputSchema));
+});
+
+test("all 39 tools have self-contained runtime guidance", () => {
+  assert.equal(TOOL_DEFS.length, 39);
+  const names = TOOL_DEFS.map((def) => def.name);
+  assert.equal(new Set(names).size, 39);
+  assert.deepEqual(Object.keys(TOOL_GUIDANCE).sort(), [...names].sort());
+  for (const def of TOOL_DEFS) {
+    assert.ok(TOOL_GUIDANCE[def.name].length >= 80, "missing or short guidance for " + def.name);
+  }
+  assert.match(TOOL_GUIDANCE.send_rich_message, /skip_entity_detection/u);
+  assert.match(TOOL_GUIDANCE.send_rich_message, /tg-button-row/u);
+  assert.match(TOOL_GUIDANCE.send_rich_message, /8 MiB/u);
+  assert.match(TOOL_GUIDANCE.send_animation, /content_base64/u);
+  assert.doesNotMatch(TOOL_GUIDANCE.send_video, /base64 upload/u);
 });
 
 test("list_archived_messages returns bounded chat-scoped pages from the 30-day archive", async () => {
