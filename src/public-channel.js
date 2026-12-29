@@ -30,6 +30,31 @@ function firstMatch(text, regex) {
   return regex.exec(text)?.[1] ?? null;
 }
 
+async function readLimitedResponseText(response) {
+  if (!response.body) return "";
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  const chunks = [];
+  let totalBytes = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      totalBytes += value.byteLength;
+      if (totalBytes > MAX_PREVIEW_BYTES) {
+        throw new Error("Telegram public preview exceeds the 1 MiB response limit.");
+      }
+      chunks.push(decoder.decode(value, { stream: true }));
+    }
+    chunks.push(decoder.decode());
+    return chunks.join("");
+  } catch (error) {
+    await reader.cancel().catch(() => {});
+    throw error;
+  }
+}
+
 export function parsePublicChannelPreview(html, username, limit = 20) {
   const anchors = [...html.matchAll(/data-post=["']([A-Za-z0-9_]+)\/(\d+)["']/giu)];
   const posts = [];
@@ -79,10 +104,7 @@ export async function fetchPublicChannelPosts(username, options = {}, fetchFn = 
   if (!response.ok) throw new Error("Telegram public preview returned HTTP " + response.status + ".");
   const declared = Number(response.headers.get("content-length") ?? 0);
   if (declared > MAX_PREVIEW_BYTES) throw new Error("Telegram public preview exceeds the 1 MiB response limit.");
-  const html = await response.text();
-  if (new TextEncoder().encode(html).byteLength > MAX_PREVIEW_BYTES) {
-    throw new Error("Telegram public preview exceeds the 1 MiB response limit.");
-  }
+  const html = await readLimitedResponseText(response);
   if (!html.includes("tgme_widget_message")) {
     throw new Error("No public channel preview was found. The channel may be private or its web preview unavailable.");
   }

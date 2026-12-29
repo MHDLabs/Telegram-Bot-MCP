@@ -61,10 +61,17 @@ The first private account to send `/start` during initial bootstrap becomes the 
 
 The presence of the controls above does not mean the current mainline has completed an independent security audit. The following remain separate Phase 5/6 work:
 
-- The feature-branch dependency audit passed on implementation SHA `d20bc1a` with zero npm audit findings; this is not a full security audit.\n- Secret scanning across current source and relevant Git history.
+- The feature-branch dependency audit passed on implementation SHA `d20bc1a` with zero npm audit findings; this is not a full security audit.
+- Secret scanning across current source and relevant Git history.
 - Review of current OAuth/MCP/Telegram/Worker boundaries and CI/CD permissions.
 - Production deployment approval and branch protection, if required.
 - Admin recovery/transfer threat model and implementation.
 - Verified backup/restore and rollback procedures.
 
-## Feature-branch archive data handling\n\nThe active `feat/message-archive-review-ui` branch intentionally stores selected message content for up to 30 days: text/captions, selected entities, chat/sender identifiers, media IDs/metadata and inline `reply_markup` (including its button `callback_data`). Pre-edit snapshots have their own 30-day expiry. This is separate from the 24-hour callback-query telemetry retention.\n\nTemporary browser-review upload bytes are stored in D1 chunks (maximum 8 MiB per review), removed when a request reaches a final state, and swept from expired pending requests every 15 minutes. Scheduler delays can extend physical retention beyond nominal expiry. The archive behavior is not part of published `v2.1.0`; owner acceptance of this data-retention/privacy change remains required before a future release.\n\nSee [Security Requirements](SECURITY-REQUIREMENTS.md), [Agent Handoff: Phases 3–6](AGENT-HANDOFF-PHASES.md) and [Verification Evidence](../EVIDENCE.md).
+## Feature-branch archive data handling
+
+The active `feat/message-archive-review-ui` branch intentionally stores selected message content for up to 30 days: text/captions, selected entities, chat/sender identifiers, media IDs/metadata and inline `reply_markup` (including its button `callback_data`). Pre-edit snapshots have their own 30-day expiry. This is separate from the 24-hour callback-query telemetry retention.
+
+Temporary browser-review upload bytes are stored in D1 chunks (maximum 8 MiB per review), removed when a request reaches a final state, and swept from expired pending requests every 15 minutes. Scheduler delays can extend physical retention beyond nominal expiry. The archive behavior is not part of published `v2.1.0`. The owner explicitly requested retention of inline-keyboard `callback_data` in the existing 30-day archive on 29 December 2026.
+
+See [Security Requirements](SECURITY-REQUIREMENTS.md), [Agent Handoff: Phases 3–6](AGENT-HANDOFF-PHASES.md) and [Verification Evidence](../EVIDENCE.md).

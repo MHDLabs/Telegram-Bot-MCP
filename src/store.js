@@ -682,7 +682,10 @@ export async function finishMessageReviewRequest(db, tokenHash, status, now, opt
   return (results?.[0]?.meta?.changes ?? 0) === 1;
 }
 
-const MESSAGE_REVIEW_PROCESSING_LEASE_SECONDS = 5 * 60;
+// Approval processing performs bounded D1 work and Telegram requests. Keep
+// a 30-minute stale-processing grace period so scheduled cleanup does not
+// reclaim an ordinary in-flight approval.
+const MESSAGE_REVIEW_PROCESSING_LEASE_SECONDS = 30 * 60;
 
 export async function cleanupExpiredMessageReviewUploads(db, now) {
   const results = await db.batch([

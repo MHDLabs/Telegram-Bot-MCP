@@ -21,7 +21,11 @@ The test suite includes coverage for:
 - MCP tool schemas, scope checks, confirmation requirements, rate limits, Telegram method allowlisting, media `file_id` aliases, keyboard/reply markup validation, callback query capture/acknowledgement, media albums, file upload/download bounds and caption validation.
 - Observed-contact search, chat/contact/callback-query pagination, webhook update outcome states, namespaced callback payload retention, preservation of configured webhook update types and scheduled retention cleanup.
 - Telegram API request handling, upstream errors, timeouts, rate limits and bot-token redaction.
-- D1 schema creation, numbered migrations, idempotency, SQL statement handling and persistence.\n- Feature-branch message archive reads, historical media `file_id` lookup, pre-edit version listing, observed/public username resolution, public-channel HTML parsing, pagination, redirect rejection, network/HTTP failure handling and the 1 MiB preview-response bound.\n- Fail-closed D1 deployment validation for missing/ambiguous databases, malformed UUIDs, mismatched configured IDs and missing credentials.
+- D1 schema creation, numbered migrations, idempotency, SQL statement handling and persistence.
+- Feature-branch message archive reads, historical media `file_id` lookup, pre-edit version listing, observed/public username resolution, public-channel HTML parsing, pagination, redirect rejection, network/HTTP failure handling and the 1 MiB preview-response bound.
+- Fail-closed D1 deployment validation for missing/ambiguous databases, malformed UUIDs, mismatched configured IDs and missing credentials.
+- Edit-review previews for changed and omitted inline keyboards, `confirm: true` enforcement on all three edit tools, and archived `callback_data` retrieval.
+- Stale-processing cleanup with a 30-minute grace period and bounded streaming of public-channel HTML, including cancellation after the 1 MiB response limit.
 - Webhook secret checks, request limits, duplicate updates, retryable processing and safe stored metadata.
 - HTTP helpers, response headers, escaping and request validation.
 
@@ -56,7 +60,11 @@ For the `v2.1.0` release lineage: CI run `50624755355` and Deploy run `506247553
 - [CI run 50624755355](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/50624755355) passed on Node.js 22 and 24. Node.js 22 recorded 112 passing unit tests and 33 passing Worker/MCP compatibility checks; Node.js 24 also passed both jobs.
 - [Deploy run 50624755379](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/50624755379) completed successfully: D1 migrations, Worker deployment, Telegram webhook registration, sanitized runtime diagnostics and production smoke tests passed.
 
-## Feature-branch CI evidence — 29 December 2026\n\n[GitHub Actions run 52549790798](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52549790798) passed on implementation SHA `d20bc1ac7342a5ead383a81daf5b235bc2dbff86` using the Node.js 24 workflow. It reported **167 unit tests passed, 0 failed**, **33 compatibility checks passed, 0 failed**, and `npm audit --audit-level=high` found **0 vulnerabilities**. The run covered the archive/public-channel behavior tests and the D1 fail-closed tests. All network and database operations in this run were stubbed or SQLite-backed. No live Telegram call, real Cloudflare D1 operation, production Worker test, deployment or rollback occurred.\n\n## Release workflow and immutable tags
+## Feature-branch CI evidence — 29 December 2026
+
+[GitHub Actions run 52549790798](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52549790798) passed on implementation SHA `d20bc1ac7342a5ead383a81daf5b235bc2dbff86` using the Node.js 24 workflow. It reported **167 unit tests passed, 0 failed**, **33 compatibility checks passed, 0 failed**, and `npm audit --audit-level=high` found **0 vulnerabilities**. The run covered the archive/public-channel behavior tests and the D1 fail-closed tests. All network and database operations in this run were stubbed or SQLite-backed. No live Telegram call, real Cloudflare D1 operation, production Worker test, deployment or rollback occurred.
+
+## Release workflow and immutable tags
 
 The published `v2.1.0` release contains 33 tools; the earlier immutable `v2.0.0` release contains 18. The release workflow validates tags against package and lockfile metadata plus a matching Changelog section, runs checks, builds the Worker bundle and attaches its SHA-256 checksum. Never edit a published tag/release to include later code.
 
@@ -75,13 +83,20 @@ Live Phase 3 tests are explicitly deferred until the feature branch has been mer
 
 Use [Agent Handoff: Phases 3–6](AGENT-HANDOFF-PHASES.md) for detailed acceptance and stop conditions. Real tests that send messages or mutate production state require the owner's explicit approval and a safe test recipient.
 
-## Phase 4 — Recovery drills (after merge)\n\nReal recovery drills are deferred until after merge and separate authorization. The pre-merge branch currently has mocked coverage for the guarded recovery utilities only.\n\n- Export D1 using the repository-pinned Wrangler version.
+## Phase 4 — Recovery drills (after merge)
+
+Real recovery drills are deferred until after merge and separate authorization. The pre-merge branch currently has mocked coverage for the guarded recovery utilities only.
+
+- Export D1 using the repository-pinned Wrangler version.
 - Restore only to an isolated non-production D1 database.
 - Verify schema, migrations, indexes, representative row counts and application compatibility.
 - Test Worker rollback to a known-good deployment and run smoke checks.
 - Do not perform production restore/rollback without explicit owner approval.
 
-## Phase 5 — Security assurance\n\n- [x] Feature-branch dependency audit: `npm audit --audit-level=high` reported zero vulnerabilities on implementation SHA `d20bc1a`.\n- [ ] Run secret scanning across the current source and relevant Git history without disclosing secret values.
+## Phase 5 — Security assurance
+
+- [x] Feature-branch dependency audit: `npm audit --audit-level=high` reported zero vulnerabilities on implementation SHA `d20bc1a`.
+- [ ] Run secret scanning across the current source and relevant Git history without disclosing secret values.
 - Review OAuth, MCP, webhook, Telegram, HTTP, data retention and CI/CD controls.
 - Add regression tests for verified findings.
 - Do not claim an audit passed if the scanner was blocked or did not complete.

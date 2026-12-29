@@ -84,6 +84,28 @@ test("public preview fetch rejects invalid usernames and pagination IDs before n
   assert.equal(calls, 0);
 });
 
+test("public preview applies the 1 MiB limit while streaming and cancels oversized bodies", async () => {
+  let cancelled = false;
+  const body = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new Uint8Array(512 * 1024));
+      controller.enqueue(new Uint8Array(512 * 1024));
+      controller.enqueue(new Uint8Array(1));
+    },
+    cancel() {
+      cancelled = true;
+    },
+  });
+  const response = new Response(body);
+  assert.equal(response.headers.get("content-length"), null);
+
+  await assert.rejects(
+    fetchPublicChannelPosts("sample_channel", {}, async () => response),
+    /exceeds the 1 MiB response limit/u,
+  );
+  assert.equal(cancelled, true);
+});
+
 test("public preview fetch reports network, HTTP, unavailable-preview and size failures", async () => {
   await assert.rejects(
     fetchPublicChannelPosts("sample_channel", {}, async () => {

@@ -86,6 +86,7 @@ test("edit preview renders token-scoped media and a non-interactive keyboard com
   const env = await testEnv();
   await setupGrant(env);
   const oldKeyboard = { inline_keyboard: [[{ text: "قدیمی", callback_data: "old:1" }]] };
+  const proposedKeyboard = { inline_keyboard: [[{ text: "جدید", callback_data: "new:1" }]] };
   const original = await seedArchivedMessage(env, "متن فعلی", oldKeyboard);
   const { token } = await makeReview(env, {
     action: "edit_message_text",
@@ -95,7 +96,7 @@ test("edit preview renders token-scoped media and a non-interactive keyboard com
       kind: "text",
       text: "متن جدید",
       media: [{ type: "photo", file_id: "archived-photo", label: "رسانهٔ پیام" }],
-      reply_markup: oldKeyboard,
+      reply_markup: proposedKeyboard,
     },
     edit: {
       chat_id: CHAT_ID,
@@ -114,6 +115,7 @@ test("edit preview renders token-scoped media and a non-interactive keyboard com
   assert.match(html, /دکمه‌های فعلی/u);
   assert.match(html, /دکمه‌های پیشنهادی/u);
   assert.match(html, /قدیمی/u);
+  assert.match(html, /جدید/u);
   assert.match(html, /<img/u);
   assert.doesNotMatch(html, /callback_data/u);
   env.DB.close();
@@ -651,7 +653,7 @@ test("upload cleanup expires stale processing leases but preserves active approv
   await env.DB.batch([
     env.DB.prepare(
       "UPDATE message_review_requests SET status = 'processing', decided_at = ? WHERE token_hash = ?",
-    ).bind(now - 600, staleHash),
+    ).bind(now - (30 * 60 + 1), staleHash),
     env.DB.prepare(
       "UPDATE message_review_requests SET status = 'processing', decided_at = ? WHERE token_hash = ?",
     ).bind(now - 60, activeHash),

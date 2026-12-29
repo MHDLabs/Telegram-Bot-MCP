@@ -458,6 +458,71 @@ test("copy and edit tools create previews from locally archived messages", async
   assert.equal(calls.length, 0);
   env.DB.close();
 });
+test("message edit previews mirror the effective reply_markup", async () => {
+  clearRateLimits();
+  const env = await testEnv();
+  await seedArchivedMessage(env, "456", 11);
+  await seedArchivedMessage(env, "456", 12);
+  await seedArchivedMessage(env, "456", 13);
+  const calls = [];
+  const originalKeyboard = { inline_keyboard: [[{ text: "Old", callback_data: "old:1" }]] };
+  const proposedKeyboard = { inline_keyboard: [[{ text: "New", callback_data: "new:1" }]] };
+
+  const textEdit = await executeTool("edit_message_text", env, manageAuth, {
+    chat_id: "456", message_id: 11, text: "New text",
+    reply_markup: proposedKeyboard, confirm: true,
+  }, telegramStub(calls), reviewContext);
+  const textReview = await readReview(env, textEdit);
+  assert.deepEqual(textReview.payload.edit.original_reply_markup, originalKeyboard);
+  assert.deepEqual(textReview.payload.telegram.payload.reply_markup, proposedKeyboard);
+  assert.deepEqual(textReview.payload.preview.reply_markup, proposedKeyboard);
+
+  const captionEdit = await executeTool("edit_message_caption", env, manageAuth, {
+    chat_id: "456", message_id: 12, caption: "New caption", confirm: true,
+  }, telegramStub(calls), reviewContext);
+  const captionReview = await readReview(env, captionEdit);
+  assert.equal(Object.hasOwn(captionReview.payload.telegram.payload, "reply_markup"), false);
+  assert.deepEqual(captionReview.payload.preview.reply_markup, originalKeyboard);
+
+  const markupEdit = await executeTool("edit_message_reply_markup", env, manageAuth, {
+    chat_id: "456", message_id: 13, confirm: true,
+  }, telegramStub(calls), reviewContext);
+  const markupReview = await readReview(env, markupEdit);
+  assert.equal(Object.hasOwn(markupReview.payload.telegram.payload, "reply_markup"), false);
+  assert.deepEqual(markupReview.payload.edit.new_value, originalKeyboard);
+  assert.deepEqual(markupReview.payload.preview.reply_markup, originalKeyboard);
+
+  assert.equal(calls.length, 0);
+  env.DB.close();
+});
+
+test("all three message edit tools reject confirm:false before creating a review", async () => {
+  clearRateLimits();
+  const env = await testEnv();
+  await seedArchivedMessage(env, "456", 20);
+  await seedArchivedMessage(env, "456", 21);
+  await seedArchivedMessage(env, "456", 22);
+  const calls = [];
+  const cases = [
+    ["edit_message_text", { chat_id: "456", message_id: 20, text: "Changed", confirm: false }],
+    ["edit_message_caption", { chat_id: "456", message_id: 21, caption: "Changed", confirm: false }],
+    ["edit_message_reply_markup", { chat_id: "456", message_id: 22, reply_markup: { inline_keyboard: [] }, confirm: false }],
+  ];
+
+  for (const [tool, args] of cases) {
+    const result = await executeTool(tool, env, manageAuth, args, telegramStub(calls), reviewContext);
+    assert.equal(result.isError, true, tool + " must reject confirm:false");
+    assert.match(result.content[0].text, /confirm: true/u);
+  }
+
+  const requests = await env.DB.prepare(
+    "SELECT COUNT(*) AS count FROM message_review_requests",
+  ).first();
+  assert.equal(requests.count, 0);
+  assert.equal(calls.length, 0);
+  env.DB.close();
+});
+
 test("callback query metadata is discoverable and acknowledgement is persisted", async () => {
   clearRateLimits();
   const env = await testEnv();
@@ -664,6 +729,7 @@ test("archive read tools expose latest state, historical media references and pr
   assert.equal(currentMessage.text, "Updated archived text");
   assert.equal(currentMessage.revision, 2);
   assert.equal(currentMessage.content.reply_markup.inline_keyboard[0][0].text, "New");
+  assert.equal(currentMessage.content.reply_markup.inline_keyboard[0][0].callback_data, "new:1");
 
   const oldMedia = await executeTool("find_archived_message_by_file_id", env, readAuth, {
     file_id: "archived-photo",

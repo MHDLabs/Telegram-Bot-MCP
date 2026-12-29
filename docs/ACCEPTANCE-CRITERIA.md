@@ -32,7 +32,8 @@ A criterion is complete only when its implementation, tests and evidence support
 - [ ] Production rollback is verified against a known-good deployment.
 - [ ] A protected GitHub Environment or equivalent approval gate is configured and tested for production deployments.
 - [ ] Main branch protection requires review and passing checks.
-- [x] Feature-branch `npm audit --audit-level=high` passed on SHA `d20bc1a` with zero reported vulnerabilities. This covers the dependency advisory audit only.\n- [ ] Secret scanning covers current source and relevant Git history without exposing secret values.
+- [x] Feature-branch `npm audit --audit-level=high` passed on SHA `d20bc1a` with zero reported vulnerabilities. This covers the dependency advisory audit only.
+- [x] Gitleaks 8.30.0 scanned the current source and fetched Git history on feature-branch HEAD `14fa2c5`; CI reported `no leaks found`.
 
 ## Telegram administration and OAuth
 
@@ -102,7 +103,16 @@ The following items describe `feat/message-archive-review-ui`, not the immutable
 - [x] Feature branch exposes 39 typed MCP tools and D1 schema version 10 (migrations `0001`–`0010`).
 - [x] A guarded D1 export utility verifies the configured database ID and pinned Wrangler version, checks ordered migration history, records schema objects/table row counts, exports SQL outside the repository, and writes a SHA-256 manifest with a 14-day retention expiry.
 - [x] A guarded isolated-restore verifier checks the backup hash, source ID, target database name/ID, empty target, migration history, schema objects, row counts and foreign-key integrity; it never deletes a failed target.
-- [x] A recovery runbook documents backup confidentiality, retention, isolated restore and production approval checkpoints.\n- [x] D1 deployment validation fails closed: it refuses missing/ambiguous databases, invalid UUIDs and mismatched configured IDs; mocked tests cover these cases without creating a database.\n- [x] The deploy job is restricted to `refs/heads/main`, including manual workflow dispatch; its runtime uses Node.js 24.\n- [x] `package.json` and the lockfile require Node.js `>=24.11.0`.\n- [x] CI runs `npm audit --audit-level=high` before unit and compatibility tests.\n- [x] GitHub Actions run 52549790798 passed on implementation SHA `d20bc1a`: **167 unit tests passed**, **33 compatibility checks passed**, and npm audit reported **0 vulnerabilities**.\n- [x] Branch-only behavior tests cover archive reads, historical `file_id` lookup, message revisions, observed/public username resolution and public-channel preview parsing/request boundaries.\n- [ ] Owner-facing acceptance of 30-day message archive retention and archived inline-keyboard `callback_data` is recorded before release.
+- [x] A recovery runbook documents backup confidentiality, retention, isolated restore and production approval checkpoints.
+- [x] D1 deployment validation fails closed: it refuses missing/ambiguous databases, invalid UUIDs and mismatched configured IDs; mocked tests cover these cases without creating a database.
+- [x] The deploy job is restricted to `refs/heads/main`, including manual workflow dispatch; its runtime uses Node.js 24.
+- [x] `package.json` and the lockfile require Node.js `>=24.11.0`.
+- [x] CI runs `npm audit --audit-level=high` before unit and compatibility tests.
+- [x] GitHub Actions run 52549790798 passed on implementation SHA `d20bc1a`: **167 unit tests passed**, **33 compatibility checks passed**, and npm audit reported **0 vulnerabilities**.
+- [x] Branch-only behavior tests cover archive reads, historical `file_id` lookup, message revisions, observed/public username resolution and public-channel preview parsing/request boundaries.
+- [x] The owner explicitly requested that inline-keyboard `callback_data` remain in the 30-day message archive on 29 December 2026; the existing 30-day retention policy is unchanged.
+- [x] The owner acknowledged that merging PR #2 triggers the `main` deployment workflow (D1 migrations, Worker deployment, Telegram webhook configuration and deployed smoke tests). This records awareness and does not authorize an independent merge or manual deployment.
+- [x] Edit previews show the effective `reply_markup`; omitted markup preserves the archived keyboard, and all three edit tools enforce `confirm: true`.
 - [ ] A real D1 export and isolated restore have been completed and verified against a non-production Cloudflare database.
 - [ ] A Worker bound to the restored database has passed isolated application smoke tests.
 - [ ] A rollback to a known-good Worker version has been tested with compatible D1 schema.

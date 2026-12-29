@@ -25,11 +25,15 @@ This document is the execution contract for the next agents working on Telegram 
 8. Keep evidence separate: unit/mock tests, Worker compatibility tests, deployed smoke tests, real Telegram Bot API tests, third-party MCP client tests, backup/restore drills and security audits are different evidence classes.
 9. Record exact commit SHA, workflow run URLs, environment, test account/bot identity (non-secret), test cases, outcomes and known limitations. Never claim a test or audit passed unless its result exists.
 10. Keep migrations append-only. Never edit an applied migration or run an unreviewed destructive migration against production.
-11. Do not publish a release or create/move a tag without explicit owner approval. Never rewrite a published release to make later code appear included.\n12. **Pre-merge/live-test boundary:** do not run live Telegram API operations, real Cloudflare D1 export/import/restore, production Worker tests, production smoke tests, deployment or rollback as part of this implementation phase. Those live verification activities are deferred until after merge and require separate explicit authorization. Mocked tests and GitHub Actions CI are in scope.\n13. Do not create a PR, merge the feature branch or change `main` without separate explicit owner approval.
+11. Do not publish a release or create/move a tag without explicit owner approval. Never rewrite a published release to make later code appear included.
+12. **Pre-merge/live-test boundary:** do not run live Telegram API operations, real Cloudflare D1 export/import/restore, production Worker tests, production smoke tests, deployment or rollback as part of this implementation phase. Those live verification activities are deferred until after merge and require separate explicit authorization. Mocked tests and GitHub Actions CI are in scope.
+13. Do not create a PR, merge the feature branch or change `main` without separate explicit owner approval.
 
 ## Phase 3 — Real integration and MCP interoperability
 
-**Goal:** after the feature branch has been merged under a separately approved merge step, prove that the deployed implementation works end-to-end with the real Telegram Bot API and at least one supported third-party MCP client.\n\n**Current boundary:** live Phase 3 work is intentionally deferred until after merge. The owner-reported 33-tool live matrix applies to the previously deployed `v2.1.0` baseline; the six-tool feature expansion and branch-only archive/review behavior have not been live-tested. After merge, update the matrix for all 39 tools.
+**Goal:** after the feature branch has been merged under a separately approved merge step, prove that the deployed implementation works end-to-end with the real Telegram Bot API and at least one supported third-party MCP client.
+
+**Current boundary:** live Phase 3 work is intentionally deferred until after merge. The owner-reported 33-tool live matrix applies to the previously deployed `v2.1.0` baseline; the six-tool feature expansion and branch-only archive/review behavior have not been live-tested. After merge, update the matrix for all 39 tools.
 
 ### Work
 
@@ -64,7 +68,9 @@ Stop and report before continuing if OAuth redirects to an unregistered URI, a t
 
 ## Phase 4 — D1 backup, restore and rollback
 
-**Goal:** prove that persistent data and the Worker can be recovered safely after a bad deployment or database incident.\n\n**Current boundary:** recovery code and mocked tests may be reviewed pre-merge. Real Cloudflare D1 export/import, isolated restore, application verification against real D1 and Worker rollback are deferred until after merge and separate owner authorization.
+**Goal:** prove that persistent data and the Worker can be recovered safely after a bad deployment or database incident.
+
+**Current boundary:** recovery code and mocked tests may be reviewed pre-merge. Real Cloudflare D1 export/import, isolated restore, application verification against real D1 and Worker rollback are deferred until after merge and separate owner authorization.
 
 ### Work
 
@@ -93,7 +99,9 @@ Stop and report before continuing if OAuth redirects to an unregistered URI, a t
 
 ## Phase 5 — Security assurance and supply-chain hardening
 
-**Goal:** independently assess the security controls already present in v2.0.0 and the post-release mainline changes, then close concrete gaps without weakening existing protections.\n\n**Automated status (29 December 2026):** `npm audit --audit-level=high` passed on feature-branch commit `d20bc1ac7342a5ead383a81daf5b235bc2dbff86` and reported zero vulnerabilities. This is a dependency audit result, not a complete security audit. Secret scanning and the broader security review remain open.
+**Goal:** independently assess the security controls already present in v2.0.0 and the post-release mainline changes, then close concrete gaps without weakening existing protections.
+
+**Automated status (29 December 2026):** `npm audit --audit-level=high` passed on feature-branch commit `d20bc1ac7342a5ead383a81daf5b235bc2dbff86` and reported zero vulnerabilities. This is a dependency audit result, not a complete security audit. Gitleaks scanning of the current source and fetched Git history passed on feature-branch HEAD `14fa2c5` with no leaks found; the broader security review remains open.
 
 ### Work
 
@@ -168,4 +176,9 @@ Every agent completion report must include:
 - Known limitations, unresolved findings and risk.
 - Explicit statement of what was not tested.
 
-**Current status (29 December 2026):** The owner has resumed the pre-merge implementation branch `feat/message-archive-review-ui`; it contains 39 MCP tools and D1 schema version 10. CI on implementation SHA `d20bc1ac7342a5ead383a81daf5b235bc2dbff86` passed with 167 unit tests, 33 compatibility checks and `npm audit --audit-level=high` reporting zero vulnerabilities. The CI uses mocked Telegram/network calls and a SQLite-backed D1 adapter.\n\n- **Pre-merge work completed:** archive/review implementation, D1 fail-closed deployment validation, Node.js 24/24.11+ alignment, main-only deploy job guard, dependency audit CI step, behavior tests for archive/username/public-channel tools, parser/request-bound tests and updated documentation.\n- **Pre-merge work remaining:** secret scan across current tree and relevant Git history; comprehensive security review and findings matrix; retry/idempotency and admin transfer/recovery design/implementation; final documentation and release-candidate readiness review.\n- **Deferred until after merge and separate approval:** live exercise of branch-only tools through Telegram/MCP clients, real Cloudflare D1 backup/restore, Worker rollback, production smoke checks and any production deployment. The existing 33-tool live evidence belongs only to the previously deployed `v2.1.0` baseline.\n- **Still separately approved:** PR creation, merge, production deployment and new release/tag publication. Preserve immutable `v2.1.0` and earlier releases.
+**Current status (29 December 2026):** The owner has resumed the pre-merge implementation branch `feat/message-archive-review-ui`; it contains 39 MCP tools and D1 schema version 10. CI on implementation SHA `d20bc1ac7342a5ead383a81daf5b235bc2dbff86` passed with 167 unit tests, 33 compatibility checks and `npm audit --audit-level=high` reporting zero vulnerabilities. The CI uses mocked Telegram/network calls and a SQLite-backed D1 adapter.
+
+- **Pre-merge work completed:** archive/review implementation, D1 fail-closed deployment validation, Node.js 24/24.11+ alignment, main-only deploy job guard, dependency audit CI step, behavior tests for archive/username/public-channel tools, parser/request-bound tests and updated documentation.
+- **Pre-merge work remaining:** comprehensive security review and findings matrix; retry/idempotency and admin transfer/recovery design/implementation; final documentation and release-candidate readiness review. Gitleaks scanning is included in CI and passed on feature-branch HEAD `14fa2c5`.
+- **Deferred until after merge and separate approval:** live exercise of branch-only tools through Telegram/MCP clients, real Cloudflare D1 backup/restore, Worker rollback, production smoke checks and any production deployment. The existing 33-tool live evidence belongs only to the previously deployed `v2.1.0` baseline.
+- **Still separately approved:** PR creation, merge, production deployment and new release/tag publication. Preserve immutable `v2.1.0` and earlier releases.

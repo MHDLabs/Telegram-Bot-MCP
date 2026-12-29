@@ -202,9 +202,12 @@ async function proposeEdit(env, auth, context, args, field, method) {
   };
   let originalContent = {};
   try { originalContent = JSON.parse(row.content_json); } catch {}
+  const proposedReplyMarkup = args.reply_markup !== undefined
+    ? args.reply_markup
+    : originalContent.reply_markup ?? null;
   return createReviewResult(env, auth, context, method, "telegram:manage",
     { method, payload },
-    { kind: "text", text: String(newValue ?? ""), media: row.media_type ? [{ type: row.media_type, file_id: row.file_id ?? "", label: "رسانهٔ پیام" }] : [], reply_markup: originalContent.reply_markup ?? null },
+    { kind: "text", text: String(newValue ?? ""), media: row.media_type ? [{ type: row.media_type, file_id: row.file_id ?? "", label: "رسانهٔ پیام" }] : [], reply_markup: proposedReplyMarkup },
     { chat_id: args.chat_id, message_id: args.message_id, field,
       original_text: row.text, original_caption: row.caption,
       original_reply_markup: originalContent.reply_markup ?? null,
@@ -800,6 +803,8 @@ export const TOOL_DEFS = [
       confirm: z.boolean(),
     }),
     async handler(env, auth, args, fetchFn, context = {}) {
+      const confirmError = requireConfirm(args);
+      if (confirmError) return errorResult(confirmError);
       return proposeEdit(env,auth,context,args,"caption","editMessageCaption");
     },
   },
@@ -813,23 +818,29 @@ export const TOOL_DEFS = [
       confirm: z.boolean(),
     }),
     async handler(env, auth, args, fetchFn, context = {}) {
+      const confirmError = requireConfirm(args);
+      if (confirmError) return errorResult(confirmError);
       const row = await getTelegramMessage(env.DB,args.chat_id,args.message_id);
       if (!row) return errorResult("This message is not in the local archive, so a safe keyboard edit preview cannot be generated.");
       const payload = {chat_id:args.chat_id,message_id:args.message_id};
       if (args.reply_markup !== undefined) payload.reply_markup=args.reply_markup;
       const preview = archivedPreview(row);
+      const originalReplyMarkup = preview.original_content?.reply_markup ?? null;
+      const proposedReplyMarkup = args.reply_markup !== undefined
+        ? args.reply_markup
+        : originalReplyMarkup;
       return createReviewResult(env, auth, context, "edit_message_reply_markup", "telegram:manage",
         { method: "editMessageReplyMarkup", payload },
-        { ...preview, text: preview.text + "\n[Inline keyboard changes]", reply_markup: args.reply_markup ?? null },
+        { ...preview, text: preview.text + "\n[Inline keyboard changes]", reply_markup: proposedReplyMarkup },
         {
           chat_id: args.chat_id,
           message_id: args.message_id,
           field: "markup",
           original_text: row.text ?? row.caption ?? "(پیام بدون متن)",
           original_caption: row.caption,
-          original_reply_markup: preview.original_content?.reply_markup ?? null,
+          original_reply_markup: originalReplyMarkup,
           original_content_json: row.content_json,
-          new_value: args.reply_markup ?? null,
+          new_value: proposedReplyMarkup,
         });
     },
   },
@@ -933,6 +944,8 @@ export const TOOL_DEFS = [
       confirm: z.boolean(),
     }),
     async handler(env, auth, args, fetchFn, context = {}) {
+      const confirmError = requireConfirm(args);
+      if (confirmError) return errorResult(confirmError);
       const validationError = validateTelegramText(args.text);
       if (validationError) return errorResult(validationError);
       return proposeEdit(env,auth,context,args,"text","editMessageText");
