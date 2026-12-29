@@ -70,3 +70,32 @@ This document describes security properties that must remain true in every relea
 ## Verification rule
 
 A documented requirement is not proof of implementation. Every security claim must cite code/tests and, where appropriate, a live deployment or audit result. See [Acceptance Criteria](ACCEPTANCE-CRITERIA.md), [Testing](TESTING.md) and [Agent Handoff: Phases 3–6](AGENT-HANDOFF-PHASES.md).
+
+ 
+## Feature-branch data retention additions
+
+The following behavior is specific to `feat/message-archive-review-ui`; it
+does not describe the published `v2.1.0` release until this branch is merged
+and deployed.
+
+- Supported message updates are archived locally for 30 days. Stored fields
+  include text/captions, selected entities, chat/sender identifiers, media
+  identifiers and metadata, and inline `reply_markup`. The full raw webhook
+  request body is not persisted. Inline keyboard `callback_data` is part of
+  `reply_markup` and is retained with that archived message.
+- Pre-edit message snapshots have their own 30-day expiry. Read queries must
+  filter expired revisions even if scheduled row deletion has not run yet.
+- Browser-review upload bytes are stored in D1 chunks, capped at 8 MiB
+  combined per review and protected by a one-time review token. The intended
+  approval window is 20 minutes. Upload chunks are deleted when a review
+  reaches a final state; abandoned pending uploads are expired and cleaned
+  by a dedicated 15-minute scheduled sweep. Scheduler delays or failures can
+  extend physical retention beyond the nominal expiry, so this is not an
+  exact-time erasure guarantee.
+- The separate callback-query telemetry path stores only `mcp:`-prefixed
+  callback routing data for up to 24 hours. This is distinct from callback
+  values inside archived message keyboards.
+
+Do not claim that the feature branch avoids storing message content. Its
+30-day archive is an intentional behavior change and must be included in the
+release's privacy/data-retention notice and owner-facing acceptance review.

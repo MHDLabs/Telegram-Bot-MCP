@@ -48,7 +48,7 @@ arguments. Without it, the call fails and nothing is sent or changed.
 | `forward_message` | `forwardMessage` | Forward an existing message between explicit numeric chat IDs. |
 | `copy_message` | `copyMessage` | Copy an existing message without forward attribution. |
 | `answer_callback_query` | `answerCallbackQuery` | Acknowledge a callback query, optionally showing a short notification or alert. |
-| `upload_document` | `sendDocument` multipart | Upload base64 content as a document; maximum decoded size 8 MiB. Bytes are not retained. |
+| `upload_document` | `sendDocument` multipart | Upload base64 content as a document; maximum decoded size 8 MiB. Bytes are held in temporary D1 chunks while review is pending, then deleted on a final decision or scheduled expiry cleanup. |
 
 All send tools require explicit user intent and an explicit destination. Never
 guess numeric chat IDs. A bot cannot initiate a private conversation with a
@@ -86,9 +86,13 @@ user who has not started it.
   response size.
 - `download_file` returns base64 bytes. Never share its output unless the
   user explicitly requested the file.
-- Inline keyboard callback data is limited to Telegram's 64-byte limit.
-  Callback IDs are retained for 24 hours until acknowledged; callback data,
-  message text and raw webhook bodies are not stored.
+- The 30-day local archive stores supported message text/captions, selected
+  entities and media metadata, and the message's inline `reply_markup`.
+  Callback data contained in an archived inline keyboard is therefore part
+  of that archived content. The full raw webhook request body is not stored.
+- Separate MCP callback telemetry stores only `mcp:`-namespaced callback
+  routing data; callback-query records are retained for up to 24 hours.
+  Telegram inline keyboard callback data is limited to 64 UTF-8 bytes.
 - Reply keyboards and inline keyboards are distinct Telegram structures.
   Only the validated button fields described by the tool schema are accepted.
 - Reply/thread options use Telegram's `reply_parameters` and
@@ -104,5 +108,7 @@ user who has not started it.
   any Telegram call.
 - Successful message sends return the Telegram message ID.
 - Telegram does not provide a general-purpose remote file deletion method.
-  `get_file_info` and `download_file` provide metadata and retrieval, while
-  `upload_document` sends a new file without retaining a server-side copy.
+  `get_file_info` and `download_file` provide metadata and retrieval.
+  `upload_document` stores its bytes temporarily in D1 for the approval
+  window (maximum 20 minutes); bytes are removed when the request reaches a
+  final state, or by the 15-minute expiry sweep for abandoned pending reviews.

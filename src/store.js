@@ -489,10 +489,14 @@ function archivedMediaEntries(content) {
 
 export async function replaceTelegramMessageFiles(db, chatId, messageId, content, now) {
   const files = archivedMediaEntries(content);
-  if (!files.length) return 0;
-  const statements = files.map((file, ordinal) => db.prepare(
-    "INSERT OR IGNORE INTO telegram_message_files (chat_id, message_id, file_id, file_unique_id, media_type, ordinal, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-  ).bind(String(chatId), Number(messageId), file.file_id, file.file_unique_id, file.media_type, ordinal, now));
+  const statements = [
+    db.prepare(
+      "DELETE FROM telegram_message_files WHERE chat_id = ? AND message_id = ?",
+    ).bind(String(chatId), Number(messageId)),
+    ...files.map((file, ordinal) => db.prepare(
+      "INSERT OR IGNORE INTO telegram_message_files (chat_id, message_id, file_id, file_unique_id, media_type, ordinal, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    ).bind(String(chatId), Number(messageId), file.file_id, file.file_unique_id, file.media_type, ordinal, now)),
+  ];
   await db.batch(statements);
   return files.length;
 }
@@ -569,10 +573,16 @@ export async function recordTelegramMessageVersion(db, chatId, messageId, now) {
   return current;
 }
 
-export async function listTelegramMessageVersions(db, chatId, messageId, limit = 20) {
+export async function listTelegramMessageVersions(
+  db,
+  chatId,
+  messageId,
+  limit = 20,
+  now = Math.floor(Date.now() / 1000),
+) {
   const result = await db.prepare(
-    "SELECT revision, content_json, snapshot_at, expires_at FROM telegram_message_versions WHERE chat_id = ? AND message_id = ? ORDER BY revision DESC LIMIT ?",
-  ).bind(String(chatId), Number(messageId), limit).all();
+    "SELECT revision, content_json, snapshot_at, expires_at FROM telegram_message_versions WHERE chat_id = ? AND message_id = ? AND expires_at > ? ORDER BY revision DESC LIMIT ?",
+  ).bind(String(chatId), Number(messageId), now, limit).all();
   return result.results ?? [];
 }
 
@@ -648,11 +658,28 @@ export async function claimMessageReviewRequest(db, tokenHash, now) {
 }
 
 export async function finishMessageReviewRequest(db, tokenHash, status, now, options = {}) {
-  const result = await db.prepare(
-    "UPDATE message_review_requests SET status = ?, decided_at = ?, feedback = ?, result_json = ? WHERE token_hash = ? AND status IN ('pending', 'processing')",
-  ).bind(status, now, options.feedback ?? null,
-    options.result ? JSON.stringify(options.result) : null, tokenHash).run();
-  return (result.meta?.changes ?? 0) === 1;
+  const results = await db.batch([
+    db.prepare(
+      "UPDATE message_review_requests SET status = ?, decided_at = ?, feedback = ?, result_json = ? WHERE token_hash = ? AND status IN ('pending', 'processing')",
+    ).bind(status, now, options.feedback ?? null,
+      options.result ? JSON.stringify(options.result) : null, tokenHash),
+    db.prepare(
+      "DELETE FROM message_review_upload_chunks WHERE token_hash = ? AND EXISTS (SELECT 1 FROM message_review_requests WHERE token_hash = ? AND status IN ('approved', 'rejected', 'changes_requested', 'failed', 'expired'))",
+    ).bind(tokenHash, tokenHash),
+  ]);
+  return (results?.[0]?.meta?.changes ?? 0) === 1;
+}
+
+export async function cleanupExpiredMessageReviewUploads(db, now) {
+  const results = await db.batch([
+    db.prepare(
+      "UPDATE message_review_requests SET status = 'expired', decided_at = ? WHERE status = 'pending' AND expires_at <= ?",
+    ).bind(now, now),
+    db.prepare(
+      "DELETE FROM message_review_upload_chunks WHERE NOT EXISTS (SELECT 1 FROM message_review_requests r WHERE r.token_hash = message_review_upload_chunks.token_hash) OR EXISTS (SELECT 1 FROM message_review_requests r WHERE r.token_hash = message_review_upload_chunks.token_hash AND r.status IN ('approved', 'rejected', 'changes_requested', 'failed', 'expired'))",
+    ),
+  ]);
+  return (results?.[1]?.meta?.changes ?? 0);
 }
 
 export async function findObservedUsername(db, username) {

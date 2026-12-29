@@ -22,7 +22,12 @@ import {
 import { authorizationWaitingPage, errorPage } from "./panel.js";
 import { requestAuthorizationApproval } from "./bot.js";
 import { handleWebhook, handleWebhookSetup } from "./webhook.js";
-import { getPendingAuthorization, expirePendingAuthorization, cleanupExpired } from "./store.js";
+import {
+  getPendingAuthorization,
+  expirePendingAuthorization,
+  cleanupExpired,
+  cleanupExpiredMessageReviewUploads,
+} from "./store.js";
 import { handleMessageReview, handleMessageReviewMedia } from "./message-review.js";
 
 function methodNotAllowed(allowed) {
@@ -55,6 +60,9 @@ export default {
     if (!db) throw new Error("Database is not configured for scheduled cleanup.");
     const cleanup = (async () => {
       await applyMigrations(db);
+      if (controller?.cron === "*/15 * * * *") {
+        return cleanupExpiredMessageReviewUploads(db, nowSeconds());
+      }
       return cleanupExpired(db, nowSeconds());
     })();
     if (context?.waitUntil) context.waitUntil(cleanup);
