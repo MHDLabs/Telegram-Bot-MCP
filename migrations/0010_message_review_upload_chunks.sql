@@ -1,3 +1,4 @@
+-- 0010: store review upload bytes in bounded chunks instead of the request JSON row.
 CREATE TABLE IF NOT EXISTS message_review_upload_chunks (
   token_hash TEXT NOT NULL,
   upload_index INTEGER NOT NULL CHECK (upload_index >= 0),

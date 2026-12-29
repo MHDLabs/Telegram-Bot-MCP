@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { telegramRequest, validateFileId } from "../src/telegram.js";
+import { telegramRequest, validateFileId, decodeBase64Upload, MAX_UPLOAD_BASE64_LENGTH, MAX_UPLOAD_BYTES } from "../src/telegram.js";
 
 const TOKEN = "test-bot-token";
 
@@ -80,4 +80,17 @@ test("media file IDs reject URLs and values outside the allowed length", () => {
   assert.match(validateFileId("https://example.com/image.jpg"), /URLs are not accepted/u);
   assert.notEqual(validateFileId(""), null);
   assert.notEqual(validateFileId("x".repeat(1025)), null);
+});
+
+
+test("base64 uploads are decoded linearly and reject malformed or oversized content", () => {
+  const valid = btoa(String.fromCharCode(1, 2, 3));
+  assert.deepEqual([...decodeBase64Upload(valid)], [1, 2, 3]);
+  assert.throws(() => decodeBase64Upload("%%%"), /canonical base64|valid base64/u);
+  assert.throws(() => decodeBase64Upload("A".repeat(12), 4), /canonical base64|oversized/u);
+
+  // The maximum accepted encoded length is handled without a whole-string regex.
+  const maximumLengthInput = "A".repeat(MAX_UPLOAD_BASE64_LENGTH);
+  assert.equal(maximumLengthInput.length, MAX_UPLOAD_BASE64_LENGTH);
+  assert.throws(() => decodeBase64Upload(maximumLengthInput, MAX_UPLOAD_BYTES), /oversized/u);
 });

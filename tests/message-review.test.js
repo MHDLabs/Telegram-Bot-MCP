@@ -362,16 +362,9 @@ test("uploaded sticker and animation previews stay local until approval, then us
     pending.push({ token, item });
   }
 
-  let calls = 0;
+  const deliveries = [];
   env.__telegramFetch = async (url, init) => {
-    calls += 1;
-    const item = cases.find((candidate) => candidate.method === String(url).split("/").pop());
-    assert.ok(item);
-    assert.ok(init.body instanceof FormData);
-    const file = init.body.get(item.field);
-    assert.ok(file);
-    assert.equal(file.name, item.filename);
-    assert.deepEqual([...new Uint8Array(await file.arrayBuffer())], [1, 2, 3]);
+    deliveries.push({ method: String(url).split("/").pop(), body: init.body });
     return new Response(JSON.stringify({
       ok: true,
       result: {
@@ -390,14 +383,28 @@ test("uploaded sticker and animation previews stay local until approval, then us
     assert.equal(page.status, 200);
     assert.match(await page.text(), new RegExp("/review/" + token + "/media/0"));
   }
-  assert.equal(calls, 0);
+  assert.equal(deliveries.length, 0);
 
-  for (const { token } of pending) {
+  for (const { token, item } of pending) {
     const response = await decide(env, token);
-    assert.equal(response.status, 200);
+    if (response.status !== 200) {
+      const failed = await env.DB.prepare(
+        "SELECT feedback FROM message_review_requests WHERE action = ? ORDER BY created_at DESC LIMIT 1",
+      ).bind(item.action).first();
+      assert.equal(response.status, 200, failed?.feedback ?? await response.text());
+    }
     assert.equal((await response.json()).status, "approved");
   }
-  assert.equal(calls, 2);
+  assert.equal(deliveries.length, 2);
+  for (const delivery of deliveries) {
+    const item = cases.find((candidate) => candidate.method === delivery.method);
+    assert.ok(item);
+    assert.ok(delivery.body instanceof FormData);
+    const file = delivery.body.get(item.field);
+    assert.ok(file);
+    assert.equal(file.name, item.filename);
+    assert.deepEqual([...new Uint8Array(await file.arrayBuffer())], [1, 2, 3]);
+  }
   env.DB.close();
 });
 

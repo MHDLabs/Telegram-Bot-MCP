@@ -5,13 +5,27 @@
 const TELEGRAM_API = "https://api.telegram.org";
 export const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
 export const MAX_UPLOAD_BASE64_LENGTH = Math.ceil(MAX_UPLOAD_BYTES / 3) * 4;
-const BASE64_UPLOAD_PATTERN = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/u;
-
 export function decodeBase64Upload(value, maxBytes = MAX_UPLOAD_BYTES) {
   if (typeof value !== "string" || value.length === 0 ||
       value.length > Math.ceil(maxBytes / 3) * 4 ||
-      value.length % 4 !== 0 || !BASE64_UPLOAD_PATTERN.test(value)) {
+      value.length % 4 !== 0) {
     throw new Error("Upload content must be canonical base64.");
+  }
+  const padding = value.endsWith("==") ? 2 : value.endsWith("=") ? 1 : 0;
+  const dataLength = value.length - padding;
+  if ((padding === 2 && dataLength % 4 !== 2) ||
+      (padding === 1 && dataLength % 4 !== 3) ||
+      (padding === 0 && dataLength % 4 !== 0)) {
+    throw new Error("Upload content must be canonical base64.");
+  }
+  for (let index = 0; index < dataLength; index += 1) {
+    const code = value.charCodeAt(index);
+    const valid = (code >= 65 && code <= 90) || (code >= 97 && code <= 122) ||
+      (code >= 48 && code <= 57) || code === 43 || code === 47;
+    if (!valid) throw new Error("Upload content must be canonical base64.");
+  }
+  for (let index = dataLength; index < value.length; index += 1) {
+    if (value.charCodeAt(index) !== 61) throw new Error("Upload content must be canonical base64.");
   }
   let binary;
   try { binary = atob(value); }
@@ -126,7 +140,7 @@ export function validateFileId(value) {
   if (typeof value !== "string" || value.length === 0 || value.length > 1024) {
     return "A Telegram file_id is required (maximum 1024 characters).";
   }
-  if (/^[A-Za-z][A-Za-z0-9+.-]*:\/\//u.test(value)) return "URLs and upload references are not accepted; use a Telegram file_id.";
+  if (/^[A-Za-z][A-Za-z0-9+.-]*:\/\//u.test(value)) return "URLs are not accepted; upload references are not accepted; use a Telegram file_id.";
   return null;
 }
 

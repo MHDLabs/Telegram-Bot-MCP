@@ -78,8 +78,7 @@ function appendMessageOptions(payload, args) {
   return payload;
 }
 
-const uploadBase64Schema = z.string().min(4).max(MAX_UPLOAD_BASE64_LENGTH)
-  .regex(/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/u, "content_base64 must be canonical base64.");
+const uploadBase64Schema = z.string().min(4).max(MAX_UPLOAD_BASE64_LENGTH);
 const uploadFilenameSchema = z.string().min(1).max(128).regex(/^[A-Za-z0-9._ -]+$/u);
 const uploadContentTypeSchema = z.string().min(1).max(100)
   .regex(/^[A-Za-z0-9!#$&^_.+-]+\/[A-Za-z0-9!#$&^_.+-]+$/u)
