@@ -166,6 +166,7 @@ function messageArchiveRecord(message) {
     media_type: mediaType,
     media: mediaSnapshot,
     media_items: mediaItems,
+    reply_markup: message.reply_markup ?? null,
     from: message.from ? {
       id: message.from.id ?? null,
       username: message.from.username ?? null,

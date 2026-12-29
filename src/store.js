@@ -579,7 +579,7 @@ export async function listTelegramMessageVersions(db, chatId, messageId, limit =
 
 export async function claimMessageEditLock(db, chatId, messageId, tokenHash, grantId, now, ttlSeconds = 20 * 60 + 60) {
   const result = await db.prepare(
-    "INSERT INTO telegram_message_edit_locks (chat_id, message_id, token_hash, grant_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(chat_id, message_id) DO UPDATE SET token_hash = excluded.token_hash, grant_id = excluded.grant_id, created_at = excluded.created_at, expires_at = excluded.expires_at WHERE telegram_message_edit_locks.expires_at <= ?",
+    "INSERT INTO telegram_message_edit_locks (chat_id, message_id, token_hash, grant_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(chat_id, message_id) DO UPDATE SET token_hash = excluded.token_hash, grant_id = excluded.grant_id, created_at = excluded.created_at, expires_at = excluded.expires_at WHERE telegram_message_edit_locks.expires_at <= ? OR telegram_message_edit_locks.token_hash = excluded.token_hash",
   ).bind(String(chatId), Number(messageId), tokenHash, grantId, now, now + ttlSeconds, now).run();
   return (result.meta?.changes ?? 0) === 1;
 }

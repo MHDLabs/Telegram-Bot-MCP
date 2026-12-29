@@ -23,7 +23,7 @@ import { authorizationWaitingPage, errorPage } from "./panel.js";
 import { requestAuthorizationApproval } from "./bot.js";
 import { handleWebhook, handleWebhookSetup } from "./webhook.js";
 import { getPendingAuthorization, expirePendingAuthorization, cleanupExpired } from "./store.js";
-import { handleMessageReview } from "./message-review.js";
+import { handleMessageReview, handleMessageReviewMedia } from "./message-review.js";
 
 function methodNotAllowed(allowed) {
   return new Response("Method Not Allowed", {
@@ -87,12 +87,21 @@ export default {
       const parts = pathname.split("/").filter(Boolean);
       const token = parts[1] ?? "";
       const decision = parts.length === 3 && parts[2] === "decision";
-      if (parts.length > 3 || (parts.length === 3 && !decision)) return new Response("Not Found", { status:404 });
+      const media = parts.length === 4 && parts[2] === "media";
+      if (parts.length > 4 ||
+          (parts.length === 3 && !decision) ||
+          (parts.length === 4 && !media)) {
+        return new Response("Not Found", { status: 404 });
+      }
       if (decision && request.method !== "POST") return methodNotAllowed(["POST"]);
-      if (!decision && request.method !== "GET") return methodNotAllowed(["GET"]);
+      if ((!decision || media) && request.method !== "GET") return methodNotAllowed(["GET"]);
       const db = requireDb(env);
       if (!db) return errorResponse("server_error",503,"Database is not configured.");
       await applyMigrations(db);
+      if (media) {
+        const mediaIndex = /^\d{1,2}$/u.test(parts[3]) ? Number(parts[3]) : -1;
+        return handleMessageReviewMedia(request, env, token, mediaIndex);
+      }
       return handleMessageReview(request,env,token,decision);
     }
 

@@ -304,3 +304,29 @@ test("channel posts and edited channel posts are archived", async () => {
   ).bind("-10053", 53).first();
   assert.deepEqual({ ...row }, { text: "channel revised", revision: 2 });
 });
+
+
+test("webhook archive retains inline keyboard data for a later safe review preview", async () => {
+  const env = await testEnv();
+  const replyMarkup = {
+    inline_keyboard: [[
+      { text: "Open", callback_data: "mcp:open:1" },
+      { text: "Docs", url: "https://example.com/docs" },
+    ]],
+  };
+  const response = await send(env, {
+    update_id: 120,
+    message: {
+      message_id: 54,
+      date: 1700000000,
+      text: "message with buttons",
+      chat: { id: -10054, type: "supergroup", title: "Keyboard archive" },
+      reply_markup: replyMarkup,
+    },
+  });
+  assert.equal(response.status, 200);
+  const row = await env.DB.prepare(
+    "SELECT content_json FROM telegram_messages WHERE chat_id = ? AND message_id = ?",
+  ).bind("-10054", 54).first();
+  assert.deepEqual(JSON.parse(row.content_json).reply_markup, replyMarkup);
+});

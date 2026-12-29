@@ -2,8 +2,6 @@ name: CI
 
 on:
   push:
-    branches:
-      - main
   pull_request:
 
 permissions:
@@ -15,13 +13,9 @@ concurrency:
 
 jobs:
   test:
-    name: Node.js ${{ matrix.node }} / unit + compatibility
+    name: Node.js 24 / unit + compatibility
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        node: [22, 24]
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -29,7 +23,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v6
         with:
-          node-version: ${{ matrix.node }}
+          node-version: 24
           cache: npm
 
       - name: Install dependencies

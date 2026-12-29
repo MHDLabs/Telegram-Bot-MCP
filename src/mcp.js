@@ -133,6 +133,7 @@ function archivedPreview(row) {
     kind: "text",
     text: row.text ?? row.caption ?? "(پیام رسانه‌ای بدون متن)",
     media: row.media_type ? [{ type: row.media_type, file_id: row.file_id ?? "", label: "پیام اصلی" }] : [],
+    reply_markup: content.reply_markup ?? null,
     original_content: content,
   };
 }
@@ -147,11 +148,14 @@ async function proposeEdit(env, auth, context, args, field, method) {
     ...(args.parse_mode ? { parse_mode: args.parse_mode } : {}),
     ...(args.reply_markup ? { reply_markup: args.reply_markup } : {}),
   };
+  let originalContent = {};
+  try { originalContent = JSON.parse(row.content_json); } catch {}
   return createReviewResult(env, auth, context, method, "telegram:manage",
     { method, payload },
-    { kind: "text", text: String(newValue ?? ""), media: row.media_type ? [{ type: row.media_type, file_id: row.file_id ?? "", label: "رسانهٔ پیام" }] : [] },
+    { kind: "text", text: String(newValue ?? ""), media: row.media_type ? [{ type: row.media_type, file_id: row.file_id ?? "", label: "رسانهٔ پیام" }] : [], reply_markup: originalContent.reply_markup ?? null },
     { chat_id: args.chat_id, message_id: args.message_id, field,
       original_text: row.text, original_caption: row.caption,
+      original_reply_markup: originalContent.reply_markup ?? null,
       new_value: newValue, original_content_json: row.content_json });
 }
 
@@ -185,7 +189,7 @@ async function sendMedia(env, auth, args, method, mediaField, fetchFn, context =
   const kind = mediaField === "photo" ? "photo" : mediaField === "video" ? "video" : mediaField === "animation" ? "GIF/animation" : mediaField;
   return createReviewResult(env, auth, context, "send_" + mediaField, "telegram:send",
     { method, payload },
-    { kind: "text", text: args.caption ?? "", media: [{ type: kind, file_id: args[mediaField] }] });
+    { kind: "text", text: args.caption ?? "", media: [{ type: mediaField, label: kind, file_id: args[mediaField] }], ...(args.reply_markup !== undefined ? { reply_markup: args.reply_markup } : {}) });
 }
 
 export const TOOL_DEFS = [
@@ -416,7 +420,7 @@ export const TOOL_DEFS = [
       if (args.parse_mode) payload.parse_mode = args.parse_mode;
       return createReviewResult(env, auth, context, "send_message", "telegram:send",
         { method: "sendMessage", payload },
-        { kind: "text", text: args.text });
+        { kind: "text", text: args.text, ...(args.reply_markup !== undefined ? { reply_markup: args.reply_markup } : {}) });
     },
   },
   {
@@ -517,7 +521,7 @@ export const TOOL_DEFS = [
       };
       return createReviewResult(env, auth, context, "send_location", "telegram:send",
         { method: "sendLocation", payload },
-        { kind: "text", text: "📍 موقعیت: " + args.latitude + ", " + args.longitude });
+        { kind: "text", text: "📍 موقعیت: " + args.latitude + ", " + args.longitude, ...(args.reply_markup !== undefined ? { reply_markup: args.reply_markup } : {}) });
     },
   },
   {
@@ -537,7 +541,7 @@ export const TOOL_DEFS = [
       };
       return createReviewResult(env, auth, context, "send_poll", "telegram:send",
         { method: "sendPoll", payload },
-        { kind: "text", text: args.question + "\\n" + args.options.map((item,index)=>(index+1)+". "+item).join("\\n") });
+        { kind: "text", text: args.question + "\n" + args.options.map((item,index)=>(index+1)+". "+item).join("\n"), ...(args.reply_markup !== undefined ? { reply_markup: args.reply_markup } : {}) });
     },
   },
   {
@@ -572,7 +576,7 @@ export const TOOL_DEFS = [
     if (args.caption) payload.caption = args.caption;
     return createReviewResult(env, auth, context, tool.name, "telegram:send",
       { method: "send" + field[0].toUpperCase() + field.slice(1), payload },
-      { kind: "text", text: args.caption ?? "", media: [{ type: field, file_id: mediaId }] });
+      { kind: "text", text: args.caption ?? "", media: [{ type: field, file_id: mediaId }], ...(args.reply_markup !== undefined ? { reply_markup: args.reply_markup } : {}) });
   }})),
   {
     name: "send_media_group",
@@ -604,7 +608,7 @@ export const TOOL_DEFS = [
       const payload = appendMessageOptions({ chat_id: args.chat_id, media: args.media }, args);
       return createReviewResult(env, auth, context, "send_media_group", "telegram:send",
         { method: "sendMediaGroup", payload },
-        { kind: "text", text: "پیش‌نمایش آلبوم", media: args.media.map((item) => ({ type: item.type, file_id: item.media, label: item.caption ?? "" })) });
+        { kind: "text", text: "پیش‌نمایش آلبوم", media: args.media.map((item) => ({ type: item.type, file_id: item.media, label: item.caption ?? "" })), ...(args.reply_markup !== undefined ? { reply_markup: args.reply_markup } : {}) });
     },
   },
   {
@@ -657,10 +661,19 @@ export const TOOL_DEFS = [
       const payload = {chat_id:args.chat_id,message_id:args.message_id};
       if (args.reply_markup !== undefined) payload.reply_markup=args.reply_markup;
       const preview = archivedPreview(row);
-      return createReviewResult(env,auth,context,"edit_message_reply_markup","telegram:manage",
-        {method:"editMessageReplyMarkup",payload},
-        {...preview,text:preview.text+"\n[Inline keyboard changes]"},
-        {chat_id:args.chat_id,message_id:args.message_id,field:"markup",original_content_json:row.content_json,new_value:args.reply_markup});
+      return createReviewResult(env, auth, context, "edit_message_reply_markup", "telegram:manage",
+        { method: "editMessageReplyMarkup", payload },
+        { ...preview, text: preview.text + "\n[Inline keyboard changes]", reply_markup: args.reply_markup ?? null },
+        {
+          chat_id: args.chat_id,
+          message_id: args.message_id,
+          field: "markup",
+          original_text: row.text ?? row.caption ?? "(پیام بدون متن)",
+          original_caption: row.caption,
+          original_reply_markup: preview.original_content?.reply_markup ?? null,
+          original_content_json: row.content_json,
+          new_value: args.reply_markup ?? null,
+        });
     },
   },
   {

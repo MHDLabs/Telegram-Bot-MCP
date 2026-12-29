@@ -1,7 +1,8 @@
 import { randomToken, sha256Hex } from "./crypto.js";
 import { escapeHtml } from "./http.js";
-import { telegramRequest, telegramUpload } from "./telegram.js";
+import { telegramRequest, telegramUpload, telegramDownload, validateFileId } from "./telegram.js";
 import {
+  claimMessageEditLock,
   claimMessageReviewRequest,
   createMessageReviewRequest,
   finishMessageReviewRequest,
@@ -9,6 +10,7 @@ import {
   getMessageReviewRequest,
   getTelegramMessage,
   recordTelegramMessageVersion,
+  releaseMessageEditLock,
   upsertTelegramMessage,
 } from "./store.js";
 import { nowSeconds } from "./db.js";
@@ -20,16 +22,29 @@ export async function createMessageReview(env, auth, origin, action, requiredSco
     throw new Error("A valid OAuth grant with the required scope is needed to create a review.");
   }
   const token = randomToken(32);
+  const tokenHash = await sha256Hex(token);
   const createdAt = nowSeconds();
-  await createMessageReviewRequest(env.DB, {
-    tokenHash: await sha256Hex(token),
-    grantId: auth.grantId,
-    requiredScope,
-    action,
-    payload: { telegram, preview, edit },
-    createdAt,
-    expiresAt: createdAt + REVIEW_TTL_SECONDS,
-  });
+  if (edit) {
+    const locked = await claimMessageEditLock(
+      env.DB, edit.chat_id, edit.message_id, tokenHash, auth.grantId,
+      createdAt, REVIEW_TTL_SECONDS + 60,
+    );
+    if (!locked) throw new Error("Another review is already pending for this message. Finish it or wait for it to expire.");
+  }
+  try {
+    await createMessageReviewRequest(env.DB, {
+      tokenHash,
+      grantId: auth.grantId,
+      requiredScope,
+      action,
+      payload: { telegram, preview, edit },
+      createdAt,
+      expiresAt: createdAt + REVIEW_TTL_SECONDS,
+    });
+  } catch (error) {
+    if (edit) await releaseMessageEditLock(env.DB, edit.chat_id, edit.message_id, tokenHash).catch(() => {});
+    throw error;
+  }
   return {
     review_url: new URL("/review/" + token, origin).toString(),
     expires_at: createdAt + REVIEW_TTL_SECONDS,
@@ -53,13 +68,43 @@ function previewContent(payload) {
   return escapeHtml(preview.text ?? "").replace(/\n/gu, "<br>");
 }
 
-function mediaSummary(preview) {
+function mediaSummary(preview, token) {
   const media = Array.isArray(preview.media) ? preview.media : [];
   if (!media.length) return "";
-  return '<div class="media-list">' + media.map((item) =>
-    '<div class="media">🎞️ <b>' + escapeHtml(item.type ?? "media") +
-    '</b><span>' + escapeHtml(item.label ?? item.file_id ?? "") + '</span></div>'
-  ).join("") + "</div>";
+  return '<div class="media-preview">' + media.slice(0, 6).map((item, index) => {
+    const type = String(item.type ?? "").toLowerCase();
+    const source = "/review/" + encodeURIComponent(token) + "/media/" + index;
+    const label = escapeHtml(item.label ?? "پیش‌نمایش رسانه");
+    if (["photo", "image", "sticker"].includes(type)) {
+      return '<figure><img src="' + source + '" alt="' + label + '" loading="lazy"></figure>';
+    }
+    if (["video", "animation"].includes(type)) {
+      return '<figure><video src="' + source + '" controls preload="metadata"></video></figure>';
+    }
+    return '<div class="media">🎞️ <b>' + escapeHtml(type || "media") +
+      '</b><span>' + label + '</span></div>';
+  }).join("") + "</div>";
+}
+
+function keyboardPreview(replyMarkup, heading) {
+  const rows = replyMarkup?.inline_keyboard;
+  if (!Array.isArray(rows) || rows.length === 0) {
+    return '<div class="keyboard-preview"><h3>' + escapeHtml(heading) +
+      '</h3><div class="keyboard-empty">بدون دکمهٔ اینلاین</div></div>';
+  }
+  return '<div class="keyboard-preview"><h3>' + escapeHtml(heading) + '</h3>' +
+    rows.slice(0, 20).map((row) => '<div class="keyboard-row">' +
+      (Array.isArray(row) ? row.slice(0, 8).map((button) => {
+        const label = escapeHtml(String(button?.text ?? "دکمه"));
+        const action = button?.url ? "لینک" :
+          button?.callback_data ? "Callback" :
+          button?.web_app ? "Web App" :
+          button?.login_url ? "Login" :
+          button?.switch_inline_query !== undefined ? "Inline" : "دکمه";
+        return '<span class="keyboard-button"><b>' + label +
+          '</b><small>' + action + '</small></span>';
+      }).join("") : "") +
+    '</div>').join("") + '</div>';
 }
 
 export function messageReviewPage(row, token) {
@@ -67,16 +112,24 @@ export function messageReviewPage(row, token) {
   try { payload = JSON.parse(row.payload_json); } catch {}
   const title = row.action.startsWith("edit") ? "بازبینی ویرایش پیام" : "پیش‌نمایش پیام";
   const target = payload.telegram?.payload?.chat_id ?? payload.edit?.chat_id ?? "نامشخص";
-  const before = payload.edit?.original_text ?? payload.edit?.original_caption;
-  const after = payload.preview?.text ?? payload.preview?.html ?? "";
-  const oldCard = before === undefined ? "" :
+  const before = payload.edit
+    ? (payload.edit.original_text ?? payload.edit.original_caption ?? "")
+    : undefined;
+  const oldCard = !payload.edit ? "" :
     '<section class="version"><h2>نسخهٔ فعلی</h2><div class="bubble">' +
-    escapeHtml(before).replace(/\n/gu, "<br>") + '</div></section>';
+    escapeHtml(String(before)).replace(/\n/gu, "<br>") + '</div>' +
+    mediaSummary({ media: payload.preview?.media ?? [] }, token) +
+    keyboardPreview(payload.edit.original_reply_markup, "دکمه‌های فعلی") +
+    '</section>';
   const content = previewContent(payload);
   const newCard = '<section class="version"><h2>' +
-    (before === undefined ? "پیش‌نمایش در چت" : "نسخهٔ پیشنهادی") +
+    (payload.edit ? "نسخهٔ پیشنهادی" : "پیش‌نمایش در چت") +
     '</h2><div class="bubble ' + (payload.preview?.kind === "rich" ? "rich" : "") + '">' +
-    content + mediaSummary(payload.preview ?? {}) + '</div></section>';
+    content + mediaSummary(payload.preview ?? {}, token) +
+    (payload.preview?.reply_markup !== undefined
+      ? keyboardPreview(payload.preview.reply_markup, "دکمه‌های پیشنهادی")
+      : payload.edit ? keyboardPreview(payload.edit.original_reply_markup, "دکمه‌های پیشنهادی") : "") +
+    '</div></section>';
   const safeToken = JSON.stringify(token);
   return `<!doctype html>
 <html lang="fa" dir="rtl">
@@ -93,7 +146,7 @@ h1{font-size:21px;margin:0}h2{font-size:14px;color:#9fb0c2;margin:0 0 10px}
 .chat{border:1px solid #293849;border-radius:20px;padding:18px;background:linear-gradient(150deg,#142334,#101a27)}
 .version{margin:0 0 18px}.bubble{max-width:640px;margin-inline-start:auto;padding:14px 16px;border-radius:16px 16px 4px 16px;background:#1f3a50;line-height:1.75;overflow-wrap:anywhere;white-space:normal}
 .bubble.rich{background:#1b3444}.bubble a{color:#6fc4ff}.bubble pre{white-space:pre-wrap;background:#101a25;padding:10px;border-radius:8px}
-.media-list{display:grid;gap:8px;margin-top:12px}.media{display:flex;gap:10px;align-items:center;padding:10px;border-radius:10px;background:#0f2635}.media span{font-size:12px;color:#b9c9d6;overflow-wrap:anywhere}
+.media{display:flex;gap:10px;align-items:center;padding:10px;border-radius:10px;background:#0f2635}.media span{font-size:12px;color:#b9c9d6;overflow-wrap:anywhere}.media-preview{display:grid;gap:10px;margin-top:12px}.media-preview figure{margin:0}.media-preview img,.media-preview video{display:block;width:100%;max-height:420px;object-fit:contain;border-radius:12px;background:#09121b}.keyboard-preview{margin-top:14px;padding-top:12px;border-top:1px solid #34495c}.keyboard-preview h3{margin:0 0 8px;color:#aab8c5;font-size:12px}.keyboard-row{display:flex;gap:6px;margin:6px 0}.keyboard-button{flex:1;min-width:0;padding:8px 6px;border-radius:8px;text-align:center;background:#253e53;border:1px solid #37536a;overflow-wrap:anywhere}.keyboard-button small{display:block;color:#a9bfd0;font-size:10px}.keyboard-empty{font-size:12px;color:#8798a8;padding:8px}
 .info{padding:12px 14px;border:1px solid #2b3b4a;border-radius:12px;color:#9eafbf;font-size:13px;margin:14px 0}
 textarea{width:100%;min-height:92px;resize:vertical;border-radius:12px;border:1px solid #34495c;background:#101a25;color:#eff5fa;padding:12px;font:inherit}
 .actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
@@ -167,6 +220,10 @@ function archiveMessage(message) {
       file_id:media.file_id??null,file_unique_id:media.file_unique_id??null,
       file_size:media.file_size??null,width:media.width??null,height:media.height??null,
     } : null,
+    media_items: Array.isArray(message.photo)
+      ? message.photo.map((item) => ({ type: "photo", file_id: item.file_id ?? null, file_unique_id: item.file_unique_id ?? null }))
+      : media ? [{ type: mediaType, file_id: media.file_id ?? null, file_unique_id: media.file_unique_id ?? null }] : [],
+    reply_markup: message.reply_markup ?? null,
     from: message.from ? { id:message.from.id??null,username:message.from.username??null } : null,
   };
   return {
@@ -179,6 +236,102 @@ function archiveMessage(message) {
   };
 }
 
+async function releaseReviewEditLock(db, row, tokenHash, suppliedPayload = null) {
+  let payload = suppliedPayload;
+  if (!payload) {
+    try { payload = JSON.parse(row.payload_json); } catch { payload = null; }
+  }
+  const edit = payload?.edit;
+  if (!edit?.chat_id || !Number.isInteger(edit.message_id)) return false;
+  return releaseMessageEditLock(db, edit.chat_id, edit.message_id, tokenHash);
+}
+
+async function hasActiveReviewGrant(db, row) {
+  const grant = await getGrant(db, row.grant_id);
+  const scopes = String(grant?.scopes ?? "").split(/\s+/u);
+  return Boolean(grant && (grant.revoked_at === null || grant.revoked_at === undefined) &&
+    scopes.includes(row.required_scope));
+}
+
+const REVIEW_MEDIA_MAX_BYTES = 4 * 1024 * 1024;
+const REVIEW_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
+
+function mediaResponseError(message, status) {
+  return new Response(message, {
+    status,
+    headers: {
+      "cache-control": "no-store",
+      "content-type": "text/plain; charset=utf-8",
+      "cross-origin-resource-policy": "same-origin",
+      "referrer-policy": "no-referrer",
+      "x-content-type-options": "nosniff",
+    },
+  });
+}
+
+export async function handleMessageReviewMedia(request, env, token, mediaIndex) {
+  if (request.method !== "GET") return new Response("Method Not Allowed", { status: 405, headers: { allow: "GET" } });
+  if (!env?.DB) return mediaResponseError("Not found.", 404);
+  if (!/^[A-Za-z0-9_-]{40,60}$/u.test(token) ||
+      !Number.isSafeInteger(mediaIndex) || mediaIndex < 0 || mediaIndex > 5) {
+    return mediaResponseError("Not found.", 404);
+  }
+  const tokenHash = await sha256Hex(token);
+  const row = await getMessageReviewRequest(env.DB, tokenHash);
+  const now = nowSeconds();
+  if (!row || row.status !== "pending" || row.expires_at <= now) {
+    if (row?.status === "pending" && row.expires_at <= now) {
+      await finishMessageReviewRequest(env.DB, tokenHash, "expired", now);
+      await releaseReviewEditLock(env.DB, row, tokenHash).catch(() => {});
+    }
+    return mediaResponseError("Not found.", 404);
+  }
+  if (!(await hasActiveReviewGrant(env.DB, row))) {
+    await finishMessageReviewRequest(env.DB, tokenHash, "failed", now, { feedback: "OAuth grant was revoked while media preview was being accessed." });
+    await releaseReviewEditLock(env.DB, row, tokenHash).catch(() => {});
+    return mediaResponseError("Not found.", 404);
+  }
+  let payload;
+  try { payload = JSON.parse(row.payload_json); } catch { payload = null; }
+  const item = Array.isArray(payload?.preview?.media) ? payload.preview.media[mediaIndex] : null;
+  if (!item || validateFileId(item.file_id)) return mediaResponseError("Not found.", 404);
+  const type = String(item.type ?? "").toLowerCase();
+  const isImage = ["photo", "image", "sticker"].includes(type);
+  const isVideo = ["video", "animation"].includes(type);
+  if (!isImage && !isVideo) return mediaResponseError("Unsupported media preview.", 415);
+
+  try {
+    const fetchFn = env.__telegramFetch ?? fetch;
+    const file = await telegramRequest(env, "getFile", { file_id: item.file_id }, fetchFn);
+    if (!file?.file_path) return mediaResponseError("Media is unavailable.", 404);
+    const downloaded = await telegramDownload(env, file.file_path, fetchFn, REVIEW_MEDIA_MAX_BYTES);
+    const contentType = String(downloaded.content_type ?? "").split(";")[0].trim().toLowerCase();
+    const allowed = isImage
+      ? REVIEW_IMAGE_TYPES.has(contentType)
+      : contentType === "video/mp4" || contentType === "image/gif";
+    if (!allowed) return mediaResponseError("Telegram returned an unsupported media type.", 415);
+    const binary = atob(downloaded.base64);
+    if (binary.length > REVIEW_MEDIA_MAX_BYTES) return mediaResponseError("Media exceeds the preview limit.", 413);
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+    return new Response(bytes, {
+      status: 200,
+      headers: {
+        "content-type": contentType,
+        "content-length": String(bytes.byteLength),
+        "content-disposition": "inline",
+        "cache-control": "no-store",
+        "cross-origin-resource-policy": "same-origin",
+        "referrer-policy": "no-referrer",
+        "x-content-type-options": "nosniff",
+        "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      },
+    });
+  } catch {
+    return mediaResponseError("Media preview could not be loaded.", 502);
+  }
+}
+
 export async function handleMessageReview(request, env, token, decision = false) {
   const db = env?.DB;
   if (!db) return new Response("Database unavailable.", { status:503 });
@@ -189,12 +342,21 @@ export async function handleMessageReview(request, env, token, decision = false)
   const now = nowSeconds();
   if (row.expires_at <= now && row.status === "pending") {
     await finishMessageReviewRequest(db,tokenHash,"expired",now);
+    await releaseReviewEditLock(db, row, tokenHash).catch(() => {});
   }
   if (!decision) {
     if (request.method !== "GET") return new Response("Method Not Allowed",{status:405,headers:{allow:"GET"}});
     if (row.status !== "pending" || row.expires_at <= now) {
       return new Response("<!doctype html><meta charset=utf-8><title>درخواست منقضی</title><p>این درخواست دیگر فعال نیست.</p>",{
         status:410,headers:{"content-type":"text/html; charset=utf-8","cache-control":"no-store","content-security-policy":"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'","x-content-type-options":"nosniff","referrer-policy":"no-referrer","x-frame-options":"DENY"}
+      });
+    }
+    if (!(await hasActiveReviewGrant(db, row))) {
+      await finishMessageReviewRequest(db, tokenHash, "failed", now, { feedback: "OAuth grant was revoked before the review page was opened." });
+      await releaseReviewEditLock(db, row, tokenHash).catch(() => {});
+      return new Response("<!doctype html><meta charset=utf-8><title>دسترسی لغو شد</title><p>مجوز این درخواست دیگر فعال نیست.</p>", {
+        status: 403,
+        headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": "default-src 'none'; frame-ancestors 'none'", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" },
       });
     }
     return new Response(messageReviewPage(row,token),{
@@ -207,7 +369,10 @@ export async function handleMessageReview(request, env, token, decision = false)
   }
   if (request.method !== "POST") return new Response("Method Not Allowed",{status:405,headers:{allow:"POST"}});
   const origin = request.headers.get("origin");
-  if (origin && origin !== new URL(request.url).origin) return new Response(JSON.stringify({error:"forbidden",error_description:"Cross-origin review decisions are not allowed."}),{status:403,headers:{"content-type":"application/json"}});
+  if (origin !== new URL(request.url).origin ||
+      (request.headers.get("sec-fetch-site") && request.headers.get("sec-fetch-site") !== "same-origin")) {
+    return new Response(JSON.stringify({error:"forbidden",error_description:"A same-origin browser decision is required."}),{status:403,headers:{"content-type":"application/json","cache-control":"no-store"}});
+  }
   if (request.headers.get("content-type")?.split(";")[0] !== "application/json") {
     return new Response(JSON.stringify({error:"invalid_request",error_description:"JSON is required."}),{status:415,headers:{"content-type":"application/json"}});
   }
@@ -226,6 +391,7 @@ export async function handleMessageReview(request, env, token, decision = false)
   if (body.decision !== "approve") {
     const status = body.decision === "reject" ? "rejected" : "changes_requested";
     await finishMessageReviewRequest(db,tokenHash,status,now,{feedback});
+    await releaseReviewEditLock(db, row, tokenHash).catch(() => {});
     const message = status === "rejected" ? "درخواست رد شد؛ هیچ پیامی ارسال یا ویرایش نشد." : "درخواست تغییر ثبت شد؛ نسخهٔ جدید را از طریق ابزار MCP ارسال کن.";
     return new Response(JSON.stringify({status,message}),{headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store"}});
   }
@@ -235,16 +401,26 @@ export async function handleMessageReview(request, env, token, decision = false)
   const scopes = String(grant?.scopes ?? "").split(/\s+/u);
   if (!payload || !grant || grant.revoked_at !== null && grant.revoked_at !== undefined || !scopes.includes(row.required_scope)) {
     await finishMessageReviewRequest(db,tokenHash,"failed",now,{feedback:"OAuth grant is no longer active."});
+    await releaseReviewEditLock(db, row, tokenHash, payload).catch(() => {});
     return new Response(JSON.stringify({error:"unauthorized",error_description:"The OAuth grant has been revoked or no longer has the required scope."}),{status:403,headers:{"content-type":"application/json","cache-control":"no-store"}});
   }
   try {
     let oldRecord = null;
     if (payload.edit) {
+      const locked = await claimMessageEditLock(
+        db, payload.edit.chat_id, payload.edit.message_id, tokenHash, row.grant_id,
+        now, REVIEW_TTL_SECONDS + 60,
+      );
+      if (!locked) {
+        await finishMessageReviewRequest(db,tokenHash,"failed",now,{feedback:"The message edit lock is no longer owned by this review."});
+        return new Response(JSON.stringify({error:"conflict",error_description:"Another review now owns this message edit. Create a fresh preview."}),{status:409,headers:{"content-type":"application/json","cache-control":"no-store"}});
+      }
       oldRecord = await getTelegramMessage(db,payload.edit.chat_id,payload.edit.message_id);
       if (!oldRecord || oldRecord.content_json !== payload.edit.original_content_json) {
         await finishMessageReviewRequest(db,tokenHash,"failed",now,{feedback:"The archived message changed after preview; create a new review."});
         return new Response(JSON.stringify({error:"conflict",error_description:"The original message changed after preview. Create a fresh edit preview."}),{status:409,headers:{"content-type":"application/json","cache-control":"no-store"}});
       }
+      // Preserve the exact pre-edit revision before the external Telegram mutation.
       await recordTelegramMessageVersion(db,payload.edit.chat_id,payload.edit.message_id,now);
     }
     let result;
@@ -287,5 +463,9 @@ export async function handleMessageReview(request, env, token, decision = false)
   } catch (error) {
     await finishMessageReviewRequest(db,tokenHash,"failed",now,{feedback:"Telegram operation failed: "+String(error?.message??"unknown").slice(0,300)});
     return new Response(JSON.stringify({error:"telegram_error",error_description:"Telegram عملیات را نپذیرفت یا پاسخ آن نامشخص بود. برای جلوگیری از ارسال تکراری، این تأیید دوباره قابل استفاده نیست."}),{status:502,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store"}});
+  } finally {
+    if (payload?.edit) {
+      await releaseReviewEditLock(db, row, tokenHash, payload).catch(() => {});
+    }
   }
 }
