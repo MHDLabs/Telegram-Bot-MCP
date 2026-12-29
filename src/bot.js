@@ -31,6 +31,7 @@ import {
 } from "./store.js";
 
 const ADMIN_REQUEST_TTL = 5 * 60;
+const MAX_PENDING_AUTHORIZATIONS = 20;
 const MENU_ACTION_TTL = 24 * 60 * 60;
 
 function telegramFetch(env) {
@@ -223,12 +224,17 @@ export async function requestAuthorizationApproval(db, env, validated, issuer) {
   const now = nowSeconds();
   const expiresAt = now + ADMIN_REQUEST_TTL;
   const request = { ...validated, issuer };
-  await createPendingAuthorization(db, {
+  const created = await createPendingAuthorization(db, {
     id,
     requestJson: JSON.stringify(request),
     createdAt: now,
     expiresAt,
-  });
+  }, MAX_PENDING_AUTHORIZATIONS);
+  if (!created) {
+    const error = new Error("The authorization approval queue is full.");
+    error.code = "AUTHORIZATION_QUEUE_FULL";
+    throw error;
+  }
 
   try {
     await sendMessage(env, admin.chat_id, requestText(request, expiresAt), keyboard([[
