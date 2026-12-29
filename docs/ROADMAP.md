@@ -30,7 +30,7 @@
 
 ## Active feature branch
 
-The owner resumed implementation on `feat/message-archive-review-ui`. This branch adds a 30-day local message archive, edit-review workflow and four archive-related MCP tools, bringing the branch to 39 tools and D1 schema version 10. These changes are not part of the published `v2.1.0` release.
+The owner resumed implementation on `feat/message-archive-review-ui`. This branch adds a 30-day local message archive, edit-review workflow, four archive tools and two public-channel/username tools, bringing the branch to 39 tools and D1 schema version 10. These changes are not part of the published `v2.1.0` release.
 
 Phase 4 code-level work now includes a guarded D1 SQL export with a 14-day manifest, checksum/schema/migration/table-count metadata, an isolated empty-database restore verifier, and the [D1 recovery runbook](RECOVERY-RUNBOOK.md). These are implementation and mock-test capabilities only: a real D1 export/restore, Worker application compatibility check and Worker rollback remain unverified.
 
@@ -40,14 +40,14 @@ Detailed agent instructions and acceptance gates are in [Agent Handoff: Phases 3
 
 | Phase | Focus | Status |
 | --- | --- | --- |
-| 3 | Real third-party MCP OAuth interoperability and live Telegram tool execution | Partial — Claude/CIMD and positive live operations for all 33 tools verified; full OAuth token lifecycle and negative-case matrix remain |
-| 4 | D1 backup/export, isolated restore, Worker rollback, migration compatibility and recovery runbooks | In progress — guarded CLI and runbook implemented; live restore and rollback remain |
-| 5 | Dependency/secret scanning, security review, regression remediation and production deployment safeguards | Planned |
+| 3 | Real third-party MCP OAuth interoperability and live Telegram tool execution | Deferred until after merge — existing user-reported live evidence covers the previous 33-tool v2.1.0 baseline; all 39 merged tools and missing negative cases must be checked later |
+| 4 | D1 backup/export, isolated restore, Worker rollback, migration compatibility and recovery runbooks | Code-level tools and mocked tests implemented; real D1 restore and Worker rollback deferred until after merge |
+| 5 | Dependency/secret scanning, security review, regression remediation and production deployment safeguards | In progress — feature-branch npm audit passed with 0 vulnerabilities on SHA d20bc1a; secret scanning and broader security review remain |
 | 6 | Safe retry policy, admin transfer/recovery, operational runbooks and next-release preparation | Planned |
 
 ## Next release
 
-`v2.1.0` is published and the current project status is feedback collection/maintenance pause. D1 recovery drills, broader security assurance and production governance remain outstanding and must not be described as complete. A later release should be scoped only after reviewing user feedback and receiving owner approval.
+`v2.1.0` remains the latest published release and its tag is immutable. The owner has resumed pre-merge implementation on `feat/message-archive-review-ui`. The branch CI run on SHA `d20bc1a` passed 167 unit tests and 33 compatibility checks; `npm audit --audit-level=high` found zero vulnerabilities. Secret scanning, broader security review, retry/admin-continuity work and release-candidate review remain outstanding. Live Telegram, real D1 and Worker verification are explicitly deferred until after merge and separate authorization. PR creation, merge, production deployment and a new release/tag each remain separate approval gates.
 
 ## Scope boundaries
 
