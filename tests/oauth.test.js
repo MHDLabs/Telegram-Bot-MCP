@@ -717,3 +717,76 @@ test("CIMD documents with mismatched client_id or private hosts are rejected", a
     }), { headers: { "content-type": "application/json" } }));
   assert.ok(queryUrl.error);
 });
+
+
+test("authorization requests are rate limited per registered client before admin notifications", async () => {
+  const env = await testEnv();
+  await setupAndLogin(env);
+  const client = await register(env);
+  const challenge = await pkceChallenge(randomToken(32));
+  const statuses = [];
+
+  for (let index = 0; index < 6; index += 1) {
+    const params = new URLSearchParams({
+      response_type: "code",
+      client_id: client.client_id,
+      redirect_uri: REDIRECT,
+      scope: "telegram:read",
+      state: "rate-limit-" + index,
+      code_challenge: challenge,
+      code_challenge_method: "S256",
+      resource: ORIGIN + "/mcp",
+    });
+    const response = await worker.fetch(
+      new Request(ORIGIN + "/oauth/authorize?" + params.toString()),
+      env,
+      {},
+    );
+    statuses.push(response.status);
+  }
+
+  assert.deepEqual(statuses, [200, 200, 200, 200, 200, 429]);
+  assert.equal(env.__botMessages.length, 5);
+  const pending = await env.DB.prepare(
+    "SELECT COUNT(*) AS count FROM oauth_pending_authorizations WHERE status = 'pending'",
+  ).first();
+  assert.equal(pending.count, 5);
+  env.DB.close();
+});
+
+test("authorization approval queue has an atomic cap and returns 429 when full", async () => {
+  const env = await testEnv();
+  await setupAndLogin(env);
+  const client = await register(env);
+  const now = Math.floor(Date.now() / 1000);
+  const fixtures = Array.from({ length: 20 }, (_item, index) =>
+    env.DB.prepare(
+      "INSERT INTO oauth_pending_authorizations (id, request_json, status, created_at, expires_at) VALUES (?, ?, 'pending', ?, ?)",
+    ).bind("queue-fixture-" + index, "{}", now, now + 300),
+  );
+  await env.DB.batch(fixtures);
+
+  const params = new URLSearchParams({
+    response_type: "code",
+    client_id: client.client_id,
+    redirect_uri: REDIRECT,
+    scope: "telegram:read",
+    state: "queue-full",
+    code_challenge: await pkceChallenge(randomToken(32)),
+    code_challenge_method: "S256",
+    resource: ORIGIN + "/mcp",
+  });
+  const response = await worker.fetch(
+    new Request(ORIGIN + "/oauth/authorize?" + params.toString()),
+    env,
+    {},
+  );
+  assert.equal(response.status, 429);
+  assert.match(await response.text(), /صف درخواست‌ها تکمیل است/u);
+  assert.equal(env.__botMessages.length, 0);
+  const pending = await env.DB.prepare(
+    "SELECT COUNT(*) AS count FROM oauth_pending_authorizations WHERE status = 'pending'",
+  ).first();
+  assert.equal(pending.count, 20);
+  env.DB.close();
+});
