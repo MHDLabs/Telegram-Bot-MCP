@@ -68,7 +68,7 @@ test("the tool set has 40 typed tools with declared scopes", () => {
   assert.equal(TOOL_DEFS.length, 40);
   const names = new Set(TOOL_DEFS.map((d) => d.name));
   for (const expected of [
-    "get_bot_info", "get_webhook_info", "get_chat_info",
+    "get_bot_info", "get_admin_info", "get_webhook_info", "get_chat_info",
     "list_archived_messages", "get_archived_message", "find_archived_message_by_file_id", "list_archived_message_versions",
     "resolve_username_to_id", "list_public_channel_posts", "get_chat_member_count",
     "list_observed_chats", "search_observed_contacts", "send_message", "send_rich_message", "send_photo",

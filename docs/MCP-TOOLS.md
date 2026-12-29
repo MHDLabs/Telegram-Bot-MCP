@@ -1,6 +1,6 @@
 # MCP tools
 
-The MCP server exposes exactly **39 typed tools** over Streamable HTTP at
+The MCP server exposes exactly **40 typed tools** over Streamable HTTP at
 `/mcp`. Every request must carry a valid OAuth access token bound to the
 `{origin}/mcp` audience, an active grant, and the scope listed for the tool.
 Scope checks run server-side in `executeTool` before any Telegram call.

@@ -650,7 +650,7 @@ export const TOOL_DEFS = [
   {
     name: "send_photo",
     scope: "telegram:send",
-    description: "Send a photo by Telegram file_id to a Telegram chat (the registered admin private chat is the default) (sendPhoto). URLs are not accepted. Only send media the user explicitly requests.",
+    description: "Send a photo by Telegram file_id (sendPhoto). If chat_id is omitted, the registered admin's private chat is used. URLs are not accepted. Only send media the user explicitly requests.",
     inputSchema: mediaInputSchema("photo"),
     async handler(env, auth, args, fetchFn, context = {}) {
       return sendMedia(env, auth, {
@@ -662,7 +662,7 @@ export const TOOL_DEFS = [
   {
     name: "send_video",
     scope: "telegram:send",
-    description: "Send a video by Telegram file_id to a Telegram chat (the registered admin private chat is the default) (sendVideo). URLs are not accepted. Only send media the user explicitly requests.",
+    description: "Send a video by Telegram file_id (sendVideo). If chat_id is omitted, the registered admin's private chat is used. URLs are not accepted. Only send media the user explicitly requests.",
     inputSchema: mediaInputSchema("video"),
     async handler(env, auth, args, fetchFn, context = {}) {
       return sendMedia(env, auth, {
@@ -674,7 +674,7 @@ export const TOOL_DEFS = [
   {
     name: "send_document",
     scope: "telegram:send",
-    description: "Send a document by Telegram file_id to a Telegram chat (the registered admin private chat is the default) (sendDocument). URLs are not accepted. Only send files the user explicitly requests.",
+    description: "Send a document by Telegram file_id (sendDocument). If chat_id is omitted, the registered admin's private chat is used. URLs are not accepted. Only send files the user explicitly requests.",
     inputSchema: mediaInputSchema("document"),
     async handler(env, auth, args, fetchFn, context = {}) {
       return sendMedia(env, auth, {
