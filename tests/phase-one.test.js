@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import worker from "../src/index.js";
 import { executeTool, clearRateLimits } from "../src/mcp.js";
 import { testEnv } from "./helpers.js";
-import { listContacts, upsertContact } from "../src/store.js";
+import { listContacts, upsertContact, createMessageReviewRequest } from "../src/store.js";
 import { sha256Hex } from "../src/crypto.js";
 import { SUPPORTED_TYPES } from "../src/webhook.js";
 import { nowSeconds } from "../src/db.js";
@@ -158,4 +158,55 @@ test("scheduled handler executes daily retention cleanup", async () => {
     "SELECT update_id FROM telegram_updates WHERE update_id = ?",
   ).bind(staleId).first();
   assert.equal(stale, null);
+});
+
+ 
+test("15-minute scheduled trigger expires abandoned review uploads", async () => {
+  const env = await testEnv();
+  const now = nowSeconds();
+  await createMessageReviewRequest(env.DB, {
+    tokenHash: "expired-scheduled-review",
+    grantId: "test-grant",
+    requiredScope: "telegram:send",
+    action: "upload_document",
+    payload: { telegram: { uploads: [{ field: "document", chunk_count: 1 }] } },
+    createdAt: now - 1300,
+    expiresAt: now - 1,
+    uploadChunks: [{ uploadIndex: 0, chunkIndex: 0, contentBase64: "AQID" }],
+  });
+  await createMessageReviewRequest(env.DB, {
+    tokenHash: "active-scheduled-review",
+    grantId: "test-grant",
+    requiredScope: "telegram:send",
+    action: "upload_document",
+    payload: { telegram: { uploads: [{ field: "document", chunk_count: 1 }] } },
+    createdAt: now - 300,
+    expiresAt: now + 900,
+    uploadChunks: [{ uploadIndex: 0, chunkIndex: 0, contentBase64: "BAUG" }],
+  });
+
+  let pending;
+  await worker.scheduled({ cron: "*/15 * * * *", scheduledTime: Date.now() }, env, {
+    waitUntil(promise) { pending = promise; },
+  });
+  await pending;
+
+  const expired = await env.DB.prepare(
+    "SELECT status FROM message_review_requests WHERE token_hash = ?",
+  ).bind("expired-scheduled-review").first();
+  const expiredChunks = await env.DB.prepare(
+    "SELECT COUNT(*) AS n FROM message_review_upload_chunks WHERE token_hash = ?",
+  ).bind("expired-scheduled-review").first();
+  const active = await env.DB.prepare(
+    "SELECT status FROM message_review_requests WHERE token_hash = ?",
+  ).bind("active-scheduled-review").first();
+  const activeChunks = await env.DB.prepare(
+    "SELECT COUNT(*) AS n FROM message_review_upload_chunks WHERE token_hash = ?",
+  ).bind("active-scheduled-review").first();
+
+  assert.equal(expired.status, "expired");
+  assert.equal(expiredChunks.n, 0);
+  assert.equal(active.status, "pending");
+  assert.equal(activeChunks.n, 1);
+  env.DB.close();
 });

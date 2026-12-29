@@ -241,7 +241,7 @@ test("webhook archives message text and indexes every photo file_id", async () =
   assert.equal(foundByLarge.message_id, 51);
 });
 
-test("edited messages create immutable revisions and replace their media index", async () => {
+test("edited messages create immutable revisions and retain historical media IDs", async () => {
   const env = await testEnv();
   const first = await send(env, {
     update_id: 116,

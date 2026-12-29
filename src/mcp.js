@@ -347,7 +347,7 @@ export const TOOL_DEFS = [
   {
     name: "find_archived_message_by_file_id",
     scope: "telegram:read",
-    description: "Find the locally archived message that references this Telegram media file_id and return its text/caption. A file_id identifies a media file, not a message; lookup is through the local archive.",
+    description: "Find the latest locally archived message whose retained history referenced this Telegram media file_id, including IDs seen in earlier revisions. A file_id identifies media, not a message; the lookup result returns the latest archived message state.",
     inputSchema: z.object({ file_id: z.string().min(1).max(1024) }),
     async handler(env, auth, args) {
       const row = await findTelegramMessageByFileId(env.DB,args.file_id);

@@ -18,7 +18,7 @@ arguments. Without it, the call fails and nothing is sent or changed.
 | `get_chat_info` | `getChat` | Chat metadata for a numeric chat ID. |
 | `list_archived_messages` | D1 | Paginated messages observed in one numeric chat during the 30-day local retention window. |
 | `get_archived_message` | D1 | Read one archived message and its stored content metadata. |
-| `find_archived_message_by_file_id` | D1 | Find the latest archived message referencing a reusable Telegram media `file_id`. |
+| `find_archived_message_by_file_id` | D1 | Find the latest archived message whose retained history referenced a reusable Telegram media `file_id`, including earlier revisions. |
 | `list_archived_message_versions` | D1 | List retained pre-edit snapshots for one archived message. |
 | `resolve_username_to_id` | Telegram `getChat` + D1 | Resolve public channel/supergroup usernames or exact previously observed usernames. |
 | `list_public_channel_posts` | Public `t.me/s` preview | Read recent public channel post previews without bot membership. |

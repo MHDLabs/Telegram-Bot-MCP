@@ -487,16 +487,15 @@ function archivedMediaEntries(content) {
   return [...byFileId.values()];
 }
 
-export async function replaceTelegramMessageFiles(db, chatId, messageId, content, now) {
+// This table is a historical index: keep file IDs from earlier archived
+// revisions so a caller can still find the message by a previously observed
+// Telegram file_id. Rows are removed only when the parent message expires.
+export async function indexTelegramMessageFiles(db, chatId, messageId, content, now) {
   const files = archivedMediaEntries(content);
-  const statements = [
-    db.prepare(
-      "DELETE FROM telegram_message_files WHERE chat_id = ? AND message_id = ?",
-    ).bind(String(chatId), Number(messageId)),
-    ...files.map((file, ordinal) => db.prepare(
-      "INSERT OR IGNORE INTO telegram_message_files (chat_id, message_id, file_id, file_unique_id, media_type, ordinal, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-    ).bind(String(chatId), Number(messageId), file.file_id, file.file_unique_id, file.media_type, ordinal, now)),
-  ];
+  if (!files.length) return 0;
+  const statements = files.map((file, ordinal) => db.prepare(
+    "INSERT OR IGNORE INTO telegram_message_files (chat_id, message_id, file_id, file_unique_id, media_type, ordinal, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+  ).bind(String(chatId), Number(messageId), file.file_id, file.file_unique_id, file.media_type, ordinal, now));
   await db.batch(statements);
   return files.length;
 }
@@ -537,14 +536,14 @@ export async function upsertTelegramMessage(db, message, now, source = "webhook"
       message.edit_date ?? null, message.from_user_id ?? null, message.text ?? null,
       message.caption ?? null, contentJson, message.file_id ?? null,
       message.file_unique_id ?? null, message.media_type ?? null, source, now, now, expiresAt).run();
-    await replaceTelegramMessageFiles(db, chatId, messageId, content, now);
+    await indexTelegramMessageFiles(db, chatId, messageId, content, now);
     return { revision: 1, changed: true };
   }
   if (existing.content_json === contentJson) {
     await db.prepare(
       "UPDATE telegram_messages SET updated_at = ?, expires_at = ?, source = ? WHERE chat_id = ? AND message_id = ?",
     ).bind(now, expiresAt, source, chatId, messageId).run();
-    await replaceTelegramMessageFiles(db, chatId, messageId, content, now);
+    await indexTelegramMessageFiles(db, chatId, messageId, content, now);
     return { revision: existing.revision, changed: false };
   }
   const nextRevision = Number(existing.revision) + 1;
@@ -559,7 +558,7 @@ export async function upsertTelegramMessage(db, message, now, source = "webhook"
       message.file_id ?? null, message.file_unique_id ?? null, message.media_type ?? null,
       nextRevision, source, now, expiresAt, chatId, messageId),
   ]);
-  await replaceTelegramMessageFiles(db, chatId, messageId, content, now);
+  await indexTelegramMessageFiles(db, chatId, messageId, content, now);
   return { revision: nextRevision, changed: true };
 }
 

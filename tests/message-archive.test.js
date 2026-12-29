@@ -77,7 +77,7 @@ test("observed-data cleanup removes archive, media index, locks and pending revi
 });
 
  
-test("message media index is replaced on edits and cleared when media is removed", async () => {
+test("message media history keeps every file_id across edits and media removal", async () => {
   const db = await freshDb();
   const now = Math.floor(Date.now() / 1000);
   const base = {
@@ -110,7 +110,7 @@ test("message media index is replaced on edits and cleared when media is removed
     media_type: "document",
   }, now + 1);
 
-  assert.equal(await findTelegramMessageByFileId(db, "old-file-id"), null);
+  assert.equal((await findTelegramMessageByFileId(db, "old-file-id"))?.message_id, 8);
   assert.equal((await findTelegramMessageByFileId(db, "new-file-id"))?.message_id, 8);
 
   await upsertTelegramMessage(db, {
@@ -122,7 +122,12 @@ test("message media index is replaced on edits and cleared when media is removed
     media_type: null,
   }, now + 2);
 
-  assert.equal(await findTelegramMessageByFileId(db, "new-file-id"), null);
+  assert.equal((await findTelegramMessageByFileId(db, "old-file-id"))?.message_id, 8);
+  assert.equal((await findTelegramMessageByFileId(db, "new-file-id"))?.message_id, 8);
+  const indexRows = await db.prepare(
+    "SELECT file_id FROM telegram_message_files WHERE chat_id = ? AND message_id = ? ORDER BY file_id",
+  ).bind("-1003", 8).all();
+  assert.deepEqual(indexRows.results.map((item) => item.file_id), ["new-file-id", "old-file-id"]);
   db.close();
 });
 
