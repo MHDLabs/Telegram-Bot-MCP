@@ -100,7 +100,7 @@ A criterion is complete only when its implementation, tests and evidence support
 
 The following items describe `feat/message-archive-review-ui`, not the immutable published `v2.1.0` release. Live verification is intentionally deferred until after merge and separate owner authorization.
 
-- [x] Feature branch exposes 40 typed MCP tools and D1 schema version 10 (migrations `0001`–`0010`).
+- [x] Feature branch exposes 40 typed MCP tools and D1 schema version 11 (migrations `0001`–`0011`). Migration 0011 adds an admin-review request marker without changing existing request status values.
 - [x] A guarded D1 export utility verifies the configured database ID and pinned Wrangler version, checks ordered migration history, records schema objects/table row counts, exports SQL outside the repository, and writes a SHA-256 manifest with a 14-day retention expiry.
 - [x] A guarded isolated-restore verifier checks the backup hash, source ID, target database name/ID, empty target, migration history, schema objects, row counts and foreign-key integrity; it never deletes a failed target.
 - [x] A recovery runbook documents backup confidentiality, retention, isolated restore and production approval checkpoints.
@@ -124,6 +124,7 @@ The following items describe `feat/message-archive-review-ui`, not the immutable
 - [x] Gitleaks 8.30.0 scanned the current source and fetched Git history on feature-branch HEAD `6f39e3e`; CI reported `no leaks found`.
 - [ ] OAuth, MCP, Telegram, webhook, HTTP, data-retention and CI/CD security review is recorded.
 - [ ] Verified findings are fixed with regression tests; remaining risks are explicitly accepted by the owner.
+- [ ] CI regression evidence confirms that browser review links only request a decision and only the registered Telegram admin callback can finalize it.
 - [ ] Production approval/branch protection is accurately documented and tested if enabled.
 
 ## Phase 6 — Reliability and next release

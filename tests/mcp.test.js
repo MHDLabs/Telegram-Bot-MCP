@@ -905,7 +905,10 @@ test("resolve_username_to_id uses Telegram getChat then falls back to exact obse
   ).bind("-1009876543210", "channel", "Observed Channel", "observed_channel", "webhook", now, now).run();
   const fallback = await executeTool("resolve_username_to_id", env, readAuth, {
     username: "observed_channel",
-  }, async () => { throw new Error("Telegram lookup unavailable"); });
+  }, async () => new Response(JSON.stringify({
+    ok: false,
+    description: "Bad Request: chat not found",
+  }), { status: 400, headers: { "content-type": "application/json" } }));
   assert.equal(fallback.isError, undefined, fallback.content?.[0]?.text);
   const observed = JSON.parse(fallback.content[0].text);
   assert.equal(observed.length, 1);

@@ -295,5 +295,5 @@ CREATE TABLE IF NOT EXISTS message_review_upload_chunks (
   PRIMARY KEY (token_hash, upload_index, chunk_index)
 );`;
 
-export const MIGRATION_11_SQL = `-- 0011: record when a browser review is awaiting the registered Telegram admin.
+export const MIGRATION_11_SQL = `-- 0011: record that a browser review request has been handed to the registered Telegram admin.
 ALTER TABLE message_review_requests ADD COLUMN admin_requested_at INTEGER;`;

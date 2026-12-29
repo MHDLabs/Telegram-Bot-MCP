@@ -63,7 +63,10 @@ async function decide(env, token, decision = "approve", origin = ORIGIN) {
         ok: true, result: { message_id: 900, chat: { id: 777, type: "private" } },
       }), { headers: { "content-type": "application/json" } });
     }
-    if (method === "answerCallbackQuery" || method === "editMessageText") {
+    if (method === "answerCallbackQuery" ||
+        (method === "editMessageText" &&
+          String(payload.chat_id) === "777" &&
+          Number(payload.message_id) === 900)) {
       return new Response(JSON.stringify({ ok: true, result: true }), {
         headers: { "content-type": "application/json" },
       });

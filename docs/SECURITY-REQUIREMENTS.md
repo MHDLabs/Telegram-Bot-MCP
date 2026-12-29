@@ -87,17 +87,25 @@ and deployed.
   filter expired revisions even if scheduled row deletion has not run yet.
 - Browser-review upload bytes are stored in D1 chunks, capped at 8 MiB
   combined per review and protected by a one-time review token. The intended
-  approval window is 20 minutes. Upload chunks are deleted when a review
-  reaches a final state; abandoned pending uploads are expired and cleaned
-  by a dedicated 15-minute scheduled sweep. Scheduler delays or failures can
-  extend physical retention beyond the nominal expiry, so this is not an
-  exact-time erasure guarantee.
+  approval window is 20 minutes. The browser page can only request a decision;
+  final approval, rejection or change requests require a callback from the
+  registered Telegram admin chat and user. A review URL, Origin header or
+  browser selection is not owner authentication. Migration 0011 adds the
+  nullable admin_requested_at marker without changing the existing request
+  status constraint. Upload chunks are deleted when a review reaches a final
+  state; abandoned pending uploads are expired and cleaned by a dedicated
+  15-minute scheduled sweep. Scheduler delays or failures can extend physical
+  retention beyond the nominal expiry, so this is not an exact-time erasure
+  guarantee.
 - The separate callback-query telemetry path stores only `mcp:`-prefixed
   callback routing data for up to 24 hours. This is distinct from callback
   values inside archived message keyboards.
 
 Do not claim that the feature branch avoids storing message content. Its
 30-day archive is an intentional behavior change and must be included in the
-release's privacy/data-retention notice and owner-facing acceptance review.
-That owner-facing acceptance is still outstanding; the archive must not be
-released merely because its automated tests pass.
+release's privacy/data-retention notice. The owner explicitly accepted the
+30-day retention period and preservation of inline-keyboard callback_data on
+29 December 2026. This is product-policy acceptance only; it does not replace
+the outstanding broader security review, CI evidence or live verification
+gates. The archive must not be released merely because its automated tests
+pass.

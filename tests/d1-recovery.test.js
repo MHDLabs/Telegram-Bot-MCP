@@ -14,14 +14,14 @@ import {
 
 const SOURCE_ID = "11111111-1111-4111-8111-111111111111";
 const TARGET_ID = "22222222-2222-4222-8222-222222222222";
-const MIGRATIONS = Array.from({ length: 10 }, (_, index) => ({ version: index + 1 }));
+const MIGRATIONS = Array.from({ length: 11 }, (_, index) => ({ version: index + 1 }));
 const OBJECTS = [
   { type: "index", name: "idx_oauth_grants_client" },
   { type: "table", name: "_migrations" },
   { type: "table", name: "oauth_clients" },
 ];
 const COUNTS = [
-  { table_name: "_migrations", row_count: "10" },
+  { table_name: "_migrations", row_count: "11" },
   { table_name: "oauth_clients", row_count: "2" },
 ];
 const SQL_DUMP = "CREATE TABLE example (id INTEGER PRIMARY KEY);\nINSERT INTO example VALUES (1);\n";
@@ -123,10 +123,10 @@ test("Wrangler JSON results are parsed and unsuccessful responses are rejected",
 });
 
 test("migration history must be complete and ordered through the current schema", () => {
-  assert.deepEqual(validateMigrationVersions(MIGRATIONS.map((row) => row.version)), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  assert.deepEqual(validateMigrationVersions(MIGRATIONS.map((row) => row.version)), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
   assert.throws(
     () => validateMigrationVersions([1, 2, 3, 4, 5, 6, 7, 8, 10]),
-    /every version from 1 through 10/u,
+    /every version from 1 through 11/u,
   );
 });
 
@@ -217,8 +217,8 @@ test("backup exports with the pinned Wrangler version and writes a private integ
     now: () => createdAt,
   });
 
-  assert.equal(backup.manifest.schemaVersion, 10);
-  assert.deepEqual(backup.manifest.migrations, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  assert.equal(backup.manifest.schemaVersion, 11);
+  assert.deepEqual(backup.manifest.migrations, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
   assert.equal(backup.manifest.database.id, SOURCE_ID);
   assert.equal(backup.manifest.retention.policyDays, 14);
   assert.equal(backup.manifest.retention.expiresAt, new Date(createdAt.getTime() + 14 * 24 * 60 * 60 * 1000).toISOString());
@@ -251,7 +251,7 @@ test("backup stops when the source migration history is incomplete", async (t) =
       env,
       run: f.run,
     }),
-    /every version from 1 through 10/u,
+    /every version from 1 through 11/u,
   );
   assert.equal(f.calls.some((args) => args[1] === "export"), false);
 });
@@ -295,7 +295,7 @@ test("restore verifies a checksum and imports only into an empty non-production 
     env,
     run: f.run,
   });
-  assert.equal(restored.schemaVersion, 10);
+  assert.equal(restored.schemaVersion, 11);
   assert.equal(restored.targetDatabase.id, TARGET_ID);
   assert.equal(restored.tableCount, 2);
   assert.equal(restored.indexCount, 1);
