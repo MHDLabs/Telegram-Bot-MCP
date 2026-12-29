@@ -539,6 +539,34 @@ export async function listTelegramMessageVersions(db, chatId, messageId, limit =
   return result.results ?? [];
 }
 
+
+export async function createMessageReviewRequest(db, request) {
+  await db.prepare(
+    "INSERT INTO message_review_requests (token_hash, grant_id, required_scope, action, payload_json, status, created_at, expires_at) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)",
+  ).bind(request.tokenHash, request.grantId, request.requiredScope, request.action,
+    JSON.stringify(request.payload), request.createdAt, request.expiresAt).run();
+}
+
+export async function getMessageReviewRequest(db, tokenHash) {
+  return db.prepare("SELECT * FROM message_review_requests WHERE token_hash = ?")
+    .bind(tokenHash).first();
+}
+
+export async function claimMessageReviewRequest(db, tokenHash, now) {
+  const result = await db.prepare(
+    "UPDATE message_review_requests SET status = 'processing', decided_at = ? WHERE token_hash = ? AND status = 'pending' AND expires_at > ?",
+  ).bind(now, tokenHash, now).run();
+  return (result.meta?.changes ?? 0) === 1;
+}
+
+export async function finishMessageReviewRequest(db, tokenHash, status, now, options = {}) {
+  const result = await db.prepare(
+    "UPDATE message_review_requests SET status = ?, decided_at = ?, feedback = ?, result_json = ? WHERE token_hash = ? AND status IN ('pending', 'processing')",
+  ).bind(status, now, options.feedback ?? null,
+    options.result ? JSON.stringify(options.result) : null, tokenHash).run();
+  return (result.meta?.changes ?? 0) === 1;
+}
+
 export async function deleteObservedData(db) {
   await db.prepare("DELETE FROM telegram_callback_queries").run();
   await db.prepare("DELETE FROM telegram_updates").run();
