@@ -123,3 +123,21 @@ The following evidence applies only to `feat/message-archive-review-ui` at imple
 - `npm run compat` completed: **33 passed, 0 failed**.
 - The recovery-tool tests use a mocked Wrangler runner and temporary filesystem fixtures. They cover confirmation gates, source/target identity checks, migration sequence, private backup paths and file modes, manifest/checksum integrity, row-count/schema verification, and fail-closed behavior for non-empty or mismatched restore targets.
 - No live Cloudflare D1 export/import, isolated D1 restore, restored-Worker application smoke test, production operation, Telegram live send, Worker rollback or deployment was performed. These remain separate verification gates.
+
+
+## Feature branch implementation CI — 29 December 2026
+
+This evidence applies to `feat/message-archive-review-ui` at commit
+`d20bc1ac7342a5ead383a81daf5b235bc2dbff86`. It is implementation-branch
+evidence only; it does not change the published `v2.1.0` release or prove
+that these changes are deployed.
+
+- [GitHub Actions CI run 52549790798](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52549790798) completed successfully for this exact SHA.
+- The workflow used the Node.js 24 line and completed dependency installation with `npm ci --no-audit --no-fund`.
+- `npm audit --audit-level=high` completed successfully and reported **0 vulnerabilities**.
+- `npm run check` completed syntax checks and the unit suite: **167 passed, 0 failed, 0 skipped**.
+- `npm run compat` completed: **33 passed, 0 failed**.
+- New branch-only tests cover archived-message current-state reads, historical `file_id` lookups, previous revisions, Telegram/observed-username resolution, public-channel pagination, HTML parsing, redirect rejection, network/HTTP failures and the 1 MiB preview-response bound.
+- `list_public_channel_posts` now accepts an injected Fetch function through the normal MCP tool execution path so its network behavior can be tested without contacting Telegram.
+
+All tests above use test fixtures, a SQLite-backed D1 adapter and stubbed network calls. **No live Telegram API call, real Cloudflare D1 operation, Worker deployment, production smoke test or rollback was performed for this feature-branch run.** Live integration and recovery testing are explicitly deferred until after merge and require separate authorization. Secret scanning and the broader security review remain outstanding.
