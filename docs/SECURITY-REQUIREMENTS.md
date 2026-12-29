@@ -36,7 +36,7 @@ This document describes security properties that must remain true in every relea
 - Validate destination IDs and method-specific payload schemas.
 - Respect Telegram 429 `retry_after`; never blindly retry non-idempotent sends.
 - Redact bot tokens and sensitive upstream errors.
-- Store only required observed metadata. Do not persist raw message bodies.
+- For ordinary webhook observation telemetry, store required metadata rather than the raw webhook request body. The feature branch's separate 30-day message archive is an explicit, documented product exception and must be assessed under its own retention/privacy requirements.
 - Keep callback-query retention bounded to 24 hours. Only `mcp:`-prefixed callback routing data up to 64 UTF-8 bytes may be stored; never put secrets or personal data in it.
 - Keep D1 migrations append-only. Never edit an already applied migration.
 
@@ -52,8 +52,7 @@ This document describes security properties that must remain true in every relea
 
 ## Phase 5 assurance requirements (not yet complete)
 
-- Complete dependency audit for production and development dependency trees.
-- Complete secret scanning across current source and relevant Git history.
+- [x] Feature-branch dependency audit for production and development dependencies: `npm audit --audit-level=high` passed on SHA `d20bc1a` with zero reported vulnerabilities. This does not constitute a full security audit.\n- [ ] Complete secret scanning across current source and relevant Git history.
 - Review OAuth, CIMD/DCR, token lifecycle, scope enforcement, confirmation gates, webhook authentication, SSRF boundaries, input/file limits, logs, retention and CI/CD permissions.
 - Triage findings by severity and exploitability; fix verified issues with regression tests.
 - Evaluate GitHub Environment approval, branch protection and required checks. Do not claim these protections exist until configured and tested.
@@ -99,3 +98,5 @@ and deployed.
 Do not claim that the feature branch avoids storing message content. Its
 30-day archive is an intentional behavior change and must be included in the
 release's privacy/data-retention notice and owner-facing acceptance review.
+That owner-facing acceptance is still outstanding; the archive must not be
+released merely because its automated tests pass.
