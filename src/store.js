@@ -14,10 +14,23 @@ export async function getTelegramAdmin(db) {
   return db.prepare("SELECT chat_id, user_id, created_at FROM telegram_admin WHERE id = 1").first();
 }
 
-export async function createPendingAuthorization(db, { id, requestJson, createdAt, expiresAt }) {
+export async function createPendingAuthorization(
+  db, { id, requestJson, createdAt, expiresAt }, maxPending = null,
+) {
+  if (Number.isSafeInteger(maxPending) && maxPending > 0) {
+    const result = await db.prepare(
+      "INSERT INTO oauth_pending_authorizations (id, request_json, status, created_at, expires_at) " +
+      "SELECT ?, ?, 'pending', ?, ? WHERE (" +
+      "SELECT COUNT(*) FROM oauth_pending_authorizations WHERE status = 'pending' AND expires_at > ?" +
+      ") < ?",
+    ).bind(id, requestJson, createdAt, expiresAt, createdAt, maxPending).run();
+    return (result.meta?.changes ?? 0) === 1;
+  }
+
   await db.prepare(
     "INSERT INTO oauth_pending_authorizations (id, request_json, status, created_at, expires_at) VALUES (?, ?, 'pending', ?, ?)",
   ).bind(id, requestJson, createdAt, expiresAt).run();
+  return true;
 }
 
 export async function getPendingAuthorization(db, id) {
@@ -669,16 +682,23 @@ export async function finishMessageReviewRequest(db, tokenHash, status, now, opt
   return (results?.[0]?.meta?.changes ?? 0) === 1;
 }
 
+const MESSAGE_REVIEW_PROCESSING_LEASE_SECONDS = 5 * 60;
+
 export async function cleanupExpiredMessageReviewUploads(db, now) {
   const results = await db.batch([
     db.prepare(
       "UPDATE message_review_requests SET status = 'expired', decided_at = ? WHERE status = 'pending' AND expires_at <= ?",
     ).bind(now, now),
     db.prepare(
+      "UPDATE message_review_requests SET status = 'failed', decided_at = ?, feedback = " +
+      "'Approval processing timed out; create a fresh review request.' " +
+      "WHERE status = 'processing' AND decided_at IS NOT NULL AND decided_at <= ?",
+    ).bind(now, now - MESSAGE_REVIEW_PROCESSING_LEASE_SECONDS),
+    db.prepare(
       "DELETE FROM message_review_upload_chunks WHERE NOT EXISTS (SELECT 1 FROM message_review_requests r WHERE r.token_hash = message_review_upload_chunks.token_hash) OR EXISTS (SELECT 1 FROM message_review_requests r WHERE r.token_hash = message_review_upload_chunks.token_hash AND r.status IN ('approved', 'rejected', 'changes_requested', 'failed', 'expired'))",
     ),
   ]);
-  return (results?.[1]?.meta?.changes ?? 0);
+  return (results?.[2]?.meta?.changes ?? 0);
 }
 
 export async function findObservedUsername(db, username) {
