@@ -10,6 +10,7 @@ import {
   createMessageReviewRequest,
   finishMessageReviewRequest,
   cleanupExpiredMessageReviewUploads,
+  cleanupExpired,
   deleteObservedData,
 } from "../src/store.js";
 
@@ -176,6 +177,45 @@ test("review upload chunks are deleted atomically at final decision", async () =
     "SELECT status FROM message_review_requests WHERE token_hash = ?",
   ).bind("terminal-review-token").first();
   assert.equal(request.status, "rejected");
+  db.close();
+});
+
+test("general retention preserves in-flight reviews until the processing lease expires", async () => {
+  const db = await freshDb();
+  const now = Math.floor(Date.now() / 1000);
+  await createMessageReviewRequest(db, {
+    tokenHash: "in-flight-review-token",
+    grantId: "grant",
+    requiredScope: "telegram:send",
+    action: "upload_document",
+    payload: { telegram: { uploads: [{ field: "document", chunk_count: 1 }] } },
+    createdAt: now - 1800,
+    expiresAt: now - 600,
+    uploadChunks: [{ uploadIndex: 0, chunkIndex: 0, contentBase64: "AQID" }],
+  });
+  await db.prepare(
+    "UPDATE message_review_requests SET status = 'processing', decided_at = ? WHERE token_hash = ?",
+  ).bind(now - 60, "in-flight-review-token").run();
+
+  await cleanupExpired(db, now);
+  const processing = await db.prepare(
+    "SELECT status FROM message_review_requests WHERE token_hash = ?",
+  ).bind("in-flight-review-token").first();
+  const chunks = await db.prepare(
+    "SELECT COUNT(*) AS n FROM message_review_upload_chunks WHERE token_hash = ?",
+  ).bind("in-flight-review-token").first();
+  assert.equal(processing.status, "processing");
+  assert.equal(chunks.n, 1);
+
+  await cleanupExpiredMessageReviewUploads(db, now + 1801);
+  const expired = await db.prepare(
+    "SELECT status FROM message_review_requests WHERE token_hash = ?",
+  ).bind("in-flight-review-token").first();
+  const cleanedChunks = await db.prepare(
+    "SELECT COUNT(*) AS n FROM message_review_upload_chunks WHERE token_hash = ?",
+  ).bind("in-flight-review-token").first();
+  assert.equal(expired.status, "failed");
+  assert.equal(cleanedChunks.n, 0);
   db.close();
 });
 

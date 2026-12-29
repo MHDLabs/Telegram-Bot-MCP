@@ -33,7 +33,7 @@ A criterion is complete only when its implementation, tests and evidence support
 - [ ] A protected GitHub Environment or equivalent approval gate is configured and tested for production deployments.
 - [ ] Main branch protection requires review and passing checks.
 - [x] Feature-branch `npm audit --audit-level=high` passed on SHA `d20bc1a` with zero reported vulnerabilities. This covers the dependency advisory audit only.
-- [x] Gitleaks 8.30.0 scanned the current source and fetched Git history on feature-branch HEAD `14fa2c5`; CI reported `no leaks found`.
+- [x] Gitleaks 8.30.0 scanned the current source and fetched Git history on feature-branch HEAD `6f39e3e`; CI reported `no leaks found`.
 
 ## Telegram administration and OAuth
 
@@ -113,13 +113,14 @@ The following items describe `feat/message-archive-review-ui`, not the immutable
 - [x] The owner explicitly requested that inline-keyboard `callback_data` remain in the 30-day message archive on 29 December 2026; the existing 30-day retention policy is unchanged.
 - [x] The owner acknowledged that merging PR #2 triggers the `main` deployment workflow (D1 migrations, Worker deployment, Telegram webhook configuration and deployed smoke tests). This records awareness and does not authorize an independent merge or manual deployment.
 - [x] Edit previews show the effective `reply_markup`; omitted markup preserves the archived keyboard, and all three edit tools enforce `confirm: true`.
+- [x] Hardening CI run 52579770235 passed on SHA `6f39e548844e3447ca6adc8d41eea1b26fd62b`: 174 unit tests, 33 compatibility checks, npm audit with zero vulnerabilities and Gitleaks with no leaks found.
 - [ ] A real D1 export and isolated restore have been completed and verified against a non-production Cloudflare database.
 - [ ] A Worker bound to the restored database has passed isolated application smoke tests.
 - [ ] A rollback to a known-good Worker version has been tested with compatible D1 schema.
 ## Phase 5 — Security assurance
 
 - [ ] Dependency audit completes from a permitted network and findings are triaged.
-- [ ] Secret scanning covers current source and relevant history without exposing secret values.
+- [x] Gitleaks 8.30.0 scanned the current source and fetched Git history on feature-branch HEAD `6f39e3e`; CI reported `no leaks found`.
 - [ ] OAuth, MCP, Telegram, webhook, HTTP, data-retention and CI/CD security review is recorded.
 - [ ] Verified findings are fixed with regression tests; remaining risks are explicitly accepted by the owner.
 - [ ] Production approval/branch protection is accurately documented and tested if enabled.

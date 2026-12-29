@@ -101,7 +101,7 @@ Stop and report before continuing if OAuth redirects to an unregistered URI, a t
 
 **Goal:** independently assess the security controls already present in v2.0.0 and the post-release mainline changes, then close concrete gaps without weakening existing protections.
 
-**Automated status (29 December 2026):** `npm audit --audit-level=high` passed on feature-branch commit `d20bc1ac7342a5ead383a81daf5b235bc2dbff86` and reported zero vulnerabilities. This is a dependency audit result, not a complete security audit. Gitleaks scanning of the current source and fetched Git history passed on feature-branch HEAD `14fa2c5` with no leaks found; the broader security review remains open.
+**Automated status (29 December 2026):** `npm audit --audit-level=high` passed on feature-branch commit `d20bc1ac7342a5ead383a81daf5b235bc2dbff86` and reported zero vulnerabilities. This is a dependency audit result, not a complete security audit. Gitleaks scanning of the current source and fetched Git history passed on feature-branch HEAD `6f39e3e` with no leaks found; the broader security review remains open.
 
 ### Work
 
@@ -176,9 +176,9 @@ Every agent completion report must include:
 - Known limitations, unresolved findings and risk.
 - Explicit statement of what was not tested.
 
-**Current status (29 December 2026):** The owner has resumed the pre-merge implementation branch `feat/message-archive-review-ui`; it contains 39 MCP tools and D1 schema version 10. CI on implementation SHA `d20bc1ac7342a5ead383a81daf5b235bc2dbff86` passed with 167 unit tests, 33 compatibility checks and `npm audit --audit-level=high` reporting zero vulnerabilities. The CI uses mocked Telegram/network calls and a SQLite-backed D1 adapter.
+**Current status (29 December 2026):** The owner has resumed the pre-merge implementation branch `feat/message-archive-review-ui`; it contains 39 MCP tools and D1 schema version 10. Hardening CI on SHA `6f39e548844e3447ca6adc8d41eea1b26fd62b` passed with 174 unit tests, 33 compatibility checks, zero npm audit vulnerabilities and no Gitleaks findings. The CI uses mocked Telegram/network calls and a SQLite-backed D1 adapter.
 
 - **Pre-merge work completed:** archive/review implementation, D1 fail-closed deployment validation, Node.js 24/24.11+ alignment, main-only deploy job guard, dependency audit CI step, behavior tests for archive/username/public-channel tools, parser/request-bound tests and updated documentation.
-- **Pre-merge work remaining:** comprehensive security review and findings matrix; retry/idempotency and admin transfer/recovery design/implementation; final documentation and release-candidate readiness review. Gitleaks scanning is included in CI and passed on feature-branch HEAD `14fa2c5`.
+- **Pre-merge work remaining:** comprehensive security review and findings matrix; retry/idempotency and admin transfer/recovery design/implementation; final documentation and release-candidate readiness review. Gitleaks scanning is included in CI and passed on feature-branch HEAD `6f39e3e`.
 - **Deferred until after merge and separate approval:** live exercise of branch-only tools through Telegram/MCP clients, real Cloudflare D1 backup/restore, Worker rollback, production smoke checks and any production deployment. The existing 33-tool live evidence belongs only to the previously deployed `v2.1.0` baseline.
 - **Still separately approved:** PR creation, merge, production deployment and new release/tag publication. Preserve immutable `v2.1.0` and earlier releases.

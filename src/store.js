@@ -773,7 +773,10 @@ export async function cleanupExpired(db, now) {
     ["DELETE FROM telegram_callback_queries WHERE received_at < ?", [now - 86400]],
     ["DELETE FROM telegram_updates WHERE received_at < ?", [now - 2592000]],
     ["DELETE FROM telegram_message_versions WHERE expires_at <= ?", [now]],
-    ["DELETE FROM message_review_requests WHERE expires_at <= ? OR (status IN ('approved', 'rejected', 'changes_requested', 'failed', 'expired') AND decided_at < ?)", [now, now - 86400]],
+    // Pending requests expire at expires_at. Processing requests are handled
+    // by cleanupExpiredMessageReviewUploads after their 30-minute lease;
+    // never remove an in-flight approval merely because its review URL expired.
+    ["DELETE FROM message_review_requests WHERE (status = 'pending' AND expires_at <= ?) OR (status IN ('approved', 'rejected', 'changes_requested', 'failed', 'expired') AND decided_at < ?)", [now, now - 86400]],
     ["DELETE FROM message_review_upload_chunks WHERE NOT EXISTS (SELECT 1 FROM message_review_requests r WHERE r.token_hash = message_review_upload_chunks.token_hash)", []],
     ["DELETE FROM telegram_message_edit_locks WHERE expires_at <= ?", [now]],
     ["DELETE FROM telegram_messages WHERE expires_at <= ?", [now]],

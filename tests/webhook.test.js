@@ -212,6 +212,9 @@ test("webhook archives message text and indexes every photo file_id", async () =
       date: 1700000000,
       text: "archived text",
       chat: { id: -10051, type: "supergroup", title: "Archive test" },
+      reply_markup: {
+        inline_keyboard: [[{ text: "Open", callback_data: "mcp:archive:51" }]],
+      },
       photo: [
         { file_id: "photo-small", file_unique_id: "small-unique", width: 90, height: 90, file_size: 1000 },
         { file_id: "photo-medium", file_unique_id: "medium-unique", width: 640, height: 480, file_size: 12000 },
@@ -228,6 +231,7 @@ test("webhook archives message text and indexes every photo file_id", async () =
   const content = JSON.parse(row.content_json);
   assert.equal(content.media_items.length, 3);
   assert.equal(content.media.file_id, "photo-large");
+  assert.equal(content.reply_markup.inline_keyboard[0][0].callback_data, "mcp:archive:51");
   const indexed = await env.DB.prepare(
     "SELECT file_id FROM telegram_message_files WHERE chat_id = ? AND message_id = ? ORDER BY ordinal",
   ).bind("-10051", 51).all();

@@ -16,6 +16,7 @@ import {
 import { nowSeconds } from "./db.js";
 
 const REVIEW_TTL_SECONDS = 20 * 60;
+const REVIEW_PROCESSING_LOCK_TTL_SECONDS = 30 * 60 + 60;
 const REVIEW_DECISION_MAX_BODY_BYTES = 8192;
 const REVIEW_UPLOAD_CHUNK_BYTES = 512 * 1024 - 2;
 
@@ -513,7 +514,7 @@ export async function handleMessageReview(request, env, token, decision = false)
     if (payload.edit) {
       const locked = await claimMessageEditLock(
         db, payload.edit.chat_id, payload.edit.message_id, tokenHash, row.grant_id,
-        now, REVIEW_TTL_SECONDS + 60,
+        now, REVIEW_PROCESSING_LOCK_TTL_SECONDS,
       );
       if (!locked) {
         await finishMessageReviewRequest(db,tokenHash,"failed",now,{feedback:"The message edit lock is no longer owned by this review."});
