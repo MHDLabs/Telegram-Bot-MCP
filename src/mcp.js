@@ -8,7 +8,7 @@ import { telegramRequest, telegramUpload, telegramDownload, validateFileId, deco
 import { validateRichMessageHtml, validateTelegramCaption, validateTelegramText } from "./validation.js";
 import { hasScope } from "./oauth.js";
 import { nowSeconds } from "./db.js";
-import { checkRateLimit, listChats, listContacts, listPendingCallbackQueries, markCallbackQueryAnswered, listArchivedMessages, getTelegramMessage, findTelegramMessageByFileId, listTelegramMessageVersions, findObservedUsername } from "./store.js";
+import { checkRateLimit, listChats, listContacts, listPendingCallbackQueries, markCallbackQueryAnswered, listArchivedMessages, getTelegramMessage, findTelegramMessageByFileId, listTelegramMessageVersions, findObservedUsername, getTelegramAdmin } from "./store.js";
 import { createMessageReview } from "./message-review.js";
 import { fetchPublicChannelPosts } from "./public-channel.js";
 import { TOOL_GUIDANCE } from "./tool-guidance.js";
@@ -79,6 +79,20 @@ function appendMessageOptions(payload, args) {
   return payload;
 }
 
+async function resolveDestinationChatId(db, requestedChatId) {
+  if (requestedChatId !== undefined) return { chatId: requestedChatId };
+  try {
+    const admin = await getTelegramAdmin(db);
+    const chatId = admin?.chat_id === undefined ? "" : String(admin.chat_id);
+    if (!/^-?\d{1,20}$/u.test(chatId)) {
+      return { error: "No Telegram admin is configured. Start the bot in a private chat with /start before sending without chat_id." };
+    }
+    return { chatId };
+  } catch {
+    return { error: "Could not resolve the registered Telegram admin destination." };
+  }
+}
+
 const uploadBase64Schema = z.string().min(4).max(MAX_UPLOAD_BASE64_LENGTH);
 const uploadFilenameSchema = z.string().min(1).max(128).regex(/^[A-Za-z0-9._ -]+$/u);
 const uploadContentTypeSchema = z.string().min(1).max(100)
@@ -113,7 +127,7 @@ function richMediaPreviewable(kind, contentType) {
 
 function fileIdTool(name, method, field, description, allowCaption = true, allowUpload = false) {
   const schema = z.object({
-    chat_id: chatIdSchema,
+    chat_id: chatIdSchema.optional(),
     [field]: z.string().min(1).max(1024).optional(),
     file_id: z.string().min(1).max(1024).optional(),
     caption: allowCaption ? z.string().max(1024).optional() : z.never().optional(),
@@ -155,7 +169,7 @@ function fileIdTool(name, method, field, description, allowCaption = true, allow
 
 function mediaInputSchema(field) {
   return z.object({
-    chat_id: chatIdSchema,
+    chat_id: chatIdSchema.optional(),
     [field]: z.string().min(1).max(1024).optional(),
     file_id: z.string().min(1).max(1024).optional(),
     caption: captionSchema.optional(),
@@ -236,7 +250,9 @@ export function clearRateLimits() {}
 async function sendMedia(env, auth, args, method, mediaField, fetchFn, context = {}) {
   const fileError = validateFileId(args[mediaField]);
   if (fileError) return errorResult(fileError);
-  const payload = appendMessageOptions({ chat_id: args.chat_id, [mediaField]: args[mediaField] }, args);
+  const destination = await resolveDestinationChatId(env.DB, args.chat_id);
+  if (destination.error) return errorResult(destination.error);
+  const payload = appendMessageOptions({ chat_id: destination.chatId, [mediaField]: args[mediaField] }, args);
   if (args.caption) {
     const captionError = validateTelegramCaption(args.caption);
     if (captionError) return errorResult(captionError);
@@ -265,6 +281,28 @@ export const TOOL_DEFS = [
         }));
       } catch (error) {
         return errorResult("Could not read bot identity: " + error.message);
+      }
+    },
+  },
+  {
+    name: "get_admin_info",
+    scope: "telegram:read",
+    description: "Read the Telegram admin registered by the first private /start and identify the default destination used by send tools. Does not call Telegram or send messages.",
+    inputSchema: z.object({}),
+    async handler(env) {
+      try {
+        const admin = await getTelegramAdmin(env.DB);
+        if (!admin?.chat_id) {
+          return textResult(JSON.stringify({ configured: false, admin: null, default_destination: null }));
+        }
+        const chatId = String(admin.chat_id);
+        return textResult(JSON.stringify({
+          configured: true,
+          admin: { user_id: String(admin.user_id), chat_id: chatId },
+          default_destination: { chat_id: chatId, type: "private" },
+        }));
+      } catch {
+        return errorResult("Could not read the registered Telegram admin.");
       }
     },
   },
@@ -482,14 +520,9 @@ export const TOOL_DEFS = [
   {
     name: "send_message",
     scope: "telegram:send",
-    description:
-      "Send a Telegram message to a numeric Telegram chat ID supplied by the user. " +
-      "Before calling this tool, ask the user for the recipient's numeric Telegram user/chat ID " +
-      "unless it was already explicitly provided. Never guess or invent an ID. " +
-      "The chat must have started a conversation with this bot. Only send messages the user explicitly requests. " +
-      "Omit parse_mode for plain text. If parse_mode is HTML, provide valid Telegram-supported HTML. For callback buttons handled by an MCP client, use callback_data beginning with mcp:; only those routing values are exposed to MCP for 24 hours.",
+    description: "Send a Telegram message. When chat_id is omitted, the server uses the registered admin's private chat. Provide a numeric chat_id only when the user explicitly selects another recipient, group or channel. Only send messages the user explicitly requests. Omit parse_mode for plain text; use valid Telegram HTML when parse_mode is HTML. For MCP callback buttons, use callback_data beginning with mcp:.",
     inputSchema: z.object({
-      chat_id: chatIdSchema,
+      chat_id: chatIdSchema.optional(),
       text: z.string().min(1).max(4096),
       parse_mode: z.enum(["HTML"]).optional(),
       ...threadOptions,
@@ -497,7 +530,9 @@ export const TOOL_DEFS = [
     async handler(env, auth, args, fetchFn, context = {}) {
       const validationError = validateTelegramText(args.text);
       if (validationError) return errorResult(validationError);
-      const payload = appendMessageOptions({ chat_id: args.chat_id, text: args.text }, args);
+      const destination = await resolveDestinationChatId(env.DB, args.chat_id);
+      if (destination.error) return errorResult(destination.error);
+      const payload = appendMessageOptions({ chat_id: destination.chatId, text: args.text }, args);
       if (args.parse_mode) payload.parse_mode = args.parse_mode;
       return createReviewResult(env, auth, context, "send_message", "telegram:send",
         { method: "sendMessage", payload },
@@ -514,10 +549,9 @@ export const TOOL_DEFS = [
       "The html field must use Telegram's documented Rich HTML tags; browser HTML, CSS, and " +
       "JavaScript are not supported. Set is_rtl=true for right-to-left content such as Persian. " +
       "The rich message limit is 32768 Unicode code points. Media items accept a Telegram file_id or a bounded base64 upload; upload bytes are retained only in the 20-minute browser review request and sent only after approval. " +
-      "Before calling this tool, ask for the numeric recipient chat ID unless it was explicitly " +
-      "provided. Never guess or invent an ID. Only send messages the user explicitly requests.",
+      "When chat_id is omitted, the server uses the registered admin private chat. Supply a numeric chat_id only when the user explicitly selects another recipient, group or channel. Only send messages the user explicitly requests.",
     inputSchema: z.object({
-      chat_id: chatIdSchema,
+      chat_id: chatIdSchema.optional(),
       html: z.string().min(1).max(65536),
       is_rtl: z.boolean().optional(),
       skip_entity_detection: z.boolean().optional(),
@@ -554,6 +588,8 @@ export const TOOL_DEFS = [
     async handler(env, auth, args, fetchFn, context = {}) {
       const validationError = validateRichMessageHtml(args.html);
       if (validationError) return errorResult(validationError);
+      const destination = await resolveDestinationChatId(env.DB, args.chat_id);
+      if (destination.error) return errorResult(destination.error);
       const richMessage = { html: args.html };
       if (args.is_rtl !== undefined) richMessage.is_rtl = args.is_rtl;
       if (args.skip_entity_detection !== undefined) richMessage.skip_entity_detection = args.skip_entity_detection;
@@ -605,7 +641,7 @@ export const TOOL_DEFS = [
       return createReviewResult(env, auth, context, "send_rich_message", "telegram:send",
         {
           method: "sendRichMessage",
-          payload: { chat_id: args.chat_id, rich_message: richMessage },
+          payload: { chat_id: destination.chatId, rich_message: richMessage },
           ...(uploads.length ? { uploads } : {}),
         },
         { kind: "rich", html: args.html, media: previewMedia });
@@ -614,7 +650,7 @@ export const TOOL_DEFS = [
   {
     name: "send_photo",
     scope: "telegram:send",
-    description: "Send a photo by Telegram file_id to a numeric chat ID (sendPhoto). URLs are not accepted. Only send media the user explicitly requests.",
+    description: "Send a photo by Telegram file_id to a Telegram chat (the registered admin private chat is the default) (sendPhoto). URLs are not accepted. Only send media the user explicitly requests.",
     inputSchema: mediaInputSchema("photo"),
     async handler(env, auth, args, fetchFn, context = {}) {
       return sendMedia(env, auth, {
@@ -626,7 +662,7 @@ export const TOOL_DEFS = [
   {
     name: "send_video",
     scope: "telegram:send",
-    description: "Send a video by Telegram file_id to a numeric chat ID (sendVideo). URLs are not accepted. Only send media the user explicitly requests.",
+    description: "Send a video by Telegram file_id to a Telegram chat (the registered admin private chat is the default) (sendVideo). URLs are not accepted. Only send media the user explicitly requests.",
     inputSchema: mediaInputSchema("video"),
     async handler(env, auth, args, fetchFn, context = {}) {
       return sendMedia(env, auth, {
@@ -638,7 +674,7 @@ export const TOOL_DEFS = [
   {
     name: "send_document",
     scope: "telegram:send",
-    description: "Send a document by Telegram file_id to a numeric chat ID (sendDocument). URLs are not accepted. Only send files the user explicitly requests.",
+    description: "Send a document by Telegram file_id to a Telegram chat (the registered admin private chat is the default) (sendDocument). URLs are not accepted. Only send files the user explicitly requests.",
     inputSchema: mediaInputSchema("document"),
     async handler(env, auth, args, fetchFn, context = {}) {
       return sendMedia(env, auth, {
@@ -650,16 +686,18 @@ export const TOOL_DEFS = [
   {
     name: "send_location",
     scope: "telegram:send",
-    description: "Send a location to a numeric chat ID (sendLocation). Latitude must be between -90 and 90, longitude between -180 and 180.",
+    description: "Send a location. If chat_id is omitted, the registered admin private chat is the default. Latitude must be between -90 and 90; longitude between -180 and 180.",
     inputSchema: z.object({
-      chat_id: chatIdSchema,
+      chat_id: chatIdSchema.optional(),
       latitude: z.number().min(-90).max(90),
       longitude: z.number().min(-180).max(180),
       ...threadOptions,
     }),
     async handler(env, auth, args, fetchFn, context = {}) {
+      const destination = await resolveDestinationChatId(env.DB, args.chat_id);
+      if (destination.error) return errorResult(destination.error);
       const payload = {
-        chat_id: args.chat_id, latitude: args.latitude, longitude: args.longitude,
+        chat_id: destination.chatId, latitude: args.latitude, longitude: args.longitude,
         ...Object.fromEntries(["message_thread_id", "reply_parameters", "reply_markup"].filter((key) => args[key] !== undefined).map((key) => [key, args[key]])),
       };
       return createReviewResult(env, auth, context, "send_location", "telegram:send",
@@ -670,16 +708,18 @@ export const TOOL_DEFS = [
   {
     name: "send_poll",
     scope: "telegram:send",
-    description: "Send a poll to a numeric chat ID (sendPoll). The question is 1-300 characters; provide 2-10 options of 1-100 characters each.",
+    description: "Send a poll. If chat_id is omitted, the registered admin private chat is the default. The question is 1-300 characters; provide 2-10 options of 1-100 characters each.",
     inputSchema: z.object({
-      chat_id: chatIdSchema,
+      chat_id: chatIdSchema.optional(),
       question: z.string().min(1).max(300),
       options: z.array(z.string().min(1).max(100)).min(2).max(10),
       ...threadOptions,
     }),
     async handler(env, auth, args, fetchFn, context = {}) {
+      const destination = await resolveDestinationChatId(env.DB, args.chat_id);
+      if (destination.error) return errorResult(destination.error);
       const payload = {
-        chat_id: args.chat_id, question: args.question, options: args.options,
+        chat_id: destination.chatId, question: args.question, options: args.options,
         ...Object.fromEntries(["message_thread_id", "reply_parameters", "reply_markup"].filter((key) => args[key] !== undefined).map((key) => [key, args[key]])),
       };
       return createReviewResult(env, auth, context, "send_poll", "telegram:send",
@@ -690,9 +730,9 @@ export const TOOL_DEFS = [
   {
     name: "forward_message",
     scope: "telegram:send",
-    description: "Forward a message from one chat to another by numeric chat IDs (forwardMessage). Both IDs must be explicitly provided.",
+    description: "Forward an archived message. from_chat_id and message_id identify the source and remain required; destination chat_id may be omitted to use the registered admin private chat.",
     inputSchema: z.object({
-      chat_id: chatIdSchema,
+      chat_id: chatIdSchema.optional(),
       from_chat_id: chatIdSchema,
       message_id: z.number().int().positive(),
       message_thread_id: z.number().int().positive().optional(),
@@ -701,8 +741,10 @@ export const TOOL_DEFS = [
       const original = await getTelegramMessage(env.DB,args.from_chat_id,args.message_id);
       if (!original) return errorResult("The source message is not in the local archive, so a safe forwarding preview cannot be generated.");
       const preview = archivedPreview(original);
+      const destination = await resolveDestinationChatId(env.DB, args.chat_id);
+      if (destination.error) return errorResult(destination.error);
       return createReviewResult(env,auth,context,"forward_message","telegram:send",
-        {method:"forwardMessage",payload:args},
+        {method:"forwardMessage",payload:{ ...args, chat_id: destination.chatId }},
         {...preview,text:"Forward from "+args.from_chat_id+"\n"+preview.text});
     },
   },
@@ -713,6 +755,8 @@ export const TOOL_DEFS = [
   ).map((tool) => ({ ...tool, handler: async (env, auth, args, fetchFn, context = {}) => {
     const field = tool.name.slice(5);
     const method = "send" + field[0].toUpperCase() + field.slice(1);
+    const destination = await resolveDestinationChatId(env.DB, args.chat_id);
+    if (destination.error) return errorResult(destination.error);
     if (args.content_base64 !== undefined) {
       try { decodeBase64Upload(args.content_base64); }
       catch (error) { return errorResult(error.message); }
@@ -720,7 +764,7 @@ export const TOOL_DEFS = [
         field, filename: args.filename, content_type: args.content_type,
         content_base64: args.content_base64,
       };
-      const payload = appendMessageOptions({ chat_id: args.chat_id, [field]: "attach://" + field }, args);
+      const payload = appendMessageOptions({ chat_id: destination.chatId, [field]: "attach://" + field }, args);
       if (args.caption) payload.caption = args.caption;
       return createReviewResult(env, auth, context, tool.name, "telegram:send",
         { method, payload, uploads: [upload] },
@@ -733,7 +777,7 @@ export const TOOL_DEFS = [
     const mediaId = args[field] ?? args.file_id;
     const fileError = validateFileId(mediaId);
     if (fileError) return errorResult(fileError);
-    const payload = appendMessageOptions({ chat_id: args.chat_id, [field]: mediaId }, args);
+    const payload = appendMessageOptions({ chat_id: destination.chatId, [field]: mediaId }, args);
     if (args.caption) payload.caption = args.caption;
     return createReviewResult(env, auth, context, tool.name, "telegram:send",
       { method, payload },
@@ -744,7 +788,7 @@ export const TOOL_DEFS = [
     scope: "telegram:send",
     description: "Send an album of 2-10 existing Telegram file_ids. Each item must be photo, video, document or audio; document/audio albums must contain only that same type. Uploads and URLs are not accepted in albums.",
     inputSchema: z.object({
-      chat_id: chatIdSchema,
+      chat_id: chatIdSchema.optional(),
       media: z.array(z.object({
         type: z.enum(["photo", "video", "document", "audio"]),
         media: z.string().min(1).max(1024),
@@ -766,7 +810,9 @@ export const TOOL_DEFS = [
           if (captionError) return errorResult(captionError);
         }
       }
-      const payload = appendMessageOptions({ chat_id: args.chat_id, media: args.media }, args);
+      const destination = await resolveDestinationChatId(env.DB, args.chat_id);
+      if (destination.error) return errorResult(destination.error);
+      const payload = appendMessageOptions({ chat_id: destination.chatId, media: args.media }, args);
       return createReviewResult(env, auth, context, "send_media_group", "telegram:send",
         { method: "sendMediaGroup", payload },
         { kind: "text", text: "پیش‌نمایش آلبوم", media: args.media.map((item) => ({ type: item.type, file_id: item.media, label: item.caption ?? "" })), ...(args.reply_markup !== undefined ? { reply_markup: args.reply_markup } : {}) });
@@ -775,9 +821,9 @@ export const TOOL_DEFS = [
   {
     name: "copy_message",
     scope: "telegram:send",
-    description: "Copy a message from one chat to another without the forward attribution. Both numeric chat IDs and the source message ID must be explicitly provided.",
+    description: "Copy an archived message without forward attribution. from_chat_id and message_id identify the source and remain required; destination chat_id may be omitted to use the registered admin private chat.",
     inputSchema: z.object({
-      chat_id: chatIdSchema, from_chat_id: chatIdSchema,
+      chat_id: chatIdSchema.optional(), from_chat_id: chatIdSchema,
       message_id: z.number().int().positive(),
       caption: z.string().max(1024).optional(),
       parse_mode: z.enum(["HTML"]).optional(),
@@ -787,8 +833,10 @@ export const TOOL_DEFS = [
       const original = await getTelegramMessage(env.DB,args.from_chat_id,args.message_id);
       if (!original) return errorResult("The source message is not in the local archive, so a safe copy preview cannot be generated.");
       const preview = archivedPreview(original);
+      const destination = await resolveDestinationChatId(env.DB, args.chat_id);
+      if (destination.error) return errorResult(destination.error);
       return createReviewResult(env,auth,context,"copy_message","telegram:send",
-        {method:"copyMessage",payload:args},
+        {method:"copyMessage",payload:{ ...args, chat_id: destination.chatId }},
         {...preview,text:args.caption??preview.text});
     },
   },
@@ -908,7 +956,7 @@ export const TOOL_DEFS = [
     scope: "telegram:send",
     description: "Upload a new document using base64 content and multipart/form-data. Maximum 8 MiB. The bytes are stored temporarily in the D1 review record during the 20-minute approval window and are sent to Telegram only after browser approval; expired review rows are removed by scheduled cleanup.",
     inputSchema: z.object({
-      chat_id: chatIdSchema,
+      chat_id: chatIdSchema.optional(),
       filename: z.string().min(1).max(128).regex(/^[A-Za-z0-9._ -]+$/u),
       content_base64: uploadBase64Schema,
       content_type: z.string().max(100).optional(),
@@ -920,7 +968,9 @@ export const TOOL_DEFS = [
     async handler(env, auth, args, fetchFn, context = {}) {
       try { decodeBase64Upload(args.content_base64); }
       catch (error) { return errorResult(error.message); }
-      const fields = { chat_id: args.chat_id };
+      const destination = await resolveDestinationChatId(env.DB, args.chat_id);
+      if (destination.error) return errorResult(destination.error);
+      const fields = { chat_id: destination.chatId };
       for (const key of ["caption", "message_thread_id", "reply_parameters", "reply_markup"]) {
         if (args[key] !== undefined) fields[key] = args[key];
       }

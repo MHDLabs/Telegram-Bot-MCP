@@ -12,7 +12,7 @@ This document separates (1) capabilities implemented by this MCP server, (2) Ric
 - send_media_group: album of 2-10 existing photo/video/document/audio file IDs; no URL/upload path.
 - upload_document: multipart upload from base64 bytes, maximum 8 MiB.
 - send_location and send_poll: current narrow typed schemas only.
-- forward_message and copy_message: explicit source/destination IDs and one message ID.
+- forward_message and copy_message: explicit from_chat_id/message_id source identifiers; destination chat_id may be omitted to use the registered admin private chat or supplied explicitly when the user selects another target.
 - edit_message_text, edit_message_caption, edit_message_reply_markup: archived bot messages only, preview/review and explicit confirmation.
 - delete_message, pin_message and unpin_message: typed single-message operations; confirmation and Telegram permissions apply.
 - list_observed_callback_queries / answer_callback_query: MCP-namespaced callback telemetry and acknowledgement.

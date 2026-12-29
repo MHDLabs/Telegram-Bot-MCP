@@ -45,13 +45,12 @@ arguments. Without it, the call fails and nothing is sent or changed.
 | `send_media_group` | `sendMediaGroup` | Album of 2–10 existing photo/video/document/audio file IDs. Document and audio albums must be homogeneous. |
 | `send_location` | `sendLocation` | Latitude/longitude; supports forum topic and reply parameters. |
 | `send_poll` | `sendPoll` | Poll with 2–10 options; supports forum topic and reply parameters. |
-| `forward_message` | `forwardMessage` | Forward an existing message between explicit numeric chat IDs. |
+| `forward_message` | `forwardMessage` | Forward an archived message; source IDs remain explicit while destination defaults to the registered admin private chat. |
 | `copy_message` | `copyMessage` | Copy an existing message without forward attribution. |
 | `answer_callback_query` | `answerCallbackQuery` | Acknowledge a callback query, optionally showing a short notification or alert. |
 | `upload_document` | `sendDocument` multipart | Upload base64 content as a document; maximum decoded size 8 MiB. Bytes are held in temporary D1 chunks while review is pending, then deleted on a final decision or scheduled expiry cleanup. |
 
-All send tools require explicit user intent and an explicit destination. Never
-guess numeric chat IDs. A bot cannot initiate a private conversation with a
+All send tools require explicit user intent. If chat_id is omitted, the server resolves the registered admin's private chat as the default destination. Use get_admin_info to inspect the registered admin; the admin must first start the bot privately with /start. Supply an explicit numeric chat_id only when the user chooses another recipient, group or channel. Never guess or invent chat IDs. A bot cannot initiate a private conversation with a
 user who has not started it.
 
 ## Manage tools — scope `telegram:manage`, `confirm: true` required
@@ -123,6 +122,7 @@ The runtime tool descriptions include the corresponding operating instructions. 
 | Tool | Arguments | Behavior / output |
 |---|---|---|
 | get_bot_info | None | getMe identity metadata. |
+| get_admin_info | None | Registered Telegram admin user_id/chat_id and default private destination; read-only. |
 | get_webhook_info | None | Safe webhook status, pending count and last error metadata; never exposes webhook URL/secret. |
 | get_chat_info | chat_id: numeric ID or public @username | getChat metadata. Does not resolve arbitrary private user usernames. |
 | list_archived_messages | chat_id required; limit 1-100 default 50; offset 0-10000 default 0 | Chat-scoped archive page with has_more and next_offset. 30-day local coverage only. |
@@ -142,22 +142,22 @@ The runtime tool descriptions include the corresponding operating instructions. 
 
 | Tool | Arguments | Constraints |
 |---|---|---|
-| send_message | chat_id; text 1-4096; optional parse_mode='HTML'; optional message_thread_id; reply_parameters; reply_markup | Plain text by default. reply_parameters: positive message_id, optional chat_id, allow_sending_without_reply, quote max 1024, quote_parse_mode='HTML', quote_position >=0. |
-| send_rich_message | chat_id; html; is_rtl; skip_entity_detection; media[] | HTML max 32768 Unicode code points; media max 10 unique IDs, types photo/video/document/audio/animation/voice; exactly one file_id or content_base64; upload requires filename/content_type; max 8 MiB total. See RICH-MESSAGES.md. |
-| send_photo | chat_id; exactly one photo or file_id; optional caption max 1024; thread/reply/reply_markup | Existing reusable file_id only. |
-| send_video | chat_id; exactly one video or file_id; optional caption max 1024; thread/reply/reply_markup | Existing reusable file_id only; no base64 upload. |
-| send_document | chat_id; exactly one document or file_id; optional caption max 1024; thread/reply/reply_markup | Existing reusable file_id only; use upload_document for new bytes. |
-| send_audio | chat_id; exactly one audio or file_id; optional caption max 1024; thread/reply/reply_markup | Existing reusable file_id only; no upload. |
-| send_voice | chat_id; exactly one voice or file_id; optional caption max 1024; thread/reply/reply_markup | Existing reusable file_id only; no upload. |
-| send_animation | chat_id; exactly one animation/file_id/content_base64; upload filename + content_type; optional caption/thread/reply/reply_markup | Upload content_type image/gif or video/mp4; shared decoded max 8 MiB. |
-| send_sticker | chat_id; exactly one sticker/file_id/content_base64; upload filename + content_type; thread/reply/reply_markup | No caption. Upload content_type image/webp, application/x-tgsticker or video/webm; max 8 MiB. |
-| send_media_group | chat_id; media array 2-10 of type photo/video/document/audio and reusable media file_id; optional caption max 1024 and parse_mode='HTML' per item; optional message_thread_id/reply_parameters | No URL or upload path; document/audio groups must be homogeneous. |
-| send_location | chat_id; latitude -90..90; longitude -180..180; optional thread/reply/reply_markup | Use grounded coordinates only. |
-| send_poll | chat_id; question 1-300; 2-10 options of 1-100 each; optional thread/reply/reply_markup | Basic poll schema only. |
-| forward_message | destination chat_id; source from_chat_id; positive message_id; optional destination message_thread_id | Keeps forward attribution. |
-| copy_message | destination chat_id; source from_chat_id; positive message_id; optional caption max 1024, parse_mode='HTML', message_thread_id | Copies without forward attribution. |
+| send_message | optional chat_id; text 1-4096; optional parse_mode='HTML'; optional message_thread_id; reply_parameters; reply_markup | Plain text by default. reply_parameters: positive message_id, optional chat_id, allow_sending_without_reply, quote max 1024, quote_parse_mode='HTML', quote_position >=0. |
+| send_rich_message | optional chat_id; html; is_rtl; skip_entity_detection; media[] | HTML max 32768 Unicode code points; media max 10 unique IDs, types photo/video/document/audio/animation/voice; exactly one file_id or content_base64; upload requires filename/content_type; max 8 MiB total. See RICH-MESSAGES.md. |
+| send_photo | optional chat_id; exactly one photo or file_id; optional caption max 1024; thread/reply/reply_markup | Existing reusable file_id only. |
+| send_video | optional chat_id; exactly one video or file_id; optional caption max 1024; thread/reply/reply_markup | Existing reusable file_id only; no base64 upload. |
+| send_document | optional chat_id; exactly one document or file_id; optional caption max 1024; thread/reply/reply_markup | Existing reusable file_id only; use upload_document for new bytes. |
+| send_audio | optional chat_id; exactly one audio or file_id; optional caption max 1024; thread/reply/reply_markup | Existing reusable file_id only; no upload. |
+| send_voice | optional chat_id; exactly one voice or file_id; optional caption max 1024; thread/reply/reply_markup | Existing reusable file_id only; no upload. |
+| send_animation | optional chat_id; exactly one animation/file_id/content_base64; upload filename + content_type; optional caption/thread/reply/reply_markup | Upload content_type image/gif or video/mp4; shared decoded max 8 MiB. |
+| send_sticker | optional chat_id; exactly one sticker/file_id/content_base64; upload filename + content_type; thread/reply/reply_markup | No caption. Upload content_type image/webp, application/x-tgsticker or video/webm; max 8 MiB. |
+| send_media_group | optional chat_id; media array 2-10 of type photo/video/document/audio and reusable media file_id; optional caption max 1024 and parse_mode='HTML' per item; optional message_thread_id/reply_parameters | No URL or upload path; document/audio groups must be homogeneous. |
+| send_location | optional chat_id; latitude -90..90; longitude -180..180; optional thread/reply/reply_markup | Use grounded coordinates only. |
+| send_poll | optional chat_id; question 1-300; 2-10 options of 1-100 each; optional thread/reply/reply_markup | Basic poll schema only. |
+| forward_message | optional destination chat_id; source from_chat_id; positive message_id; optional destination message_thread_id | Keeps forward attribution. |
+| copy_message | optional destination chat_id; source from_chat_id; positive message_id; optional caption max 1024, parse_mode='HTML', message_thread_id | Copies without forward attribution. |
 | answer_callback_query | callback_query_id; optional text max 200; show_alert; cache_time 0-86400 | Acknowledges MCP-namespaced callback; does not execute associated business action. |
-| upload_document | chat_id; filename; content_base64; optional content_type/caption/thread/reply/reply_markup | Filename 1-128 ASCII letters/digits/dot/underscore/space/hyphen; decoded max 8 MiB; multipart sendDocument after review. |
+| upload_document | optional chat_id; filename; content_base64; optional content_type/caption/thread/reply/reply_markup | Filename 1-128 ASCII letters/digits/dot/underscore/space/hyphen; decoded max 8 MiB; multipart sendDocument after review. |
 
 Common thread/reply fields where shown:
 - message_thread_id: optional positive forum/private-topic integer.

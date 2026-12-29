@@ -351,10 +351,10 @@ async function main() {
       jsonrpc: "2.0", id: 2, method: "tools/list", params: {},
     });
     const toolNames = (listed.data?.result?.tools ?? []).map((tool) => tool.name);
-    check("13 tools/list returns 39 tools", toolNames.length === 39,
+    check("13 tools/list returns 40 tools", toolNames.length === 40,
       "got " + toolNames.length + ": " + toolNames.join(","));
-    check("13a tools/list includes unpin_message and list_archived_messages",
-      toolNames.includes("unpin_message") && toolNames.includes("list_archived_messages"));
+    check("13a tools/list includes admin identity and archive tools",
+      toolNames.includes("get_admin_info") && toolNames.includes("unpin_message") && toolNames.includes("list_archived_messages"));
 
     // 14. Tool call through the real MCP transport.
     const telegramCallsBeforeReview = telegramCalls.length;

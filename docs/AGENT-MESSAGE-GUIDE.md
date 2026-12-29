@@ -22,7 +22,7 @@ Do not choose Rich Message solely because a message is long. Choose it when nati
 
 ## 2. Destination and consent rules
 
-- All send tools require a numeric chat_id. Use the user's explicit value or a reliable tool result. Never infer it from a display name, phone number, username guess or message content.
+- Call get_admin_info to identify the registered admin and check the default destination. When the user has not selected another recipient, omit chat_id: the server resolves the admin's private chat. If the user explicitly chooses a different recipient, group or channel, provide that destination's numeric chat_id. Never infer or invent an ID from a display name, phone number, username guess or message content. If no admin is registered, ask the owner to start the bot privately with /start before relying on the default.
 - get_chat_info may accept a public @username for metadata. resolve_username_to_id supports public channels/supergroups and exact previously observed usernames; it cannot resolve arbitrary private user usernames.
 - A bot ordinarily cannot initiate a private conversation with a user who has not started the bot.
 - The user must explicitly request the external send. A draft, preview request, analysis or quoted text is not consent to send.
@@ -31,7 +31,7 @@ Do not choose Rich Message solely because a message is long. Choose it when nati
 
 ## 3. Message flow and browser review
 
-Most send tools and the three message-edit tools create a browser review request rather than immediately calling Telegram. Their successful first response contains review_url, expires_at, action and status=pending_approval.
+Most send tools and the three message-edit tools create a browser review request rather than immediately calling Telegram. Their successful first response contains review_url, expires_at, action and status=pending_approval. The review payload already contains the server-resolved final chat_id, including the admin default when chat_id was omitted.
 
 1. Explain that this is a pending review, not a sent message.
 2. Present the exact review URL to the user.

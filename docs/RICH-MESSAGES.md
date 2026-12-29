@@ -15,7 +15,7 @@ Use send_rich_message. The project calls sendRichMessage and sends the html repr
 
 | Field | Required | Meaning |
 |---|---:|---|
-| chat_id | Yes | Numeric Telegram chat/user ID as a string. This MCP tool deliberately does not accept a username here. |
+| chat_id | No | Optional numeric Telegram chat/user ID. When omitted, the server uses the registered admin's private chat. Use an explicit numeric ID only when the user chooses another recipient, group or channel; usernames are not accepted here. |
 | html | Yes | Telegram Rich HTML. Runtime maximum: 32,768 Unicode code points. |
 | is_rtl | No | Boolean. Set true for Persian, Arabic, Hebrew and other right-to-left layouts. |
 | skip_entity_detection | No | Boolean. When true, suppresses automatic detection of URLs, emails, usernames, hashtags, cashtags, bot commands and phone numbers. |
@@ -23,7 +23,7 @@ Use send_rich_message. The project calls sendRichMessage and sends the html repr
 
 Important distinction: Telegram's upstream InputRichMessage also supports markdown and blocks, but this MCP currently exposes only html. Do not send markdown, blocks, parse_mode, reply_markup, message_thread_id or reply_parameters to send_rich_message; they are not in its schema.
 
-A successful initial tool call creates a browser review request. It returns status=pending_approval, review_url and expires_at. That is not delivery. Telegram receives the original message only after the user approves the review page. Pending review URLs expire after 20 minutes.
+When chat_id is omitted, the server resolves the registered admin's private chat before creating the browser review, so the review shows the final numeric destination. get_admin_info is available to identify the registered admin. A successful initial tool call creates a browser review request. It returns status=pending_approval, review_url and expires_at. That is not delivery. Telegram receives the original message only after the user approves the review page. Pending review URLs expire after 20 minutes.
 
 ## 2. Inline text tags
 

@@ -58,8 +58,14 @@ async function seedArchivedMessage(env, chatId = "456", messageId = 10) {
 }
 
 
-test("the tool set has 39 typed tools with declared scopes", () => {
-  assert.equal(TOOL_DEFS.length, 39);
+async function seedTelegramAdmin(env, chatId = "777", userId = "888") {
+  await env.DB.prepare(
+    "INSERT INTO telegram_admin (id, chat_id, user_id, created_at) VALUES (1, ?, ?, ?)",
+  ).bind(String(chatId), String(userId), Math.floor(Date.now() / 1000)).run();
+}
+
+test("the tool set has 40 typed tools with declared scopes", () => {
+  assert.equal(TOOL_DEFS.length, 40);
   const names = new Set(TOOL_DEFS.map((d) => d.name));
   for (const expected of [
     "get_bot_info", "get_webhook_info", "get_chat_info",
@@ -77,10 +83,10 @@ test("the tool set has 39 typed tools with declared scopes", () => {
   assert.ok(TOOL_DEFS.every((d) => d.scope && d.inputSchema));
 });
 
-test("all 39 tools have self-contained runtime guidance", () => {
-  assert.equal(TOOL_DEFS.length, 39);
+test("all 40 tools have self-contained runtime guidance", () => {
+  assert.equal(TOOL_DEFS.length, 40);
   const names = TOOL_DEFS.map((def) => def.name);
-  assert.equal(new Set(names).size, 39);
+  assert.equal(new Set(names).size, 40);
   assert.deepEqual(Object.keys(TOOL_GUIDANCE).sort(), [...names].sort());
   for (const def of TOOL_DEFS) {
     assert.ok(TOOL_GUIDANCE[def.name].length >= 80, "missing or short guidance for " + def.name);
@@ -90,6 +96,85 @@ test("all 39 tools have self-contained runtime guidance", () => {
   assert.match(TOOL_GUIDANCE.send_rich_message, /8 MiB/u);
   assert.match(TOOL_GUIDANCE.send_animation, /content_base64/u);
   assert.match(TOOL_GUIDANCE.send_video, /file_id-only and has no base64 upload path/u);
+});
+
+
+test("get_admin_info reports configured and unconfigured admin state without Telegram requests", async () => {
+  clearRateLimits();
+  const env = await testEnv();
+  const calls = [];
+  const empty = await executeTool("get_admin_info", env, readAuth, {}, telegramStub(calls));
+  assert.equal(empty.isError, undefined, empty.content?.[0]?.text);
+  assert.deepEqual(JSON.parse(empty.content[0].text), {
+    configured: false, admin: null, default_destination: null,
+  });
+  await seedTelegramAdmin(env, "777", "888");
+  const present = await executeTool("get_admin_info", env, readAuth, {}, telegramStub(calls));
+  assert.equal(present.isError, undefined, present.content?.[0]?.text);
+  assert.deepEqual(JSON.parse(present.content[0].text), {
+    configured: true,
+    admin: { user_id: "888", chat_id: "777" },
+    default_destination: { chat_id: "777", type: "private" },
+  });
+  assert.equal(calls.length, 0);
+  env.DB.close();
+});
+
+test("all 15 outbound tools default to the registered admin private chat and preserve browser review", async () => {
+  clearRateLimits();
+  const env = await testEnv();
+  await seedTelegramAdmin(env, "777", "888");
+  await seedArchivedMessage(env, "456", 10);
+  const calls = [];
+  const cases = [
+    ["send_message", { text: "Hello" }, "sendMessage"],
+    ["send_rich_message", { html: "<p>Hello</p>" }, "sendRichMessage"],
+    ["send_photo", { photo: "telegram-photo-file-id-0001" }, "sendPhoto"],
+    ["send_video", { video: "telegram-video-file-id-0001" }, "sendVideo"],
+    ["send_document", { document: "telegram-document-file-id-0001" }, "sendDocument"],
+    ["send_audio", { audio: "telegram-audio-file-id-0001" }, "sendAudio"],
+    ["send_voice", { voice: "telegram-voice-file-id-0001" }, "sendVoice"],
+    ["send_animation", { animation: "telegram-animation-file-id-0001" }, "sendAnimation"],
+    ["send_sticker", { sticker: "telegram-sticker-file-id-0001" }, "sendSticker"],
+    ["send_media_group", { media: [
+      { type: "photo", media: "telegram-album-photo-0001" },
+      { type: "photo", media: "telegram-album-photo-0002" },
+    ] }, "sendMediaGroup"],
+    ["send_location", { latitude: 35.7, longitude: 51.4 }, "sendLocation"],
+    ["send_poll", { question: "Choose?", options: ["A", "B"] }, "sendPoll"],
+    ["forward_message", { from_chat_id: "456", message_id: 10 }, "forwardMessage"],
+    ["copy_message", { from_chat_id: "456", message_id: 10 }, "copyMessage"],
+    ["upload_document", { filename: "note.txt", content_base64: "aGVsbG8=" }, "sendDocument"],
+  ];
+  for (const [tool, args, method] of cases) {
+    const result = await executeTool(tool, env, sendAuth, args, telegramStub(calls), reviewContext);
+    const { payload, review } = await readReview(env, result);
+    assert.equal(review.status, "pending_approval", tool);
+    assert.equal(payload.telegram.method, method, tool);
+    assert.equal(payload.telegram.payload.chat_id, "777", tool + " destination");
+  }
+  const explicit = await executeTool("send_message", env, sendAuth, {
+    chat_id: "999", text: "Explicit recipient",
+  }, telegramStub(calls), reviewContext);
+  const explicitReview = await readReview(env, explicit);
+  assert.equal(explicitReview.payload.telegram.payload.chat_id, "999");
+  assert.equal(calls.length, 0);
+  env.DB.close();
+});
+
+test("omitted destination fails without a registered admin and creates no review", async () => {
+  clearRateLimits();
+  const env = await testEnv();
+  const calls = [];
+  const result = await executeTool("send_message", env, sendAuth, {
+    text: "No configured destination",
+  }, telegramStub(calls), reviewContext);
+  assert.equal(result.isError, true);
+  assert.match(result.content[0].text, /No Telegram admin is configured/u);
+  const reviews = await env.DB.prepare("SELECT COUNT(*) AS total FROM message_review_requests").first();
+  assert.equal(reviews.total, 0);
+  assert.equal(calls.length, 0);
+  env.DB.close();
 });
 
 test("list_archived_messages returns bounded chat-scoped pages from the 30-day archive", async () => {
