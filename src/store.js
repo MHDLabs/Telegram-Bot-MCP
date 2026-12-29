@@ -77,6 +77,12 @@ export async function createTelegramMenuAction(db, { id, action, target, created
   ).bind(id, action, target ?? null, createdAt, expiresAt).run();
 }
 
+export async function deleteMessageReviewMenuActions(db, tokenHash) {
+  await db.prepare(
+    "DELETE FROM telegram_menu_actions WHERE target = ? AND action IN ('message_review_approve', 'message_review_reject', 'message_review_changes')",
+  ).bind(tokenHash).run();
+}
+
 export async function getTelegramMenuAction(db, id) {
   return db.prepare("SELECT * FROM telegram_menu_actions WHERE id = ?").bind(id).first();
 }
@@ -662,9 +668,22 @@ export async function getMessageReviewRequest(db, tokenHash, includeUploads = tr
   return { ...row, payload_json: JSON.stringify(payload) };
 }
 
+export async function awaitMessageReviewAdmin(db, tokenHash, feedback, now) {
+  const result = await db.prepare(
+    "UPDATE message_review_requests SET status = 'awaiting_admin', feedback = ? WHERE token_hash = ? AND status = 'pending' AND expires_at > ?",
+  ).bind(feedback || null, tokenHash, now).run();
+  return (result.meta?.changes ?? 0) === 1;
+}
+
+export async function resetMessageReviewAdmin(db, tokenHash) {
+  await db.prepare(
+    "UPDATE message_review_requests SET status = 'pending', feedback = NULL WHERE token_hash = ? AND status = 'awaiting_admin'",
+  ).bind(tokenHash).run();
+}
+
 export async function claimMessageReviewRequest(db, tokenHash, now) {
   const result = await db.prepare(
-    "UPDATE message_review_requests SET status = 'processing', decided_at = ? WHERE token_hash = ? AND status = 'pending' AND expires_at > ?",
+    "UPDATE message_review_requests SET status = 'processing', decided_at = ? WHERE token_hash = ? AND status = 'awaiting_admin' AND expires_at > ?",
   ).bind(now, tokenHash, now).run();
   return (result.meta?.changes ?? 0) === 1;
 }
@@ -672,7 +691,7 @@ export async function claimMessageReviewRequest(db, tokenHash, now) {
 export async function finishMessageReviewRequest(db, tokenHash, status, now, options = {}) {
   const results = await db.batch([
     db.prepare(
-      "UPDATE message_review_requests SET status = ?, decided_at = ?, feedback = ?, result_json = ? WHERE token_hash = ? AND status IN ('pending', 'processing')",
+      "UPDATE message_review_requests SET status = ?, decided_at = ?, feedback = ?, result_json = ? WHERE token_hash = ? AND status IN ('pending', 'awaiting_admin', 'processing')",
     ).bind(status, now, options.feedback ?? null,
       options.result ? JSON.stringify(options.result) : null, tokenHash),
     db.prepare(
@@ -690,7 +709,7 @@ const MESSAGE_REVIEW_PROCESSING_LEASE_SECONDS = 30 * 60;
 export async function cleanupExpiredMessageReviewUploads(db, now) {
   const results = await db.batch([
     db.prepare(
-      "UPDATE message_review_requests SET status = 'expired', decided_at = ? WHERE status = 'pending' AND expires_at <= ?",
+      "UPDATE message_review_requests SET status = 'expired', decided_at = ? WHERE status IN ('pending', 'awaiting_admin') AND expires_at <= ?",
     ).bind(now, now),
     db.prepare(
       "UPDATE message_review_requests SET status = 'failed', decided_at = ?, feedback = " +
@@ -776,7 +795,7 @@ export async function cleanupExpired(db, now) {
     // Pending requests expire at expires_at. Processing requests are handled
     // by cleanupExpiredMessageReviewUploads after their 30-minute lease;
     // never remove an in-flight approval merely because its review URL expired.
-    ["DELETE FROM message_review_requests WHERE (status = 'pending' AND expires_at <= ?) OR (status IN ('approved', 'rejected', 'changes_requested', 'failed', 'expired') AND decided_at < ?)", [now, now - 86400]],
+    ["DELETE FROM message_review_requests WHERE (status IN ('pending', 'awaiting_admin') AND expires_at <= ?) OR (status IN ('approved', 'rejected', 'changes_requested', 'failed', 'expired') AND decided_at < ?)", [now, now - 86400]],
     ["DELETE FROM message_review_upload_chunks WHERE NOT EXISTS (SELECT 1 FROM message_review_requests r WHERE r.token_hash = message_review_upload_chunks.token_hash)", []],
     ["DELETE FROM telegram_message_edit_locks WHERE expires_at <= ?", [now]],
     ["DELETE FROM telegram_messages WHERE expires_at <= ?", [now]],

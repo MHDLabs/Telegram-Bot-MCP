@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../src/index.js";
 import { createMessageReview } from "../src/message-review.js";
+import { handleBotUpdate } from "../src/bot.js";
 import { getTelegramMessage, upsertTelegramMessage, getMessageReviewRequest, cleanupExpired, cleanupExpiredMessageReviewUploads } from "../src/store.js";
 import { sha256Hex } from "../src/crypto.js";
 import { testEnv } from "./helpers.js";
@@ -18,6 +19,9 @@ async function setupGrant(env, revokedAt = null) {
   await env.DB.prepare(
     "INSERT INTO oauth_grants (id, client_id, scopes, resource, consented_at, revoked_at) VALUES (?, ?, ?, ?, ?, ?)",
   ).bind(GRANT_ID, "review-client", "telegram:send telegram:manage", ORIGIN + "/mcp", 1, revokedAt).run();
+  await env.DB.prepare(
+    "INSERT OR REPLACE INTO telegram_admin (id, chat_id, user_id, created_at) VALUES (1, ?, ?, ?)",
+  ).bind("777", "888", Math.floor(Date.now() / 1000)).run();
 }
 
 function tokenFrom(review) {
@@ -47,14 +51,71 @@ async function getReviewPage(env, token) {
 }
 
 async function decide(env, token, decision = "approve", origin = ORIGIN) {
-  return worker.fetch(new Request(ORIGIN + "/review/" + token + "/decision", {
-    method: "POST",
-    headers: {
-      origin,
-      "content-type": "application/json",
-    },
-    body: JSON.stringify({ decision }),
-  }), env, {});
+  const previousFetch = env.__telegramFetch;
+  env.__telegramFetch = async (url, options) => {
+    const method = String(url).split("/").pop();
+    let payload = {};
+    try { payload = JSON.parse(options?.body ?? "{}"); } catch {}
+    const isReviewNotice = method === "sendMessage" &&
+      String(payload.text ?? "").includes("درخواست بررسی عملیات MCP");
+    if (isReviewNotice) {
+      return new Response(JSON.stringify({
+        ok: true, result: { message_id: 900, chat: { id: 777, type: "private" } },
+      }), { headers: { "content-type": "application/json" } });
+    }
+    if (method === "answerCallbackQuery" || method === "editMessageText") {
+      return new Response(JSON.stringify({ ok: true, result: true }), {
+        headers: { "content-type": "application/json" },
+      });
+    }
+    if (previousFetch) return previousFetch(url, options);
+    const result = method === "copyMessage"
+      ? { message_id: 501 }
+      : { message_id: 88, date: 1700000000, chat: { id: Number(payload.chat_id ?? CHAT_ID), type: "private" } };
+    return new Response(JSON.stringify({ ok: true, result }), {
+      headers: { "content-type": "application/json" },
+    });
+  };
+
+  try {
+    const response = await worker.fetch(new Request(ORIGIN + "/review/" + token + "/decision", {
+      method: "POST",
+      headers: { origin, "content-type": "application/json" },
+      body: JSON.stringify({ decision }),
+    }), env, {});
+    if (response.status !== 200) return response;
+
+    const tokenHash = await sha256Hex(token);
+    const selected = await env.DB.prepare(
+      "SELECT id FROM telegram_menu_actions WHERE target = ? AND action = ?",
+    ).bind(tokenHash, "message_review_" + decision).first();
+    if (!selected) return response;
+    await handleBotUpdate(env.DB, env, {
+      callback_query: {
+        id: "review-admin-" + token.slice(0, 12),
+        from: { id: 888 },
+        message: { message_id: 900, chat: { id: 777, type: "private" } },
+        data: "act:" + selected.id,
+      },
+    });
+
+    const row = await getMessageReviewRequest(env.DB, tokenHash, false);
+    const body = {
+      status: row?.status ?? "missing",
+      result: row?.result_json ? JSON.parse(row.result_json) : null,
+    };
+    const statusCode = row?.status === "approved" || row?.status === "rejected" ||
+      row?.status === "changes_requested" ? 200
+      : row?.status === "failed" && /OAuth grant is no longer active/iu.test(String(row.feedback ?? "")) ? 403
+        : row?.status === "failed" && /lock|changed after preview/iu.test(String(row.feedback ?? "")) ? 409
+          : row?.status === "failed" ? 502 : 409;
+    return new Response(JSON.stringify(body), {
+      status: statusCode,
+      headers: { "content-type": "application/json; charset=utf-8" },
+    });
+  } finally {
+    env.__telegramFetch = previousFetch;
+  }
 }
 
 async function seedArchivedMessage(env, text = "متن اصلی", replyMarkup = null) {
@@ -779,5 +840,116 @@ test("upload cleanup expires stale processing leases but preserves active approv
   assert.equal(activeRow.status, "processing");
   assert.equal(staleChunks.count, 0);
   assert.equal(activeChunks.count, 2);
+  env.DB.close();
+});
+
+
+test("browser review token only queues a request; only the registered Telegram admin callback can execute it", async () => {
+  const env = await testEnv();
+  await setupGrant(env);
+  const { token } = await makeReview(env);
+  let deliveries = 0;
+  env.__telegramFetch = async (url, options) => {
+    const method = String(url).split("/").pop();
+    const payload = JSON.parse(options?.body ?? "{}");
+    if (method === "sendPhoto") deliveries += 1;
+    if (method === "answerCallbackQuery" || method === "editMessageText") {
+      return new Response(JSON.stringify({ ok: true, result: true }), {
+        headers: { "content-type": "application/json" },
+      });
+    }
+    return new Response(JSON.stringify({
+      ok: true,
+      result: { message_id: 901, date: 1700000000, chat: { id: Number(payload.chat_id ?? CHAT_ID), type: "private" } },
+    }), { headers: { "content-type": "application/json" } });
+  };
+
+  const queued = await worker.fetch(new Request(
+    ORIGIN + "/review/" + token + "/decision",
+    {
+      method: "POST",
+      headers: { origin: ORIGIN, "content-type": "application/json" },
+      body: JSON.stringify({ decision: "approve" }),
+    },
+  ), env, {});
+  assert.equal(queued.status, 200);
+  assert.equal((await queued.json()).status, "awaiting_admin");
+  const tokenHash = await sha256Hex(token);
+  let row = await getMessageReviewRequest(env.DB, tokenHash, false);
+  assert.equal(row.status, "awaiting_admin");
+  assert.equal(deliveries, 0);
+
+  const adminAction = await env.DB.prepare(
+    "SELECT id FROM telegram_menu_actions WHERE target = ? AND action = 'message_review_approve'",
+  ).bind(tokenHash).first();
+  assert.ok(adminAction);
+
+  await handleBotUpdate(env.DB, env, {
+    callback_query: {
+      id: "untrusted-review-callback",
+      from: { id: 999 },
+      message: { message_id: 901, chat: { id: 777, type: "private" } },
+      data: "act:" + adminAction.id,
+    },
+  });
+  row = await getMessageReviewRequest(env.DB, tokenHash, false);
+  assert.equal(row.status, "awaiting_admin");
+  assert.equal(deliveries, 0);
+
+  await handleBotUpdate(env.DB, env, {
+    callback_query: {
+      id: "trusted-review-callback",
+      from: { id: 888 },
+      message: { message_id: 901, chat: { id: 777, type: "private" } },
+      data: "act:" + adminAction.id,
+    },
+  });
+  row = await getMessageReviewRequest(env.DB, tokenHash, false);
+  assert.equal(row.status, "approved");
+  assert.equal(deliveries, 1);
+  env.DB.close();
+});
+
+test("copyMessage MessageId responses are archived and summarized with the destination chat", async () => {
+  const env = await testEnv();
+  await setupGrant(env);
+  const source = await seedArchivedMessage(env, "Copied source", {
+    inline_keyboard: [[{ text: "Keep callback", callback_data: "mcp:copy:1" }]],
+  });
+  const { token } = await makeReview(env, {
+    action: "copy_message",
+    telegram: {
+      method: "copyMessage",
+      payload: { chat_id: "9001", from_chat_id: CHAT_ID, message_id: 77 },
+      archive_source: { content: source },
+    },
+    preview: { kind: "text", text: "Copied source", reply_markup: source.reply_markup },
+  });
+  let copyCalls = 0;
+  env.__telegramFetch = async (url) => {
+    if (String(url).split("/").pop() === "copyMessage") {
+      copyCalls += 1;
+      return new Response(JSON.stringify({ ok: true, result: { message_id: 501 } }), {
+        headers: { "content-type": "application/json" },
+      });
+    }
+    return new Response(JSON.stringify({ ok: true, result: true }), {
+      headers: { "content-type": "application/json" },
+    });
+  };
+
+  const response = await decide(env, token);
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.status, "approved");
+  assert.deepEqual(body.result, { message_id: 501, chat_id: "9001" });
+  assert.equal(copyCalls, 1);
+  const copied = await getTelegramMessage(env.DB, "9001", 501);
+  assert.ok(copied);
+  assert.equal(copied.text, "Copied source");
+  const copiedContent = JSON.parse(copied.content_json);
+  assert.equal(copiedContent.chat.id, 9001);
+  assert.equal(copiedContent.message_id, 501);
+  assert.equal(copiedContent.reply_markup.inline_keyboard[0][0].callback_data, "mcp:copy:1");
   env.DB.close();
 });

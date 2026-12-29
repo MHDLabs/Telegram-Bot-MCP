@@ -7,6 +7,7 @@ import { testEnv } from "./helpers.js";
 import { isAllowedTelegramMethod } from "../src/telegram.js";
 import { sha256Hex } from "../src/crypto.js";
 import { getMessageReviewRequest, upsertTelegramMessage } from "../src/store.js";
+import { handleMessageReviewAdminDecision } from "../src/message-review.js";
 
 function telegramStub(calls, result = { message_id: 42 }) {
   return async (url, options) => {
@@ -556,15 +557,15 @@ test("copy and edit tools create previews from locally archived messages", async
   assert.equal(editReview.payload.telegram.method, "editMessageCaption");
   assert.equal(editReview.payload.edit.original_caption, "Original caption");
   assert.equal(editReview.payload.edit.new_value, "New caption");
-  const release = await worker.fetch(new Request(
-    reviewContext.origin + "/review/" + editReview.token + "/decision",
-    {
-      method: "POST",
-      headers: { origin: reviewContext.origin, "content-type": "application/json" },
-      body: JSON.stringify({ decision: "reject" }),
-    },
-  ), env, {});
-  assert.equal(release.status, 200);
+  const editTokenHash = await sha256Hex(editReview.token);
+  await seedTelegramAdmin(env, "777", "888");
+  await env.DB.prepare(
+    "UPDATE message_review_requests SET status = 'awaiting_admin' WHERE token_hash = ?",
+  ).bind(editTokenHash).run();
+  const release = await handleMessageReviewAdminDecision(
+    env.DB, env, editTokenHash, "reject", { chatId: "777", userId: "888" },
+  );
+  assert.equal(release.status, "rejected");
 
   const markup = await executeTool("edit_message_reply_markup", env, manageAuth, {
     chat_id: "456", message_id: 10,
@@ -951,4 +952,50 @@ test("list_public_channel_posts passes the bounded preview request through the i
   assert.equal(request.options.redirect, "error");
   assert.equal(request.options.headers.accept, "text/html");
   env.DB.close();
+});
+
+
+test("resolve_username_to_id preserves rate-limit and network errors instead of treating them as not found", async () => {
+  clearRateLimits();
+  const env = await testEnv();
+  const rateLimited = await executeTool("resolve_username_to_id", env, readAuth, {
+    username: "public_name",
+  }, async () => new Response(JSON.stringify({
+    ok: false,
+    description: "Too Many Requests",
+    parameters: { retry_after: 12 },
+  }), { status: 429, headers: { "content-type": "application/json" } }));
+  assert.equal(rateLimited.isError, true);
+  assert.match(rateLimited.content[0].text, /rate limit/i);
+  assert.match(rateLimited.content[0].text, /12 seconds/i);
+
+  const networkFailure = await executeTool("resolve_username_to_id", env, readAuth, {
+    username: "public_name",
+  }, async () => { throw new Error("socket failure"); });
+  assert.equal(networkFailure.isError, true);
+  assert.match(networkFailure.content[0].text, /network error/i);
+
+  const notFound = await executeTool("resolve_username_to_id", env, readAuth, {
+    username: "public_name",
+  }, async () => new Response(JSON.stringify({
+    ok: false,
+    description: "Bad Request: chat not found",
+  }), { status: 400, headers: { "content-type": "application/json" } }));
+  assert.equal(notFound.isError, true);
+  assert.match(notFound.content[0].text, /Not found as a public channel/u);
+  env.DB.close();
+});
+
+test("audio and voice runtime descriptions match their file_id-only schemas", () => {
+  for (const name of ["send_audio", "send_voice"]) {
+    const definition = TOOL_DEFS.find(item => item.name === name);
+    assert.ok(definition);
+    assert.match(definition.description, /file_id only/u);
+    assert.match(definition.description, /does not accept content_base64 uploads/u);
+    assert.doesNotMatch(definition.description, /bounded base64 upload/u);
+  }
+  for (const name of ["send_animation", "send_sticker"]) {
+    const definition = TOOL_DEFS.find(item => item.name === name);
+    assert.match(definition.description, /bounded base64 upload/u);
+  }
 });

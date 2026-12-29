@@ -8,6 +8,11 @@ import {
   finishMessageReviewRequest,
   getGrant,
   getMessageReviewRequest,
+  getTelegramAdmin,
+  createTelegramMenuAction,
+  deleteMessageReviewMenuActions,
+  awaitMessageReviewAdmin,
+  resetMessageReviewAdmin,
   getTelegramMessage,
   recordTelegramMessageVersion,
   releaseMessageEditLock,
@@ -187,6 +192,12 @@ export function messageReviewPage(row, token) {
       : payload.edit ? keyboardPreview(payload.edit.original_reply_markup, "دکمه‌های پیشنهادی") : "") +
     '</div></section>';
   const safeToken = JSON.stringify(token);
+  const decisionControls = row.status === "pending"
+    ? '<label for="feedback" class="meta">توضیح برای مدیر (اختیاری)</label>' +
+      '<textarea id="feedback" maxlength="1000" placeholder="توضیح یا نکته‌ای برای مدیر بنویس…"></textarea>' +
+      '<div class="actions"><button id="approve">درخواست تأیید و اجرا</button>' +
+      '<button id="changes">درخواست تغییر</button><button id="reject">درخواست رد</button></div>'
+    : '<div class="info">درخواست به مدیر ثبت‌شده در تلگرام ارسال شده است. تصمیم نهایی فقط از طریق دکمه‌های گفت‌وگوی خصوصی مدیر ثبت می‌شود.</div>';
   return `<!doctype html>
 <html lang="fa" dir="rtl">
 <head>
@@ -216,11 +227,8 @@ button:disabled{opacity:.55;cursor:wait}#status{margin-top:16px;padding:12px;bor
 <div class="meta">مقصد: <bdi>${escapeHtml(String(target))}</bdi> · شناسهٔ درخواست: <code>${escapeHtml(token.slice(0,8))}…</code></div>
 <div class="chat">${oldCard}${newCard}</div>
 <div class="info">این پیش‌نمایش شبیه‌سازی مرورگری از محتوای پیام است؛ نتیجهٔ نهایی ممکن است به‌دلیل فونت، نسخهٔ کلاینت Telegram، مجوز چت یا محدودیت‌های API کمی متفاوت باشد. هیچ تغییری تا زمان تأیید انجام نمی‌شود.</div>
-<label for="feedback" class="meta">توضیح برای رد یا درخواست تغییر (اختیاری)</label>
-<textarea id="feedback" maxlength="1000" placeholder="تغییر موردنظرت را بنویس…"></textarea>
-<div class="actions">
-<button id="approve">✓ تأیید و اجرا</button><button id="changes">درخواست تغییر</button><button id="reject">رد کردن</button>
-</div><div id="status" role="status" aria-live="polite"></div>
+${decisionControls}
+<div id="status" role="status" aria-live="polite"></div>
 </main>
 <script>
 const token=${safeToken};
@@ -244,9 +252,9 @@ async function decide(decision){
     buttons.forEach(button=>button.disabled=false);
   }
 }
-document.getElementById("approve").addEventListener("click",()=>decide("approve"));
-document.getElementById("reject").addEventListener("click",()=>decide("reject"));
-document.getElementById("changes").addEventListener("click",()=>decide("changes"));
+document.getElementById("approve")?.addEventListener("click",()=>decide("approve"));
+document.getElementById("reject")?.addEventListener("click",()=>decide("reject"));
+document.getElementById("changes")?.addEventListener("click",()=>decide("changes"));
 </script></body></html>`;
 }
 
@@ -292,6 +300,47 @@ function archiveMessage(message) {
   };
 }
 
+async function archiveCopiedMessage(db, payload, result, now) {
+  const telegram = payload?.telegram;
+  const destinationChatId = telegram?.payload?.chat_id;
+  const sourceContent = telegram?.archive_source?.content;
+  const numericDestination = Number(destinationChatId);
+  if (typeof destinationChatId !== "string" ||
+      !/^-?\d{1,20}$/u.test(destinationChatId) ||
+      !Number.isSafeInteger(numericDestination) ||
+      !Number.isInteger(result?.message_id) || result.message_id <= 0 ||
+      !sourceContent || typeof sourceContent !== "object" || Array.isArray(sourceContent)) {
+    throw new Error("Telegram returned MessageId, but the source archive snapshot or destination was invalid.");
+  }
+
+  const content = JSON.parse(JSON.stringify(sourceContent));
+  content.message_id = result.message_id;
+  content.chat = { id: numericDestination, type: null, username: null, title: null };
+  content.date = Number.isInteger(result.date) ? result.date : now;
+  content.edit_date = null;
+  content.from = null;
+  if (Object.hasOwn(telegram.payload, "caption")) {
+    content.caption = telegram.payload.caption ?? null;
+  }
+
+  await upsertTelegramMessage(db, {
+    chat_id: destinationChatId,
+    message_id: result.message_id,
+    chat_type: null,
+    message_date: content.date,
+    edit_date: null,
+    from_user_id: null,
+    text: content.text ?? null,
+    caption: content.caption ?? null,
+    content,
+    file_id: content.media?.file_id ?? null,
+    file_unique_id: content.media?.file_unique_id ?? null,
+    media_type: content.media_type ?? null,
+  }, now, "mcp_copy");
+
+  return { chat: { id: numericDestination }, message_id: result.message_id };
+}
+
 async function releaseReviewEditLock(db, row, tokenHash, suppliedPayload = null) {
   let payload = suppliedPayload;
   if (!payload) {
@@ -335,7 +384,7 @@ export async function handleMessageReviewMedia(request, env, token, mediaIndex) 
   const tokenHash = await sha256Hex(token);
   const row = await getMessageReviewRequest(env.DB, tokenHash);
   const now = nowSeconds();
-  if (!row || row.status !== "pending" || row.expires_at <= now) {
+  if (!row || !["pending", "awaiting_admin"].includes(row.status) || row.expires_at <= now) {
     if (row?.status === "pending" && row.expires_at <= now) {
       await finishMessageReviewRequest(env.DB, tokenHash, "expired", now);
       await releaseReviewEditLock(env.DB, row, tokenHash).catch(() => {});
@@ -419,90 +468,158 @@ export async function handleMessageReviewMedia(request, env, token, mediaIndex) 
   }
 }
 
-export async function handleMessageReview(request, env, token, decision = false) {
-  const db = env?.DB;
-  if (!db) return new Response("Database unavailable.", { status:503 });
-  if (!/^[A-Za-z0-9_-]{40,60}$/u.test(token)) return new Response("Not found.", {status:404});
-  const tokenHash = await sha256Hex(token);
-  const row = await getMessageReviewRequest(db, tokenHash, false);
-  if (!row) return new Response("Not found.",{status:404,headers:{"cache-control":"no-store"}});
-  const now = nowSeconds();
-  if (row.expires_at <= now && row.status === "pending") {
-    await finishMessageReviewRequest(db,tokenHash,"expired",now);
-    await releaseReviewEditLock(db, row, tokenHash).catch(() => {});
+async function queueMessageReviewForAdmin(request, env, row, tokenHash, requestedDecision, feedback, now) {
+  const db = env.DB;
+  const admin = await getTelegramAdmin(db);
+  if (!admin) {
+    return { status: 503, body: { error: "admin_unavailable", error_description: "The registered Telegram admin is not configured; no operation was executed." } };
   }
-  if (!decision) {
-    if (request.method !== "GET") return new Response("Method Not Allowed",{status:405,headers:{allow:"GET"}});
-    if (row.status !== "pending" || row.expires_at <= now) {
-      return new Response("<!doctype html><meta charset=utf-8><title>درخواست منقضی</title><p>این درخواست دیگر فعال نیست.</p>",{
-        status:410,headers:{"content-type":"text/html; charset=utf-8","cache-control":"no-store","content-security-policy":"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'","x-content-type-options":"nosniff","referrer-policy":"no-referrer","x-frame-options":"DENY"}
-      });
-    }
-    if (!(await hasActiveReviewGrant(db, row))) {
-      await finishMessageReviewRequest(db, tokenHash, "failed", now, { feedback: "OAuth grant was revoked before the review page was opened." });
-      await releaseReviewEditLock(db, row, tokenHash).catch(() => {});
-      return new Response("<!doctype html><meta charset=utf-8><title>دسترسی لغو شد</title><p>مجوز این درخواست دیگر فعال نیست.</p>", {
-        status: 403,
-        headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": "default-src 'none'; frame-ancestors 'none'", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" },
-      });
-    }
-    return new Response(messageReviewPage(row,token),{
-      status:200,headers:{
-        "content-type":"text/html; charset=utf-8","cache-control":"no-store",
-        "content-security-policy":"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; media-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
-        "x-content-type-options":"nosniff","referrer-policy":"no-referrer","x-frame-options":"DENY",
-      }
+  if (!(await hasActiveReviewGrant(db, row))) {
+    await finishMessageReviewRequest(db, tokenHash, "failed", now, {
+      feedback: "OAuth grant was revoked before the owner decision was requested.",
     });
-  }
-  if (request.method !== "POST") return new Response("Method Not Allowed",{status:405,headers:{allow:"POST"}});
-  const origin = request.headers.get("origin");
-  if (origin !== new URL(request.url).origin ||
-      (request.headers.get("sec-fetch-site") && request.headers.get("sec-fetch-site") !== "same-origin")) {
-    return new Response(JSON.stringify({error:"forbidden",error_description:"A same-origin browser decision is required."}),{status:403,headers:{"content-type":"application/json","cache-control":"no-store"}});
-  }
-  const contentType = (request.headers.get("content-type") ?? "")
-    .split(";")[0].trim().toLowerCase();
-  if (contentType !== "application/json") {
-    return new Response(JSON.stringify({error:"invalid_request",error_description:"JSON is required."}),{status:415,headers:{"content-type":"application/json","cache-control":"no-store"}});
-  }
-  const bodyBytes = await readBodyBytes(request, REVIEW_DECISION_MAX_BODY_BYTES);
-  if (bodyBytes === null) {
-    return new Response(JSON.stringify({error:"invalid_request",error_description:"Request body is too large."}),{status:413,headers:{"content-type":"application/json","cache-control":"no-store"}});
-  }
-  let body;
-  try {
-    body = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bodyBytes));
-  } catch {
-    body = null;
-  }
-  if (!body || typeof body !== "object" || Array.isArray(body) ||
-      !["approve","reject","changes"].includes(body.decision) ||
-      (body.feedback !== undefined && (typeof body.feedback !== "string" || body.feedback.length > 1000))) {
-    return new Response(JSON.stringify({error:"invalid_request",error_description:"Invalid review decision."}),{status:400,headers:{"content-type":"application/json","cache-control":"no-store"}});
-  }
-  if (row.status !== "pending" || row.expires_at <= now) {
-    return new Response(JSON.stringify({error:"conflict",error_description:"This review request has already expired or been used."}),{status:409,headers:{"content-type":"application/json"}});
-  }
-  const claimed = await claimMessageReviewRequest(db,tokenHash,now);
-  if (!claimed) return new Response(JSON.stringify({error:"conflict",error_description:"This review request has already been used."}),{status:409,headers:{"content-type":"application/json"}});
-  const feedback = String(body.feedback ?? "").trim();
-  if (body.decision !== "approve") {
-    const status = body.decision === "reject" ? "rejected" : "changes_requested";
-    await finishMessageReviewRequest(db,tokenHash,status,now,{feedback});
     await releaseReviewEditLock(db, row, tokenHash).catch(() => {});
-    const message = status === "rejected" ? "درخواست رد شد؛ هیچ پیامی ارسال یا ویرایش نشد." : "درخواست تغییر ثبت شد؛ نسخهٔ جدید را از طریق ابزار MCP ارسال کن.";
-    return new Response(JSON.stringify({status,message}),{headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store"}});
+    return { status: 403, body: { error: "unauthorized", error_description: "The OAuth grant is no longer active." } };
   }
-  let payload;
-  try { payload = JSON.parse(row.payload_json); } catch { payload=null; }
-  const grant = await getGrant(db,row.grant_id);
-  const scopes = String(grant?.scopes ?? "").split(/\s+/u);
-  if (!payload || !grant || grant.revoked_at !== null && grant.revoked_at !== undefined || !scopes.includes(row.required_scope)) {
-    await finishMessageReviewRequest(db,tokenHash,"failed",now,{feedback:"OAuth grant is no longer active."});
-    await releaseReviewEditLock(db, row, tokenHash, payload).catch(() => {});
-    return new Response(JSON.stringify({error:"unauthorized",error_description:"The OAuth grant has been revoked or no longer has the required scope."}),{status:403,headers:{"content-type":"application/json","cache-control":"no-store"}});
+  if (!(await awaitMessageReviewAdmin(db, tokenHash, feedback, now))) {
+    return { status: 409, body: { error: "conflict", error_description: "This review request has already expired or has another decision pending." } };
   }
+
   try {
+    const actionIds = {};
+    for (const decision of ["approve", "reject", "changes"]) {
+      const id = randomToken(8);
+      actionIds[decision] = id;
+      await createTelegramMenuAction(db, {
+        id,
+        action: "message_review_" + decision,
+        target: tokenHash,
+        createdAt: now,
+        expiresAt: row.expires_at,
+      });
+    }
+    let payload;
+    try { payload = JSON.parse(row.payload_json); } catch { payload = null; }
+    if (!payload || !payload.telegram) throw new Error("Stored review payload is invalid.");
+
+    const previewText = String(payload.preview?.text ?? payload.preview?.html ?? "")
+      .replace(/<[^>]*>/gu, " ")
+      .replace(/&nbsp;/giu, " ")
+      .replace(/\s+/gu, " ")
+      .trim()
+      .slice(0, 600);
+    const target = payload.telegram.payload?.chat_id ?? payload.edit?.chat_id ?? "نامشخص";
+    const requestedLabels = {
+      approve: "تأیید و اجرا",
+      reject: "رد",
+      changes: "درخواست تغییر",
+    };
+    const message = [
+      "🔐 <b>درخواست بررسی عملیات MCP</b>",
+      "",
+      "<b>عملیات:</b> " + escapeHtml(String(row.action ?? "نامشخص")),
+      "<b>روش Telegram:</b> <code>" + escapeHtml(String(payload.telegram.method ?? "نامشخص")) + "</code>",
+      "<b>مقصد:</b> <code>" + escapeHtml(String(target)) + "</code>",
+      "<b>انتخاب اولیه از صفحه:</b> " + escapeHtml(requestedLabels[requestedDecision]),
+      previewText ? "<b>پیش‌نمایش:</b> " + escapeHtml(previewText) : "",
+      feedback ? "<b>توضیح:</b> " + escapeHtml(feedback) : "",
+      "<b>مهلت تصمیم:</b> ۲۰ دقیقه از زمان ساخت درخواست",
+      "",
+      "انتخاب صفحه به‌تنهایی هیچ عملیاتی را اجرا نمی‌کند. تصمیم نهایی را از همین گفت‌وگوی خصوصی تلگرام انتخاب کن.",
+    ].filter(Boolean).join("\n");
+    const reviewPath = new URL(request.url).pathname;
+    const reviewToken = reviewPath.split("/").filter(Boolean)[1] ?? "";
+    const reviewUrl = new URL("/review/" + encodeURIComponent(reviewToken), new URL(request.url).origin).toString();
+    const replyMarkup = {
+      inline_keyboard: [
+        [
+          { text: "✅ تأیید و اجرا", callback_data: "act:" + actionIds.approve },
+          { text: "✏️ درخواست تغییر", callback_data: "act:" + actionIds.changes },
+          { text: "❌ رد", callback_data: "act:" + actionIds.reject },
+        ],
+        [{ text: "👁 مشاهده پیش‌نمایش", url: reviewUrl }],
+      ],
+    };
+
+    await telegramRequest(env, "sendMessage", {
+      chat_id: admin.chat_id,
+      text: message,
+      parse_mode: "HTML",
+      reply_markup: replyMarkup,
+      disable_web_page_preview: true,
+    }, env.__telegramFetch ?? fetch);
+    return {
+      status: 200,
+      body: {
+        status: "awaiting_admin",
+        message: "درخواست برای مدیر ثبت‌شده در تلگرام ارسال شد؛ هیچ عملیاتی هنوز اجرا نشده است.",
+      },
+    };
+  } catch {
+    await deleteMessageReviewMenuActions(db, tokenHash).catch(() => {});
+    await resetMessageReviewAdmin(db, tokenHash).catch(() => {});
+    return {
+      status: 502,
+      body: {
+        error: "admin_notification_failed",
+        error_description: "The review request could not be delivered to the registered Telegram admin. No Telegram operation was executed.",
+      },
+    };
+  }
+}
+
+export async function handleMessageReviewAdminDecision(db, env, tokenHash, decision, actor) {
+  if (!/^[a-f0-9]{64}$/u.test(String(tokenHash)) ||
+      !["approve", "reject", "changes"].includes(decision)) {
+    return { status: "invalid", message: "درخواست بازبینی معتبر نیست." };
+  }
+  const admin = await getTelegramAdmin(db);
+  if (!admin || !actor ||
+      String(actor.chatId) !== String(admin.chat_id) ||
+      String(actor.userId) !== String(admin.user_id)) {
+    return { status: "forbidden", message: "فقط مدیر ثبت‌شده اجازهٔ تعیین تکلیف این درخواست را دارد." };
+  }
+
+  const row = await getMessageReviewRequest(db, tokenHash, false);
+  const now = nowSeconds();
+  if (!row || row.status !== "awaiting_admin" || row.expires_at <= now) {
+    await deleteMessageReviewMenuActions(db, tokenHash).catch(() => {});
+    return { status: "expired", message: "این درخواست منقضی شده یا قبلاً تعیین تکلیف شده است." };
+  }
+  const claimed = await claimMessageReviewRequest(db, tokenHash, now);
+  if (!claimed) {
+    await deleteMessageReviewMenuActions(db, tokenHash).catch(() => {});
+    return { status: "conflict", message: "این درخواست قبلاً تعیین تکلیف شده است." };
+  }
+
+  const feedback = String(row.feedback ?? "").trim();
+  let payload = null;
+  try { payload = JSON.parse(row.payload_json); } catch { payload = null; }
+  try {
+    if (decision !== "approve") {
+      const status = decision === "reject" ? "rejected" : "changes_requested";
+      await finishMessageReviewRequest(db, tokenHash, status, now, { feedback });
+      await releaseReviewEditLock(db, row, tokenHash, payload).catch(() => {});
+      return {
+        status,
+        message: status === "rejected"
+          ? "❌ درخواست رد شد؛ هیچ پیامی ارسال یا ویرایش نشد."
+          : "✏️ درخواست تغییر ثبت شد؛ نسخهٔ جدید را از طریق ابزار MCP ارسال کن.",
+      };
+    }
+
+    const grant = await getGrant(db, row.grant_id);
+    const scopes = String(grant?.scopes ?? "").split(/\s+/u);
+    if (!payload || !grant ||
+        (grant.revoked_at !== null && grant.revoked_at !== undefined) ||
+        !scopes.includes(row.required_scope)) {
+      await finishMessageReviewRequest(db, tokenHash, "failed", now, {
+        feedback: "OAuth grant is no longer active.",
+      });
+      await releaseReviewEditLock(db, row, tokenHash, payload).catch(() => {});
+      return { status: "unauthorized", message: "مجوز OAuth لغو شده یا دسترسی لازم را ندارد؛ هیچ عملیاتی اجرا نشد." };
+    }
+
     const approvalRow = await getMessageReviewRequest(db, tokenHash, true);
     if (!approvalRow) throw new Error("Review request is unavailable.");
     payload = JSON.parse(approvalRow.payload_json);
@@ -517,17 +634,21 @@ export async function handleMessageReview(request, env, token, decision = false)
         now, REVIEW_PROCESSING_LOCK_TTL_SECONDS,
       );
       if (!locked) {
-        await finishMessageReviewRequest(db,tokenHash,"failed",now,{feedback:"The message edit lock is no longer owned by this review."});
-        return new Response(JSON.stringify({error:"conflict",error_description:"Another review now owns this message edit. Create a fresh preview."}),{status:409,headers:{"content-type":"application/json","cache-control":"no-store"}});
+        await finishMessageReviewRequest(db, tokenHash, "failed", now, {
+          feedback: "The message edit lock is no longer owned by this review.",
+        });
+        return { status: "conflict", message: "قفل ویرایش دیگر متعلق به این درخواست نیست؛ پیش‌نمایش تازه بساز." };
       }
-      oldRecord = await getTelegramMessage(db,payload.edit.chat_id,payload.edit.message_id);
+      oldRecord = await getTelegramMessage(db, payload.edit.chat_id, payload.edit.message_id);
       if (!oldRecord || oldRecord.content_json !== payload.edit.original_content_json) {
-        await finishMessageReviewRequest(db,tokenHash,"failed",now,{feedback:"The archived message changed after preview; create a new review."});
-        return new Response(JSON.stringify({error:"conflict",error_description:"The original message changed after preview. Create a fresh edit preview."}),{status:409,headers:{"content-type":"application/json","cache-control":"no-store"}});
+        await finishMessageReviewRequest(db, tokenHash, "failed", now, {
+          feedback: "The archived message changed after preview; create a new review.",
+        });
+        return { status: "conflict", message: "پیام اصلی بعد از پیش‌نمایش تغییر کرده است؛ پیش‌نمایش تازه بساز." };
       }
-      // Preserve the exact pre-edit revision before the external Telegram mutation.
-      await recordTelegramMessageVersion(db,payload.edit.chat_id,payload.edit.message_id,now);
+      await recordTelegramMessageVersion(db, payload.edit.chat_id, payload.edit.message_id, now);
     }
+
     let result;
     if (payload.telegram.upload || payload.telegram.uploads) {
       const storedUploads = Array.isArray(payload.telegram.uploads)
@@ -550,60 +671,188 @@ export async function handleMessageReview(request, env, token, decision = false)
           contentType: upload.content_type,
         });
       }
-      result = await telegramUpload(env,payload.telegram.method,payload.telegram.payload,files,env.__telegramFetch??fetch);
+      result = await telegramUpload(env, payload.telegram.method, payload.telegram.payload, files, env.__telegramFetch ?? fetch);
     } else {
-      result = await telegramRequest(env,payload.telegram.method,payload.telegram.payload,env.__telegramFetch??fetch);
+      result = await telegramRequest(env, payload.telegram.method, payload.telegram.payload, env.__telegramFetch ?? fetch);
     }
+
     const isMediaGroup = payload.telegram.method === "sendMediaGroup";
     if (isMediaGroup && (
       !Array.isArray(result) ||
       result.length < 2 ||
       result.length > 10 ||
-      result.some((message) =>
-        message?.chat?.id === undefined || !Number.isInteger(message.message_id))
+      result.some(message => message?.chat?.id === undefined || !Number.isInteger(message.message_id))
     )) {
       throw new Error("Telegram returned an invalid sendMediaGroup result; the album could not be archived safely.");
     }
+
     const resultMessages = Array.isArray(result) ? result : [result];
     const archivedResultMessages = [];
-    for (const message of resultMessages) {
-      if (message?.chat?.id !== undefined && Number.isInteger(message.message_id)) {
-        await upsertTelegramMessage(db, archiveMessage(message), now, "mcp");
-        archivedResultMessages.push(message);
+    if (payload.telegram.method === "copyMessage") {
+      archivedResultMessages.push(await archiveCopiedMessage(db, payload, result, now));
+    } else {
+      for (const message of resultMessages) {
+        if (message?.chat?.id !== undefined && Number.isInteger(message.message_id)) {
+          await upsertTelegramMessage(db, archiveMessage(message), now, "mcp");
+          archivedResultMessages.push(message);
+        }
       }
     }
+
     if (archivedResultMessages.length === 0 && oldRecord && payload.edit) {
       let content = {};
-      try { content=JSON.parse(oldRecord.content_json); } catch {}
+      try { content = JSON.parse(oldRecord.content_json); } catch { content = {}; }
       const nextMessage = {
-        chat:{id:Number(oldRecord.chat_id),type:oldRecord.chat_type},
-        message_id:oldRecord.message_id,date:oldRecord.message_date,edit_date:now,
-        text:payload.edit.field==="text"?payload.edit.new_value:oldRecord.text,
-        caption:payload.edit.field==="caption"?payload.edit.new_value:oldRecord.caption,
-        reply_markup:payload.edit.field==="markup"?payload.edit.new_value:content.reply_markup,
+        chat: { id: Number(oldRecord.chat_id), type: oldRecord.chat_type },
+        message_id: oldRecord.message_id,
+        date: oldRecord.message_date,
+        edit_date: now,
+        text: payload.edit.field === "text" ? payload.edit.new_value : oldRecord.text,
+        caption: payload.edit.field === "caption" ? payload.edit.new_value : oldRecord.caption,
+        reply_markup: payload.edit.field === "markup" ? payload.edit.new_value : content.reply_markup,
       };
       if (oldRecord.media_type && content.media) {
         nextMessage[oldRecord.media_type] = {
-          file_id:content.media.file_id,file_unique_id:content.media.file_unique_id,
-          file_size:content.media.file_size,width:content.media.width,height:content.media.height,
+          file_id: content.media.file_id,
+          file_unique_id: content.media.file_unique_id,
+          file_size: content.media.file_size,
+          width: content.media.width,
+          height: content.media.height,
         };
       }
-      await upsertTelegramMessage(db,archiveMessage(nextMessage),now,"mcp_edit");
+      await upsertTelegramMessage(db, archiveMessage(nextMessage), now, "mcp_edit");
     }
-    const resultMessageIds = archivedResultMessages.map((message) => message.message_id);
+
+    const resultMessageIds = archivedResultMessages.map(message => message.message_id);
     const resultSummary = {
       message_id: resultMessageIds[0] ?? payload.edit?.message_id ?? null,
       ...(isMediaGroup ? { message_ids: resultMessageIds } : {}),
       chat_id: payload.telegram.payload.chat_id ?? archivedResultMessages[0]?.chat?.id ?? null,
     };
-    await finishMessageReviewRequest(db,tokenHash,"approved",now,{result:resultSummary});
-    return new Response(JSON.stringify({status:"approved",message:"✅ تأیید شد و عملیات با موفقیت به Telegram ارسال شد.",result:resultSummary}),{headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store"}});
+    await finishMessageReviewRequest(db, tokenHash, "approved", now, {
+      result: resultSummary,
+      feedback,
+    });
+    return { status: "approved", message: "✅ تأیید شد و عملیات با موفقیت به Telegram ارسال شد.", result: resultSummary };
   } catch (error) {
-    await finishMessageReviewRequest(db,tokenHash,"failed",now,{feedback:"Telegram operation failed: "+String(error?.message??"unknown").slice(0,300)});
-    return new Response(JSON.stringify({error:"telegram_error",error_description:"Telegram عملیات را نپذیرفت یا پاسخ آن نامشخص بود. برای جلوگیری از ارسال تکراری، این تأیید دوباره قابل استفاده نیست."}),{status:502,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store"}});
+    await finishMessageReviewRequest(db, tokenHash, "failed", now, {
+      feedback: "Telegram operation failed or its result could not be archived: " +
+        String(error?.message ?? "unknown").slice(0, 300),
+    });
+    return {
+      status: "failed",
+      message: "Telegram خطا داد یا نتیجه قابل ثبت نبود. برای جلوگیری از ارسال تکراری، این تأیید دوباره قابل استفاده نیست.",
+    };
   } finally {
-    if (payload?.edit) {
-      await releaseReviewEditLock(db, row, tokenHash, payload).catch(() => {});
-    }
+    if (payload?.edit) await releaseReviewEditLock(db, row, tokenHash, payload).catch(() => {});
+    await deleteMessageReviewMenuActions(db, tokenHash).catch(() => {});
   }
+}
+
+export async function handleMessageReview(request, env, token, decision = false) {
+  const db = env?.DB;
+  if (!db) return new Response("Database unavailable.", { status: 503 });
+  if (!/^[A-Za-z0-9_-]{40,60}$/u.test(token)) return new Response("Not found.", { status: 404 });
+
+  const tokenHash = await sha256Hex(token);
+  const row = await getMessageReviewRequest(db, tokenHash, false);
+  if (!row) return new Response("Not found.", { status: 404, headers: { "cache-control": "no-store" } });
+
+  const now = nowSeconds();
+  const reviewIsOpen = row.status === "pending" || row.status === "awaiting_admin";
+  if (row.expires_at <= now && reviewIsOpen) {
+    await finishMessageReviewRequest(db, tokenHash, "expired", now);
+    await releaseReviewEditLock(db, row, tokenHash).catch(() => {});
+    await deleteMessageReviewMenuActions(db, tokenHash).catch(() => {});
+  }
+
+  if (!decision) {
+    if (request.method !== "GET") return new Response("Method Not Allowed", { status: 405, headers: { allow: "GET" } });
+    if (!reviewIsOpen || row.expires_at <= now) {
+      return new Response("<!doctype html><meta charset=utf-8><title>درخواست پایان‌یافته</title><p>این درخواست دیگر فعال نیست.</p>", {
+        status: 410,
+        headers: {
+          "content-type": "text/html; charset=utf-8",
+          "cache-control": "no-store",
+          "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
+          "x-content-type-options": "nosniff",
+          "referrer-policy": "no-referrer",
+          "x-frame-options": "DENY",
+        },
+      });
+    }
+    if (!(await hasActiveReviewGrant(db, row))) {
+      await finishMessageReviewRequest(db, tokenHash, "failed", now, {
+        feedback: "OAuth grant was revoked before the review page was opened.",
+      });
+      await releaseReviewEditLock(db, row, tokenHash).catch(() => {});
+      await deleteMessageReviewMenuActions(db, tokenHash).catch(() => {});
+      return new Response("<!doctype html><meta charset=utf-8><title>دسترسی لغو شد</title><p>مجوز این درخواست دیگر فعال نیست.</p>", {
+        status: 403,
+        headers: {
+          "content-type": "text/html; charset=utf-8",
+          "cache-control": "no-store",
+          "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+          "x-content-type-options": "nosniff",
+          "referrer-policy": "no-referrer",
+        },
+      });
+    }
+    return new Response(messageReviewPage(row, token), {
+      status: 200,
+      headers: {
+        "content-type": "text/html; charset=utf-8",
+        "cache-control": "no-store",
+        "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; media-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "no-referrer",
+        "x-frame-options": "DENY",
+      },
+    });
+  }
+
+  if (request.method !== "POST") return new Response("Method Not Allowed", { status: 405, headers: { allow: "POST" } });
+  const origin = request.headers.get("origin");
+  if (origin !== new URL(request.url).origin ||
+      (request.headers.get("sec-fetch-site") && request.headers.get("sec-fetch-site") !== "same-origin")) {
+    return new Response(JSON.stringify({
+      error: "forbidden",
+      error_description: "A same-origin browser request is required to request an owner decision.",
+    }), { status: 403, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+  }
+  const contentType = (request.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+  if (contentType !== "application/json") {
+    return new Response(JSON.stringify({ error: "invalid_request", error_description: "JSON is required." }), {
+      status: 415, headers: { "content-type": "application/json", "cache-control": "no-store" },
+    });
+  }
+  const bodyBytes = await readBodyBytes(request, REVIEW_DECISION_MAX_BODY_BYTES);
+  if (bodyBytes === null) {
+    return new Response(JSON.stringify({ error: "invalid_request", error_description: "Request body is too large." }), {
+      status: 413, headers: { "content-type": "application/json", "cache-control": "no-store" },
+    });
+  }
+  let body;
+  try { body = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bodyBytes)); }
+  catch { body = null; }
+  if (!body || typeof body !== "object" || Array.isArray(body) ||
+      !["approve", "reject", "changes"].includes(body.decision) ||
+      (body.feedback !== undefined && (typeof body.feedback !== "string" || body.feedback.length > 1000))) {
+    return new Response(JSON.stringify({ error: "invalid_request", error_description: "Invalid review decision." }), {
+      status: 400, headers: { "content-type": "application/json", "cache-control": "no-store" },
+    });
+  }
+  if (row.status !== "pending" || row.expires_at <= now) {
+    return new Response(JSON.stringify({ error: "conflict", error_description: "This review request has already expired or has a decision pending." }), {
+      status: 409, headers: { "content-type": "application/json", "cache-control": "no-store" },
+    });
+  }
+
+  const queued = await queueMessageReviewForAdmin(
+    request, env, row, tokenHash, body.decision, String(body.feedback ?? "").trim(), now,
+  );
+  return new Response(JSON.stringify(queued.body), {
+    status: queued.status,
+    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+  });
 }

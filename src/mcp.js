@@ -433,7 +433,11 @@ export const TOOL_DEFS = [
           id:String(chat.id),type:chat.type,title:chat.title??null,
           username:chat.username??username,source:"telegram_getChat",
         }));
-      } catch {
+      } catch (error) {
+        const description = String(error?.message ?? error);
+        if (!/(?:chat|username) not found/iu.test(description)) {
+          return errorResult(description || "Telegram getChat failed.");
+        }
         const observed=await findObservedUsername(env.DB,username);
         if (!observed.length) return errorResult("Not found as a public channel/supergroup and not present in observed contacts. Telegram Bot API cannot resolve arbitrary user usernames.");
         return textResult(JSON.stringify(observed.map((item)=>({
@@ -553,7 +557,7 @@ export const TOOL_DEFS = [
       "block quotations, collapsible details, formatted code, links, and supported rich buttons. " +
       "The html field must use Telegram's documented Rich HTML tags; browser HTML, CSS, and " +
       "JavaScript are not supported. Set is_rtl=true for right-to-left content such as Persian. " +
-      "The rich message limit is 32768 Unicode code points. Media items accept a Telegram file_id or a bounded base64 upload; upload bytes are retained only in the 20-minute browser review request and sent only after approval. " +
+      "The rich message limit is 32768 Unicode code points. Media items accept a Telegram file_id or a bounded base64 upload; upload bytes are retained only in the 20-minute review request and sent only after explicit approval by the registered Telegram admin in the bot chat. " +
       "When chat_id is omitted, the server uses the registered admin private chat. Supply a numeric chat_id only when the user explicitly selects another recipient, group or channel. Only send messages the user explicitly requests.",
     inputSchema: z.object({
       chat_id: chatIdSchema.optional(),
@@ -754,10 +758,15 @@ export const TOOL_DEFS = [
     },
   },
 
-  ...["audio","voice","animation","sticker"].map((kind) =>
-    fileIdTool("send_" + kind, "send" + kind[0].toUpperCase() + kind.slice(1), kind,
-      "Create a Telegram send preview for " + kind + " by reusable file_id or a bounded base64 upload. Upload bytes are held in the D1 review record for the 20-minute approval window and sent only after browser approval.", kind !== "sticker", kind === "animation" || kind === "sticker")
-  ).map((tool) => ({ ...tool, handler: async (env, auth, args, fetchFn, context = {}) => {
+  ...["audio","voice","animation","sticker"].map((kind) => {
+    const allowUpload = kind === "animation" || kind === "sticker";
+    const sourceDescription = allowUpload
+      ? "by reusable file_id or a bounded base64 upload. Upload bytes are held in the D1 review record for the 20-minute approval window."
+      : "by reusable file_id only; this tool does not accept content_base64 uploads.";
+    return fileIdTool("send_" + kind, "send" + kind[0].toUpperCase() + kind.slice(1), kind,
+      "Create a Telegram send preview for " + kind + " " + sourceDescription + " Final execution requires explicit approval by the registered Telegram admin in the bot chat; the browser page only requests that decision.",
+      kind !== "sticker", allowUpload);
+  }).map((tool) => ({ ...tool, handler: async (env, auth, args, fetchFn, context = {}) => {
     const field = tool.name.slice(5);
     const method = "send" + field[0].toUpperCase() + field.slice(1);
     const destination = await resolveDestinationChatId(env.DB, args.chat_id);
@@ -841,7 +850,8 @@ export const TOOL_DEFS = [
       const destination = await resolveDestinationChatId(env.DB, args.chat_id);
       if (destination.error) return errorResult(destination.error);
       return createReviewResult(env,auth,context,"copy_message","telegram:send",
-        {method:"copyMessage",payload:{ ...args, chat_id: destination.chatId }},
+        {method:"copyMessage",payload:{ ...args, chat_id: destination.chatId },
+          archive_source:{content:JSON.parse(original.content_json)}},
         {...preview,text:args.caption??preview.text});
     },
   },
