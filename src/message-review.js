@@ -1,5 +1,5 @@
 import { randomToken, sha256Hex } from "./crypto.js";
-import { escapeHtml } from "./http.js";
+import { escapeHtml, readBodyBytes } from "./http.js";
 import { telegramRequest, telegramUpload, telegramDownload, validateFileId, decodeBase64Upload, MAX_UPLOAD_BYTES } from "./telegram.js";
 import {
   claimMessageEditLock,
@@ -16,6 +16,7 @@ import {
 import { nowSeconds } from "./db.js";
 
 const REVIEW_TTL_SECONDS = 20 * 60;
+const REVIEW_DECISION_MAX_BODY_BYTES = 8192;
 const REVIEW_UPLOAD_CHUNK_BYTES = 512 * 1024 - 2;
 
 function encodeUploadChunk(bytes) {
@@ -422,7 +423,7 @@ export async function handleMessageReview(request, env, token, decision = false)
   if (!db) return new Response("Database unavailable.", { status:503 });
   if (!/^[A-Za-z0-9_-]{40,60}$/u.test(token)) return new Response("Not found.", {status:404});
   const tokenHash = await sha256Hex(token);
-  const row = await getMessageReviewRequest(db,tokenHash,decision);
+  const row = await getMessageReviewRequest(db, tokenHash, false);
   if (!row) return new Response("Not found.",{status:404,headers:{"cache-control":"no-store"}});
   const now = nowSeconds();
   if (row.expires_at <= now && row.status === "pending") {
@@ -458,14 +459,25 @@ export async function handleMessageReview(request, env, token, decision = false)
       (request.headers.get("sec-fetch-site") && request.headers.get("sec-fetch-site") !== "same-origin")) {
     return new Response(JSON.stringify({error:"forbidden",error_description:"A same-origin browser decision is required."}),{status:403,headers:{"content-type":"application/json","cache-control":"no-store"}});
   }
-  if (request.headers.get("content-type")?.split(";")[0] !== "application/json") {
-    return new Response(JSON.stringify({error:"invalid_request",error_description:"JSON is required."}),{status:415,headers:{"content-type":"application/json"}});
+  const contentType = (request.headers.get("content-type") ?? "")
+    .split(";")[0].trim().toLowerCase();
+  if (contentType !== "application/json") {
+    return new Response(JSON.stringify({error:"invalid_request",error_description:"JSON is required."}),{status:415,headers:{"content-type":"application/json","cache-control":"no-store"}});
+  }
+  const bodyBytes = await readBodyBytes(request, REVIEW_DECISION_MAX_BODY_BYTES);
+  if (bodyBytes === null) {
+    return new Response(JSON.stringify({error:"invalid_request",error_description:"Request body is too large."}),{status:413,headers:{"content-type":"application/json","cache-control":"no-store"}});
   }
   let body;
-  try { body = await request.json(); } catch { body=null; }
-  if (!body || !["approve","reject","changes"].includes(body.decision) ||
+  try {
+    body = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bodyBytes));
+  } catch {
+    body = null;
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body) ||
+      !["approve","reject","changes"].includes(body.decision) ||
       (body.feedback !== undefined && (typeof body.feedback !== "string" || body.feedback.length > 1000))) {
-    return new Response(JSON.stringify({error:"invalid_request",error_description:"Invalid review decision."}),{status:400,headers:{"content-type":"application/json"}});
+    return new Response(JSON.stringify({error:"invalid_request",error_description:"Invalid review decision."}),{status:400,headers:{"content-type":"application/json","cache-control":"no-store"}});
   }
   if (row.status !== "pending" || row.expires_at <= now) {
     return new Response(JSON.stringify({error:"conflict",error_description:"This review request has already expired or been used."}),{status:409,headers:{"content-type":"application/json"}});
@@ -490,6 +502,13 @@ export async function handleMessageReview(request, env, token, decision = false)
     return new Response(JSON.stringify({error:"unauthorized",error_description:"The OAuth grant has been revoked or no longer has the required scope."}),{status:403,headers:{"content-type":"application/json","cache-control":"no-store"}});
   }
   try {
+    const approvalRow = await getMessageReviewRequest(db, tokenHash, true);
+    if (!approvalRow) throw new Error("Review request is unavailable.");
+    payload = JSON.parse(approvalRow.payload_json);
+    if (!payload || typeof payload !== "object" || !payload.telegram) {
+      throw new Error("Stored review payload is invalid.");
+    }
+
     let oldRecord = null;
     if (payload.edit) {
       const locked = await claimMessageEditLock(
