@@ -105,7 +105,7 @@ Every one of the current 33 tools received at least one live invocation with a s
 ## Remaining verification work
 
 - **Recovery:** verify D1 export/backup and restore on an isolated non-production database; verify Worker rollback and migration compatibility.
-- **Security assurance:** complete dependency and secret scans from a permitted network; record a security review of OAuth, MCP, Telegram, webhook, HTTP, data retention and CI/CD.
+- **Security assurance:** the feature-branch dependency audit passed on implementation SHA `d20bc1a` with zero reported vulnerabilities. Secret scanning across the current tree and relevant Git history, plus the broader security review of OAuth, MCP, Telegram, webhook, HTTP, data retention and CI/CD, remain outstanding.
 - **Production governance:** verify branch protection and production approval gates. The current workflow deploys on pushes to `main`; do not claim a production approval gate is enabled.
 - **Reliability:** define and test operation-specific retry behavior without duplicate non-idempotent sends; complete admin transfer/recovery and incident runbooks.
 
