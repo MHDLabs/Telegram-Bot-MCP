@@ -33,7 +33,7 @@ A criterion is complete only when its implementation, tests and evidence support
 - [ ] A protected GitHub Environment or equivalent approval gate is configured and tested for production deployments.
 - [ ] Main branch protection requires review and passing checks.
 - [x] Feature-branch `npm audit --audit-level=high` passed on SHA `d20bc1a` with zero reported vulnerabilities. This covers the dependency advisory audit only.
-- [x] Gitleaks 8.30.0 scanned the current source and fetched Git history on feature-branch HEAD `6f39e3e`; CI reported `no leaks found`.
+- [x] Gitleaks 8.30.0 scanned the current source and fetched Git history on feature-branch HEAD `8b10b4a`; CI reported `no leaks found`.
 
 ## Telegram administration and OAuth
 
@@ -114,6 +114,7 @@ The following items describe `feat/message-archive-review-ui`, not the immutable
 - [x] The owner acknowledged that merging PR #2 triggers the `main` deployment workflow (D1 migrations, Worker deployment, Telegram webhook configuration and deployed smoke tests). This records awareness and does not authorize an independent merge or manual deployment.
 - [x] Edit previews show the effective `reply_markup`; omitted markup preserves the archived keyboard, and all three edit tools enforce `confirm: true`.
 - [x] Hardening CI run 52579770235 passed on SHA `6f39e548844e3447ca6adc8d41eea1b26fd62b`: 174 unit tests, 33 compatibility checks, npm audit with zero vulnerabilities and Gitleaks with no leaks found.
+- [x] Latest hardening CI run 52580381552 passed on SHA `8b10b4a3a7b8ce256bf9727240c38128ca9f06eb`: 175 unit tests, 33 compatibility checks, npm audit with zero vulnerabilities and Gitleaks with no leaks found.
 - [ ] A real D1 export and isolated restore have been completed and verified against a non-production Cloudflare database.
 - [ ] A Worker bound to the restored database has passed isolated application smoke tests.
 - [ ] A rollback to a known-good Worker version has been tested with compatible D1 schema.

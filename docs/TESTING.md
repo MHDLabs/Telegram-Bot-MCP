@@ -69,6 +69,10 @@ For the `v2.1.0` release lineage: CI run `50624755355` and Deploy run `506247553
 
 [GitHub Actions run 52579770235](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52579770235) passed on implementation SHA `6f39e548844e3447ca6adc8d41eea1b26fd62b` using Node.js 24. It reported **174 unit tests passed, 0 failed**, **33 compatibility checks passed, 0 failed**, and `npm audit --audit-level=high` found **0 vulnerabilities**. Gitleaks 8.30.0 scanned the fetched Git history and reported `no leaks found`. The tests use fixtures, a SQLite-backed D1 adapter and stubbed network calls; no live Telegram call, real Cloudflare D1 operation, production deployment, restore or rollback was performed.
 
+## Feature-branch processing and webhook-archive CI evidence — 29 December 2026
+
+[GitHub Actions run 52580381552](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52580381552) passed on implementation SHA `8b10b4a3a7b8ce256bf9727240c38128ca9f06eb`. The Node.js 24 suite reported **175 unit tests passed, 0 failed**, **33 compatibility checks passed, 0 failed**, `npm audit --audit-level=high` found **0 vulnerabilities**, and Gitleaks 8.30.0 reported `no leaks found`. This run includes regression coverage for in-flight review cleanup and webhook archival of inline-keyboard `callback_data`. Tests use fixtures, SQLite-backed D1 and stubbed network calls; no live Telegram, real D1, deployment, restore or rollback was performed.
+
 ## Release workflow and immutable tags
 
 The published `v2.1.0` release contains 33 tools; the earlier immutable `v2.0.0` release contains 18. The release workflow validates tags against package and lockfile metadata plus a matching Changelog section, runs checks, builds the Worker bundle and attaches its SHA-256 checksum. Never edit a published tag/release to include later code.
@@ -101,7 +105,7 @@ Real recovery drills are deferred until after merge and separate authorization. 
 ## Phase 5 — Security assurance
 
 - [x] Feature-branch dependency audit: `npm audit --audit-level=high` reported zero vulnerabilities on implementation SHA `d20bc1a`.
-- [x] Gitleaks 8.30.0 scanned current source and fetched Git history on feature-branch HEAD `6f39e3e`; CI reported `no leaks found`.
+- [x] Gitleaks 8.30.0 scanned current source and fetched Git history on feature-branch HEAD `8b10b4a`; CI reported `no leaks found`.
 - Review OAuth, MCP, webhook, Telegram, HTTP, data retention and CI/CD controls.
 - Add regression tests for verified findings.
 - Do not claim an audit passed if the scanner was blocked or did not complete.

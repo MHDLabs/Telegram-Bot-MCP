@@ -53,7 +53,7 @@ This document describes security properties that must remain true in every relea
 ## Phase 5 assurance requirements (not yet complete)
 
 - [x] Feature-branch dependency audit for production and development dependencies: `npm audit --audit-level=high` passed on SHA `d20bc1a` with zero reported vulnerabilities. This does not constitute a full security audit.
-- [x] Gitleaks 8.30.0 scanned the current source and fetched Git history on feature-branch HEAD `6f39e3e`; CI reported `no leaks found`.
+- [x] Gitleaks 8.30.0 scanned the current source and fetched Git history on feature-branch HEAD `8b10b4a`; CI reported `no leaks found`.
 - Review OAuth, CIMD/DCR, token lifecycle, scope enforcement, confirmation gates, webhook authentication, SSRF boundaries, input/file limits, logs, retention and CI/CD permissions.
 - Triage findings by severity and exploitability; fix verified issues with regression tests.
 - Evaluate GitHub Environment approval, branch protection and required checks. Do not claim these protections exist until configured and tested.

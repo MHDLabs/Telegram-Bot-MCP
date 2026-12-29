@@ -62,7 +62,7 @@ The first private account to send `/start` during initial bootstrap becomes the 
 The presence of the controls above does not mean the current mainline has completed an independent security audit. The following remain separate Phase 5/6 work:
 
 - The feature-branch dependency audit passed on implementation SHA `d20bc1a` with zero npm audit findings; this is not a full security audit.
-- Gitleaks 8.30.0 scanned the current source and fetched Git history on feature-branch HEAD `6f39e3e`; CI reported `no leaks found`.
+- Gitleaks 8.30.0 scanned the current source and fetched Git history on feature-branch HEAD `8b10b4a`; CI reported `no leaks found`.
 - Review of current OAuth/MCP/Telegram/Worker boundaries and CI/CD permissions.
 - Production deployment approval and branch protection, if required.
 - Admin recovery/transfer threat model and implementation.

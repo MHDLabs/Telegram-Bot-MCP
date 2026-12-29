@@ -152,3 +152,15 @@ This evidence applies to `feat/message-archive-review-ui` at commit `6f39e548844
 - `npm audit --audit-level=high`: **0 vulnerabilities**.
 - Gitleaks 8.30.0 scanned the fetched Git history: **no leaks found**.
 - Tests use fixtures, SQLite-backed D1 and stubbed network calls. No live Telegram call, real Cloudflare D1 operation, production deployment, restore or rollback was performed.
+
+## Feature-branch processing and callback archive CI — 29 December 2026
+
+This evidence applies to `feat/message-archive-review-ui` at commit `8b10b4a3a7b8ce256bf9727240c38128ca9f06eb`.
+
+- [GitHub Actions push run 52580381552](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52580381552) completed successfully.
+- Node.js 24 unit suite: **175 passed, 0 failed**.
+- MCP/Worker compatibility suite: **33 passed, 0 failed**.
+- `npm audit --audit-level=high`: **0 vulnerabilities**.
+- Gitleaks 8.30.0 scanned the fetched Git history: **no leaks found**.
+- New regression coverage verifies active processing reviews survive general retention cleanup and are reclaimed only after the 30-minute lease; a real webhook-ingested message retains the complete inline keyboard including `callback_data`.
+- Tests use fixtures, SQLite-backed D1 and stubbed network calls. No live Telegram, real Cloudflare D1 operation, production deployment, restore or rollback was performed.
