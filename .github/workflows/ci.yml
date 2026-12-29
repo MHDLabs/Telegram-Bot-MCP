@@ -29,6 +29,9 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
+      - name: Audit production and development dependencies
+        run: npm audit --audit-level=high
+
       - name: Run syntax checks and unit tests
         run: npm run check
 
