@@ -52,6 +52,9 @@ import {
 } from "./store.js";
 
 const MAX_CIMD_BYTES = 65536;
+const AUTHORIZE_RATE_LIMIT_WINDOW_SECONDS = 3600;
+const AUTHORIZE_IP_RATE_LIMIT = 20;
+const AUTHORIZE_CLIENT_RATE_LIMIT = 5;
 
 function oauthError(error, status, description) {
   return errorResponse(error, status, description);
@@ -354,13 +357,39 @@ export async function validateAuthorizeParams(db, params, origin, fetchFn = fetc
   if (typeof clientId !== "string" || !clientId) {
     return { error: "invalid_request", description: "client_id is required." };
   }
+  const now = nowSeconds();
+  let ipHash = null;
+  if (request) {
+    ipHash = await ipHashFor(request);
+    if (!(await checkRateLimit(
+      db, "authorize:ip:" + ipHash, AUTHORIZE_IP_RATE_LIMIT,
+      AUTHORIZE_RATE_LIMIT_WINDOW_SECONDS, now,
+    ))) {
+      return {
+        error: "temporarily_unavailable",
+        description: "Authorization request rate limit exceeded.",
+        status: 429,
+      };
+    }
+  }
+  const clientHash = await sha256Hex(clientId);
+  if (!(await checkRateLimit(
+    db, "authorize:client:" + clientHash, AUTHORIZE_CLIENT_RATE_LIMIT,
+    AUTHORIZE_RATE_LIMIT_WINDOW_SECONDS, now,
+  ))) {
+    return {
+      error: "temporarily_unavailable",
+      description: "Client authorization request rate limit exceeded.",
+      status: 429,
+    };
+  }
+
   let client = await getClient(db, clientId);
   if (!client && /^https:\/\//iu.test(clientId)) {
-    if (request) {
-      const ipHash = await ipHashFor(request);
-      if (!(await checkRateLimit(db, "cimd:" + ipHash, 10, 3600, nowSeconds()))) {
-        return { error: "temporarily_unavailable", description: "CIMD lookup rate limit exceeded." };
-      }
+    if (request && !(await checkRateLimit(
+      db, "cimd:" + ipHash, 10, AUTHORIZE_RATE_LIMIT_WINDOW_SECONDS, now,
+    ))) {
+      return { error: "temporarily_unavailable", description: "CIMD lookup rate limit exceeded.", status: 429 };
     }
     client = await resolveClient(db, clientId, fetchFn);
   }
