@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import worker from "../src/index.js";
 import { executeTool, clearRateLimits, TOOL_DEFS } from "../src/mcp.js";
 import { testEnv } from "./helpers.js";
 import { isAllowedTelegramMethod } from "../src/telegram.js";

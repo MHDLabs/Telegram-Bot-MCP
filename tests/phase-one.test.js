@@ -4,7 +4,23 @@ import worker from "../src/index.js";
 import { executeTool, clearRateLimits } from "../src/mcp.js";
 import { testEnv } from "./helpers.js";
 import { listContacts, upsertContact } from "../src/store.js";
+import { sha256Hex } from "../src/crypto.js";
+import { SUPPORTED_TYPES } from "../src/webhook.js";
 import { nowSeconds } from "../src/db.js";
+
+const reviewContext = { origin: "https://example.workers.dev" };
+
+async function getPendingReview(env, result) {
+  assert.equal(result.isError, undefined, result.content?.[0]?.text);
+  const review = JSON.parse(result.content[0].text);
+  const token = new URL(review.review_url).pathname.split("/")[2];
+  const row = await env.DB.prepare(
+    "SELECT status, payload_json FROM message_review_requests WHERE token_hash = ?",
+  ).bind(await sha256Hex(token)).first();
+  assert.ok(row);
+  assert.equal(row.status, "pending");
+  return JSON.parse(row.payload_json);
+}
 
 const sendAuth = {
   grantId: "phase-one-send",
@@ -35,7 +51,7 @@ function telegramStub(calls, webhookState = null) {
   };
 }
 
-test("media accepts file_id alias and long opaque identifiers", async () => {
+test("media accepts file_id alias and creates browser reviews without Telegram delivery", async () => {
   clearRateLimits();
   const env = await testEnv();
   const calls = [];
@@ -43,20 +59,20 @@ test("media accepts file_id alias and long opaque identifiers", async () => {
   const photo = await executeTool("send_photo", env, sendAuth, {
     chat_id: "123",
     file_id: fileId,
-  }, telegramStub(calls));
+  }, telegramStub(calls), reviewContext);
   const video = await executeTool("send_video", env, sendAuth, {
     chat_id: "123",
     file_id: fileId,
-  }, telegramStub(calls));
-  assert.equal(photo.isError, undefined);
-  assert.equal(video.isError, undefined);
-  assert.deepEqual(calls.map((call) => call.body), [
-    { chat_id: "123", photo: fileId },
-    { chat_id: "123", video: fileId },
-  ]);
+  }, telegramStub(calls), reviewContext);
+  const photoPayload = await getPendingReview(env, photo);
+  const videoPayload = await getPendingReview(env, video);
+  assert.deepEqual(photoPayload.telegram.payload, { chat_id: "123", photo: fileId });
+  assert.deepEqual(videoPayload.telegram.payload, { chat_id: "123", video: fileId });
+  assert.equal(calls.length, 0);
+  env.DB.close();
 });
 
-test("media captions enforce Telegram's 1024 Unicode code-point limit", async () => {
+test("media captions enforce Telegram's 1024 Unicode code-point limit before review", async () => {
   clearRateLimits();
   const env = await testEnv();
   const calls = [];
@@ -65,16 +81,18 @@ test("media captions enforce Telegram's 1024 Unicode code-point limit", async ()
     chat_id: "123",
     photo: "file-id",
     caption: "🙂".repeat(1024),
-  }, stub);
-  assert.equal(accepted.isError, undefined);
+  }, stub, reviewContext);
+  const acceptedPayload = await getPendingReview(env, accepted);
+  assert.equal(acceptedPayload.telegram.payload.caption, "🙂".repeat(1024));
   const rejected = await executeTool("send_photo", env, sendAuth, {
     chat_id: "123",
     photo: "file-id",
     caption: "🙂".repeat(1025),
-  }, stub);
+  }, stub, reviewContext);
   assert.equal(rejected.isError, true);
   assert.match(rejected.content[0].text, /1024-character limit/u);
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 0);
+  env.DB.close();
 });
 
 test("observed contacts support bounded search and offset pagination", async () => {
@@ -118,7 +136,7 @@ test("deployment webhook setup preserves custom allowed update types", async () 
   ), env, {});
   assert.equal(response.status, 200);
   assert.deepEqual(state.allowedUpdates, [
-    "message", "callback_query", "chat_member", "message_reaction",
+    ...new Set(["message", "callback_query", "chat_member", "message_reaction", ...SUPPORTED_TYPES]),
   ]);
   assert.equal(calls[0].method, "getWebhookInfo");
   assert.equal(calls[1].method, "setWebhook");

@@ -248,7 +248,7 @@ async function main() {
     const health = await worker.fetch(new Request(ORIGIN + "/health"), env, {});
     const healthBody = await health.json();
     check("1 health shape and schema", health.status === 200 &&
-      healthBody.ok === true && healthBody.schema === 5 &&
+      healthBody.ok === true && healthBody.schema === 9 &&
       !("configured" in healthBody));
 
     const root = await worker.fetch(new Request(ORIGIN + "/"), env, {});
@@ -351,20 +351,32 @@ async function main() {
       jsonrpc: "2.0", id: 2, method: "tools/list", params: {},
     });
     const toolNames = (listed.data?.result?.tools ?? []).map((tool) => tool.name);
-    check("13 tools/list returns 33 tools", toolNames.length === 33,
+    check("13 tools/list returns 38 tools", toolNames.length === 38,
       "got " + toolNames.length + ": " + toolNames.join(","));
     check("13a tools/list includes unpin_message", toolNames.includes("unpin_message"));
 
     // 14. Tool call through the real MCP transport.
+    const telegramCallsBeforeReview = telegramCalls.length;
     const called = await rpc(tokens.access_token, {
       jsonrpc: "2.0", id: 3, method: "tools/call",
       params: { name: "send_message", arguments: { chat_id: "123", text: "compat hello" } },
     });
     const callText = called.data?.result?.content?.[0]?.text ?? "";
-    check("14 send_message reaches Telegram through MCP",
-      called.status === 200 && callText.includes("Message ID: 7") &&
+    let review = null;
+    try { review = JSON.parse(callText); } catch {}
+    const reviewToken = review?.review_url
+      ? new URL(review.review_url).pathname.split("/")[2]
+      : "";
+    const reviewRow = reviewToken
+      ? await db.prepare("SELECT status FROM message_review_requests WHERE token_hash = ?")
+          .bind(await sha256Hex(reviewToken)).first()
+      : null;
+    check("14 send_message creates a browser review before Telegram delivery",
+      called.status === 200 &&
+      review?.status === "pending_approval" &&
+      reviewRow?.status === "pending" &&
       !called.data?.result?.isError &&
-      telegramCalls.some((call) => call.method === "sendMessage"), called.raw);
+      telegramCalls.length === telegramCallsBeforeReview, called.raw);
 
     // 15. Denial path.
     const deniedVerifier = randomToken(32);
