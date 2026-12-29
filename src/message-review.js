@@ -116,7 +116,7 @@ function allowedRichHtml(input) {
 
 function previewContent(payload) {
   const preview = payload.preview ?? {};
-  if (preview.kind === "rich") return allowedRichHtml(preview.html ?? "");
+  if (preview.kind === "rich" || preview.kind === "html") return allowedRichHtml(preview.html ?? "");
   return escapeHtml(preview.text ?? "").replace(/\n/gu, "<br>");
 }
 
@@ -554,9 +554,25 @@ export async function handleMessageReview(request, env, token, decision = false)
     } else {
       result = await telegramRequest(env,payload.telegram.method,payload.telegram.payload,env.__telegramFetch??fetch);
     }
-    if (result?.chat?.id !== undefined && Number.isInteger(result.message_id)) {
-      await upsertTelegramMessage(db,archiveMessage(result),now,"mcp");
-    } else if (oldRecord && payload.edit) {
+    const isMediaGroup = payload.telegram.method === "sendMediaGroup";
+    if (isMediaGroup && (
+      !Array.isArray(result) ||
+      result.length < 2 ||
+      result.length > 10 ||
+      result.some((message) =>
+        message?.chat?.id === undefined || !Number.isInteger(message.message_id))
+    )) {
+      throw new Error("Telegram returned an invalid sendMediaGroup result; the album could not be archived safely.");
+    }
+    const resultMessages = Array.isArray(result) ? result : [result];
+    const archivedResultMessages = [];
+    for (const message of resultMessages) {
+      if (message?.chat?.id !== undefined && Number.isInteger(message.message_id)) {
+        await upsertTelegramMessage(db, archiveMessage(message), now, "mcp");
+        archivedResultMessages.push(message);
+      }
+    }
+    if (archivedResultMessages.length === 0 && oldRecord && payload.edit) {
       let content = {};
       try { content=JSON.parse(oldRecord.content_json); } catch {}
       const nextMessage = {
@@ -574,7 +590,12 @@ export async function handleMessageReview(request, env, token, decision = false)
       }
       await upsertTelegramMessage(db,archiveMessage(nextMessage),now,"mcp_edit");
     }
-    const resultSummary = {message_id:result?.message_id??payload.edit?.message_id??null,chat_id:payload.telegram.payload.chat_id};
+    const resultMessageIds = archivedResultMessages.map((message) => message.message_id);
+    const resultSummary = {
+      message_id: resultMessageIds[0] ?? payload.edit?.message_id ?? null,
+      ...(isMediaGroup ? { message_ids: resultMessageIds } : {}),
+      chat_id: payload.telegram.payload.chat_id ?? archivedResultMessages[0]?.chat?.id ?? null,
+    };
     await finishMessageReviewRequest(db,tokenHash,"approved",now,{result:resultSummary});
     return new Response(JSON.stringify({status:"approved",message:"✅ تأیید شد و عملیات با موفقیت به Telegram ارسال شد.",result:resultSummary}),{headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store"}});
   } catch (error) {

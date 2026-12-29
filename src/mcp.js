@@ -536,7 +536,12 @@ export const TOOL_DEFS = [
       if (args.parse_mode) payload.parse_mode = args.parse_mode;
       return createReviewResult(env, auth, context, "send_message", "telegram:send",
         { method: "sendMessage", payload },
-        { kind: "text", text: args.text, ...(args.reply_markup !== undefined ? { reply_markup: args.reply_markup } : {}) });
+        {
+          kind: args.parse_mode === "HTML" ? "html" : "text",
+          text: args.text,
+          ...(args.parse_mode === "HTML" ? { html: args.text } : {}),
+          ...(args.reply_markup !== undefined ? { reply_markup: args.reply_markup } : {}),
+        });
     },
   },
   {

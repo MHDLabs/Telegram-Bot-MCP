@@ -100,7 +100,7 @@ A criterion is complete only when its implementation, tests and evidence support
 
 The following items describe `feat/message-archive-review-ui`, not the immutable published `v2.1.0` release. Live verification is intentionally deferred until after merge and separate owner authorization.
 
-- [x] Feature branch exposes 39 typed MCP tools and D1 schema version 10 (migrations `0001`–`0010`).
+- [x] Feature branch exposes 40 typed MCP tools and D1 schema version 10 (migrations `0001`–`0010`).
 - [x] A guarded D1 export utility verifies the configured database ID and pinned Wrangler version, checks ordered migration history, records schema objects/table row counts, exports SQL outside the repository, and writes a SHA-256 manifest with a 14-day retention expiry.
 - [x] A guarded isolated-restore verifier checks the backup hash, source ID, target database name/ID, empty target, migration history, schema objects, row counts and foreign-key integrity; it never deletes a failed target.
 - [x] A recovery runbook documents backup confidentiality, retention, isolated restore and production approval checkpoints.

@@ -340,6 +340,25 @@ test("set_webhook can enable every supported Bot API update family", async () =>
   assert.deepEqual(calls[0].body.allowed_updates, allowedUpdates);
 });
 
+
+test("send_message HTML parse mode is retained in browser review preview metadata", async () => {
+  clearRateLimits();
+  const env = await testEnv();
+  const html = '<b>Important</b> <a href="https://example.com">details</a>';
+  const result = await executeTool("send_message", env, sendAuth, {
+    chat_id: "123",
+    text: html,
+    parse_mode: "HTML",
+  }, telegramStub([]), reviewContext);
+
+  const { payload, row } = await readReview(env, result);
+  assert.equal(row.status, "pending");
+  assert.equal(payload.telegram.payload.parse_mode, "HTML");
+  assert.equal(payload.preview.kind, "html");
+  assert.equal(payload.preview.html, html);
+  env.DB.close();
+});
+
 test("media tools reject URLs and create browser previews for file IDs", async () => {
   clearRateLimits();
   const env = await testEnv();

@@ -163,6 +163,107 @@ test("unsupported media types are not fetched by the review media endpoint", asy
   env.DB.close();
 });
 
+
+test("approved media groups archive every returned message and report all message IDs", async () => {
+  const env = await testEnv();
+  await setupGrant(env);
+  const album = [
+    {
+      message_id: 101,
+      date: 1700000000,
+      media_group_id: "album-101",
+      chat: { id: Number(CHAT_ID), type: "private" },
+      photo: [{ file_id: "album-photo-a", file_unique_id: "album-photo-a-unique", file_size: 1200, width: 640, height: 480 }],
+    },
+    {
+      message_id: 102,
+      date: 1700000001,
+      media_group_id: "album-101",
+      chat: { id: Number(CHAT_ID), type: "private" },
+      photo: [{ file_id: "album-photo-b", file_unique_id: "album-photo-b-unique", file_size: 2400, width: 1280, height: 960 }],
+    },
+  ];
+  const pending = await makeReview(env, {
+    action: "send_media_group",
+    telegram: {
+      method: "sendMediaGroup",
+      payload: {
+        chat_id: CHAT_ID,
+        media: [
+          { type: "photo", media: "source-photo-a" },
+          { type: "photo", media: "source-photo-b" },
+        ],
+      },
+    },
+    preview: {
+      kind: "text",
+      text: "پیش‌نمایش آلبوم",
+      media: [
+        { type: "photo", file_id: "source-photo-a" },
+        { type: "photo", file_id: "source-photo-b" },
+      ],
+    },
+  });
+
+  const deliveries = [];
+  env.__telegramFetch = async (url, init) => {
+    deliveries.push({ method: String(url).split("/").pop(), payload: JSON.parse(init.body) });
+    return new Response(JSON.stringify({ ok: true, result: album }), {
+      headers: { "content-type": "application/json" },
+    });
+  };
+
+  const response = await decide(env, pending.token);
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.status, "approved");
+  assert.deepEqual(body.result.message_ids, [101, 102]);
+  assert.equal(body.result.message_id, 101);
+  assert.equal(body.result.chat_id, CHAT_ID);
+  assert.equal(deliveries.length, 1);
+  assert.equal(deliveries[0].method, "sendMediaGroup");
+
+  const first = await getTelegramMessage(env.DB, CHAT_ID, 101);
+  const second = await getTelegramMessage(env.DB, CHAT_ID, 102);
+  assert.ok(first);
+  assert.ok(second);
+  assert.equal(first.file_id, "album-photo-a");
+  assert.equal(second.file_id, "album-photo-b");
+  assert.equal(JSON.parse(first.content_json).media_group_id, "album-101");
+  assert.equal(JSON.parse(second.content_json).media_group_id, "album-101");
+
+  const duplicate = await decide(env, pending.token);
+  assert.equal(duplicate.status, 409);
+  assert.equal(deliveries.length, 1);
+  env.DB.close();
+});
+
+test("HTML message previews render allowlisted Telegram markup and escape unsafe HTML", async () => {
+  const env = await testEnv();
+  await setupGrant(env);
+  const pending = await makeReview(env, {
+    action: "send_message",
+    telegram: {
+      method: "sendMessage",
+      payload: { chat_id: Number(CHAT_ID), text: "<b>Bold</b>", parse_mode: "HTML" },
+    },
+    preview: {
+      kind: "html",
+      html: '<b>Bold</b> <a href="https://example.com/docs">safe link</a> <script>alert(1)</script> <a href="javascript:alert(1)">unsafe link</a>',
+    },
+  });
+
+  const page = await getReviewPage(env, pending.token);
+  const html = await page.text();
+  assert.equal(page.status, 200);
+  assert.ok(html.includes("<b>Bold</b>"));
+  assert.ok(html.includes('<a href="https://example.com/docs" target="_blank" rel="noopener noreferrer">safe link</a>'));
+  assert.ok(html.includes("&lt;script&gt;alert(1)&lt;/script&gt;"));
+  assert.ok(html.includes("&lt;a href=&quot;javascript:alert(1)&quot;&gt;unsafe link&lt;/a&gt;"));
+  assert.equal(html.includes("<script>alert(1)</script>"), false);
+  env.DB.close();
+});
+
 test("edit approval holds an exclusive lock, snapshots the old version and runs once", async () => {
   const env = await testEnv();
   await setupGrant(env);
