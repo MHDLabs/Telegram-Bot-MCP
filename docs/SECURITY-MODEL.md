@@ -44,7 +44,7 @@ The implemented authorization server includes:
 
 - Webhook secret validation occurs before update parsing.
 - Update IDs are deduplicated and processing uses retryable claim leases.
-- Stored observations retain metadata/provenance, not raw message bodies.
+- Ordinary webhook observation telemetry retains metadata/provenance rather than the raw webhook request body. The active feature branch separately archives selected message content under the bounded retention policy documented below.
 - Telegram API methods, destinations and method-specific payloads are validated.
 - Telegram 429 responses surface `retry_after`; non-idempotent operations are not blindly retried.
 - Upload/download sizes are bounded. The current mainline limits document upload to 8 MiB and file download to 4 MiB.
@@ -61,10 +61,10 @@ The first private account to send `/start` during initial bootstrap becomes the 
 
 The presence of the controls above does not mean the current mainline has completed an independent security audit. The following remain separate Phase 5/6 work:
 
-- Full dependency and secret scanning.
+- The feature-branch dependency audit passed on implementation SHA `d20bc1a` with zero npm audit findings; this is not a full security audit.\n- Secret scanning across current source and relevant Git history.
 - Review of current OAuth/MCP/Telegram/Worker boundaries and CI/CD permissions.
 - Production deployment approval and branch protection, if required.
 - Admin recovery/transfer threat model and implementation.
 - Verified backup/restore and rollback procedures.
 
-See [Security Requirements](SECURITY-REQUIREMENTS.md), [Agent Handoff: Phases 3–6](AGENT-HANDOFF-PHASES.md) and [Verification Evidence](../EVIDENCE.md).
+## Feature-branch archive data handling\n\nThe active `feat/message-archive-review-ui` branch intentionally stores selected message content for up to 30 days: text/captions, selected entities, chat/sender identifiers, media IDs/metadata and inline `reply_markup` (including its button `callback_data`). Pre-edit snapshots have their own 30-day expiry. This is separate from the 24-hour callback-query telemetry retention.\n\nTemporary browser-review upload bytes are stored in D1 chunks (maximum 8 MiB per review), removed when a request reaches a final state, and swept from expired pending requests every 15 minutes. Scheduler delays can extend physical retention beyond nominal expiry. The archive behavior is not part of published `v2.1.0`; owner acceptance of this data-retention/privacy change remains required before a future release.\n\nSee [Security Requirements](SECURITY-REQUIREMENTS.md), [Agent Handoff: Phases 3–6](AGENT-HANDOFF-PHASES.md) and [Verification Evidence](../EVIDENCE.md).
