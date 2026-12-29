@@ -4,7 +4,7 @@ This project runs one personal Telegram bot behind one Cloudflare Worker and one
 
 ## Requirements
 
-- Node.js 22 or newer.
+- Node.js 24.11 or newer.
 - Cloudflare Workers and D1.
 - A Telegram bot token from BotFather.
 
@@ -74,11 +74,12 @@ Callback-query identifiers are retained for at most 24 hours. Only callback data
 
 ## Scheduled maintenance
 
-A Cloudflare Cron Trigger runs D1 retention cleanup daily at 03:17 UTC.
-It removes expired OAuth records, stale rate-limit rows, old audit/update
-records, expired menu actions, and observed chats/contacts beyond their
-retention window. OAuth endpoints also perform opportunistic cleanup.
-The scheduled handler does not require Queues, Durable Objects, KV or R2.
+Cloudflare Cron Triggers run two scheduled maintenance tasks:
+
+- Every 15 minutes (`*/15 * * * *`), the Worker expires abandoned message-review requests and removes their temporary upload chunks.
+- Daily at 03:17 UTC (`17 3 * * *`), the Worker removes expired OAuth records, stale rate-limit rows, old audit/update records, expired menu actions, and observed chats/contacts beyond their retention window.
+
+OAuth endpoints also perform opportunistic cleanup. The 15-minute task is limited to expired review uploads; archived message history follows its own retention period. The scheduled handler does not require Queues, Durable Objects, KV or R2.
 
 ## Database migration
 
