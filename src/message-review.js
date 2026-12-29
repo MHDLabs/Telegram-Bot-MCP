@@ -108,10 +108,9 @@ export async function createMessageReview(env, auth, origin, action, requiredSco
 function allowedRichHtml(input) {
   let html = escapeHtml(input);
   html = html.replace(/&lt;(\/?)(b|strong|i|em|u|s|del|code|pre|blockquote|tg-spoiler|p|h[1-6]|ul|ol|li|hr|br)&gt;/giu, (_m, close, tag) => "<" + close + tag.toLowerCase() + ">");
-  // Stop at the escaped attribute quote; [^&quot;] is a character class, not an HTML-entity delimiter.
-  html = html.replace(/&lt;a href=&quot;(https:\/\/[^\r\n]*?|tg:\/\/[A-Za-z0-9_/?=&.-]+|mailto:[^\r\n]*?)&quot;&gt;/giu,
-    (_m, href) => '<a href="' + href + '" target="_blank" rel="noopener noreferrer">');
-  html = html.replace(/&lt;\/a&gt;/giu, "</a>");
+  // Restore only complete anchors with an allowed URL scheme; unsafe or unmatched anchors stay escaped.
+  html = html.replace(/&lt;a href=&quot;(https:\/\/[^\r\n]*?|tg:\/\/[A-Za-z0-9_/?=&.-]+|mailto:[^\r\n]*?)&quot;&gt;([\s\S]*?)&lt;\/a&gt;/giu,
+    (_m, href, content) => '<a href="' + href + '" target="_blank" rel="noopener noreferrer">' + content + "</a>");
   return html.replace(/\n/gu, "<br>");
 }
 
