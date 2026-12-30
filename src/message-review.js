@@ -321,6 +321,12 @@ async function archiveCopiedMessage(db, payload, result, now) {
   }
 
   const content = JSON.parse(JSON.stringify(sourceContent));
+  const sourceMedia = {
+    media_type: sourceContent.media_type ?? null,
+    media: sourceContent.media ?? null,
+    media_items: Array.isArray(sourceContent.media_items) ? sourceContent.media_items : [],
+    rich_message: sourceContent.rich_message ?? null,
+  };
   content.message_id = result.message_id;
   content.chat = { id: numericDestination, type: null, username: null, title: null };
   content.date = Number.isInteger(result.date) ? result.date : now;
@@ -328,6 +334,21 @@ async function archiveCopiedMessage(db, payload, result, now) {
   content.from = null;
   content.media_group_id = null;
   content.reply_markup = telegram.payload.reply_markup ?? null;
+  // copyMessage returns only MessageId, so Telegram has not supplied the
+  // destination media file IDs or a full destination Message. Preserve source
+  // media as provenance, not as media belonging to the copied destination.
+  content.copy_snapshot_partial = true;
+  content.copied_from = {
+    chat_id: String(telegram.payload.from_chat_id),
+    message_id: telegram.payload.message_id,
+    ...sourceMedia,
+  };
+  content.media = null;
+  content.media_items = [];
+  content.rich_message = null;
+  content.rich_media = [];
+  content.file_id = null;
+  content.file_unique_id = null;
   if (Object.hasOwn(telegram.payload, "caption")) {
     content.caption = telegram.payload.caption ?? null;
     content.caption_entities = telegram.payload.caption_entities ?? null;
@@ -343,8 +364,8 @@ async function archiveCopiedMessage(db, payload, result, now) {
     text: content.text ?? null,
     caption: content.caption ?? null,
     content,
-    file_id: content.media?.file_id ?? null,
-    file_unique_id: content.media?.file_unique_id ?? null,
+    file_id: null,
+    file_unique_id: null,
     media_type: content.media_type ?? null,
   }, now, "mcp_copy");
 
