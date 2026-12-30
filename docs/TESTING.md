@@ -73,17 +73,27 @@ For the `v2.1.0` release lineage: CI run `50624755355` and Deploy run `506247553
 
 [GitHub Actions run 52580381552](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52580381552) passed on implementation SHA `8b10b4a3a7b8ce256bf9727240c38128ca9f06eb`. The Node.js 24 suite reported **175 unit tests passed, 0 failed**, **33 compatibility checks passed, 0 failed**, `npm audit --audit-level=high` found **0 vulnerabilities**, and Gitleaks 8.30.0 reported `no leaks found`. This run includes regression coverage for in-flight review cleanup and webhook archival of inline-keyboard `callback_data`. Tests use fixtures, SQLite-backed D1 and stubbed network calls; no live Telegram, real D1, deployment, restore or rollback was performed.
 
+## Feature-branch current-head CI and approval-boundary evidence — 30 December 2026
+
+This evidence applies to exact feature-branch HEAD `e987256376314dd2f732c0a318b30e5199d5e019`.
+
+- [Push CI run 52609283506](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52609283506) and [Pull Request CI run 52609295482](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52609295482) both completed successfully using the `Node.js 24 / unit + compatibility` job.
+- Syntax/unit tests: **186 passed, 0 failed**. MCP/Worker compatibility: **33 passed, 0 failed**.
+- `npm audit --audit-level=high`: **0 vulnerabilities**. Gitleaks 8.30.0 scanned fetched Git history: **no leaks found**.
+- The suite passed `browser review token only queues a request; only the registered Telegram admin callback can execute it`, confirming that a browser review token can request a decision but cannot finalize the operation without the registered Telegram admin callback.
+- These are automated CI checks using fixtures, a SQLite-backed D1 adapter and stubbed Telegram/network calls. They do not prove live Telegram integration, real D1 export/restore, production deployment, restored-Worker smoke testing, rollback or a broader independent security review.
+
 ## Release workflow and immutable tags
 
 The published `v2.1.0` release contains 33 tools; the earlier immutable `v2.0.0` release contains 18. The release workflow validates tags against package and lockfile metadata plus a matching Changelog section, runs checks, builds the Worker bundle and attaches its SHA-256 checksum. Never edit a published tag/release to include later code.
 
 ## Phase 3 — Real integration test plan (after merge)
 
-Live Phase 3 tests are explicitly deferred until the feature branch has been merged and separately authorized. The previous 33-tool live matrix applies only to the deployed `v2.1.0` baseline. After merge, repeat and extend it to all 39 tools using a supported third-party MCP client and the deployed Worker:
+Live Phase 3 tests are explicitly deferred until the feature branch has been merged and separately authorized. The previous 33-tool live matrix applies only to the deployed `v2.1.0` baseline. After merge, repeat and extend it to all 40 tools using a supported third-party MCP client and the deployed Worker:
 
 1. Verify OAuth metadata and the client registration method actually selected (CIMD or DCR).
 2. Complete Authorization Code + PKCE S256, Telegram approval, redirect, token exchange, refresh and revocation through the client. Do not inject a manually created token.
-3. Initialize MCP and list tools, then exercise all 39 tools through the authenticated session.
+3. Initialize MCP and list tools, then exercise all 40 tools through the authenticated session.
 4. Record each tool's scope, input, Telegram bot permission, result and negative/confirmation case.
 5. Live-test photo/video using reusable `file_id` values from the same bot. Do not confuse `file_id` with `file_unique_id`.
 6. Test media albums, document upload/download bounds, callback routing, keyboards, reply parameters and forum topics where supported.

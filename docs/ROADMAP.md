@@ -30,7 +30,7 @@
 
 ## Active feature branch
 
-The owner resumed implementation on `feat/message-archive-review-ui`. This branch adds a 30-day local message archive, edit-review workflow, four archive tools and two public-channel/username tools, bringing the branch to 39 tools and D1 schema version 10. These changes are not part of the published `v2.1.0` release.
+The owner resumed implementation on `feat/message-archive-review-ui`. This branch adds a 30-day local message archive, edit-review workflow, four archive tools and two public-channel/username tools, bringing the branch to 40 tools and D1 schema version 11. These changes are not part of the published `v2.1.0` release.
 
 Phase 4 code-level work now includes a guarded D1 SQL export with a 14-day manifest, checksum/schema/migration/table-count metadata, an isolated empty-database restore verifier, and the [D1 recovery runbook](RECOVERY-RUNBOOK.md). These are implementation and mock-test capabilities only: a real D1 export/restore, Worker application compatibility check and Worker rollback remain unverified.
 
@@ -40,14 +40,14 @@ Detailed agent instructions and acceptance gates are in [Agent Handoff: Phases 3
 
 | Phase | Focus | Status |
 | --- | --- | --- |
-| 3 | Real third-party MCP OAuth interoperability and live Telegram tool execution | Deferred until after merge — existing user-reported live evidence covers the previous 33-tool v2.1.0 baseline; all 39 merged tools and missing negative cases must be checked later |
+| 3 | Real third-party MCP OAuth interoperability and live Telegram tool execution | Deferred until after merge — existing user-reported live evidence covers the previous 33-tool v2.1.0 baseline; all 40 merged tools and missing negative cases must be checked later |
 | 4 | D1 backup/export, isolated restore, Worker rollback, migration compatibility and recovery runbooks | Code-level tools and mocked tests implemented; real D1 restore and Worker rollback deferred until after merge |
-| 5 | Dependency/secret scanning, security review, regression remediation and production deployment safeguards | In progress — feature-branch npm audit passed with 0 vulnerabilities on SHA d20bc1a; secret scanning and broader security review remain |
+| 5 | Dependency/secret scanning, security review, regression remediation and production deployment safeguards | In progress — current-head CI passed on SHA e987256 (186 unit tests, 33 compatibility checks, zero npm audit vulnerabilities and no Gitleaks findings); main protection requires the Node.js 24 check. The separate deployment Environment approval gate and broader security review remain open |
 | 6 | Safe retry policy, admin transfer/recovery, operational runbooks and next-release preparation | Planned |
 
 ## Next release
 
-`v2.1.0` remains the latest published release and its tag is immutable. The owner has resumed pre-merge implementation on `feat/message-archive-review-ui`. The branch CI run on SHA `d20bc1a` passed 167 unit tests and 33 compatibility checks; `npm audit --audit-level=high` found zero vulnerabilities. Secret scanning, broader security review, retry/admin-continuity work and release-candidate review remain outstanding. Live Telegram, real D1 and Worker verification are explicitly deferred until after merge and separate authorization. PR creation, merge, production deployment and a new release/tag each remain separate approval gates.
+`v2.1.0` remains the latest published release and its tag is immutable. The owner has resumed pre-merge implementation on `feat/message-archive-review-ui`. Current HEAD `e987256376314dd2f732c0a318b30e5199d5e019` passed Push CI run 52609283506 and PR CI run 52609295482: 186 unit tests, 33 compatibility checks, zero npm audit vulnerabilities and no Gitleaks findings. Secret scanning, broader security review, retry/admin-continuity work and release-candidate review remain outstanding. Live Telegram, real D1 and Worker verification are explicitly deferred until after merge and separate authorization. PR creation, merge, production deployment and a new release/tag each remain separate approval gates.
 
 ## Scope boundaries
 

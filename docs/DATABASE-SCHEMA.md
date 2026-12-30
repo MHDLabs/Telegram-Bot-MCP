@@ -1,6 +1,6 @@
 # Database schema
 
-Cloudflare D1 is the persistent database. Timestamps use integer UTC Unix seconds. Migrations are numbered and append-only. The `feat/message-archive-review-ui` branch schema version is **10**. The published `v2.1.0` release remains at schema version 5; later branch migrations are not part of that immutable release.
+Cloudflare D1 is the persistent database. Timestamps use integer UTC Unix seconds. Migrations are numbered and append-only. The `feat/message-archive-review-ui` branch schema version is **11**. The published `v2.1.0` release remains at schema version 5; later branch migrations are not part of that immutable release.
 
 ## Current tables
 
@@ -29,7 +29,7 @@ Cloudflare D1 is the persistent database. Timestamps use integer UTC Unix second
 
 ## Removed owner tables
 
-Migration 0003 removes `owner`, `owner_sessions` and `login_attempts`. Migration 0004 adds short-lived callback-query metadata. Migration 0005 adds the `callback_data` column required to persist namespaced MCP callback payloads on databases where migration 0004 was already applied. Migrations 0006–0010 add the bounded message archive and pre-edit snapshots, short-lived message-review requests, per-message edit locks, a reusable media file index, and chunked temporary upload storage. Do not edit already-applied migrations. The old browser-based owner account system is no longer used. OAuth clients and grants are preserved during this migration.
+Migration 0003 removes `owner`, `owner_sessions` and `login_attempts`. Migration 0004 adds short-lived callback-query metadata. Migration 0005 adds the `callback_data` column required to persist namespaced MCP callback payloads on databases where migration 0004 was already applied. Migrations 0006–0010 add the bounded message archive and pre-edit snapshots, short-lived message-review requests, per-message edit locks, a reusable media file index, and chunked temporary upload storage. Migration 0011 adds the nullable `admin_requested_at` marker used to record a browser-requested decision without changing the existing review request status constraint. Do not edit already-applied migrations. The old browser-based owner account system is no longer used. OAuth clients and grants are preserved during this migration.
 
 ## Message archive and review data
 
@@ -59,8 +59,9 @@ Callback rows store the opaque callback-query ID, chat ID, user ID, message ID, 
 | 0008 | `0008_message_edit_locks.sql` | Per-message edit locks |
 | 0009 | `0009_message_file_index.sql` | Reusable media file-ID index |
 | 0010 | `0010_message_review_upload_chunks.sql` | Chunked temporary message-review upload storage |
+| 0011 | `0011_message_review_admin_request_marker.sql` | Nullable marker for a browser-requested admin decision; review status constraint unchanged |
 
-The runtime migration registry currently reports schema version **10** on this feature branch. Confirm the exact checked-out ref before applying migrations; do not infer a production database's version from this document.
+The runtime migration registry currently reports schema version **11** on this feature branch. Confirm the exact checked-out ref before applying migrations; do not infer a production database's version from this document.
 
 ## Migration policy
 

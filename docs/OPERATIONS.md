@@ -34,6 +34,8 @@ npm run compat
 
 The GitHub Actions workflow deploys on every push to `main`. It runs unit and compatibility tests, applies D1 migrations, deploys the Worker, configures the Telegram webhook and checks the live routes.
 
+As of 30 December 2026, `main` is protected and requires the `Node.js 24 / unit + compatibility` status check for everyone. This branch-protection result does not establish a separate protected GitHub Environment approval gate for production deployment. The available read-only response also does not confirm a required pull-request review count. Merging PR #2 is still a separate, deployment-triggering action requiring explicit owner authorization.
+
 Required GitHub Actions secrets:
 
 - `CLOUDFLARE_API_TOKEN`
@@ -83,7 +85,7 @@ OAuth endpoints also perform opportunistic cleanup. The 15-minute task is limite
 
 ## Database migration
 
-The `feat/message-archive-review-ui` branch uses schema version 10. Migrations `0001`–`0005` establish the OAuth, Telegram admin, webhook and callback state; `0006` adds the bounded message archive and pre-edit snapshots; `0007` adds short-lived message-review requests; `0008` adds per-message edit locks; `0009` indexes reusable media file IDs; and `0010` stores temporary review uploads in bounded chunks. The runtime migration registry and SQL files must remain aligned. The published `v2.1.0` release remains at schema version 5.
+The `feat/message-archive-review-ui` branch uses schema version 11. Migrations `0001`–`0005` establish the OAuth, Telegram admin, webhook and callback state; `0006` adds the bounded message archive and pre-edit snapshots; `0007` adds short-lived message-review requests; `0008` adds per-message edit locks; `0009` indexes reusable media file IDs; `0010` stores temporary review uploads in bounded chunks; and `0011` adds the nullable `admin_requested_at` marker used to record a browser-requested decision without changing the existing review status constraint. The runtime migration registry and SQL files must remain aligned. The published `v2.1.0` release remains at schema version 5.
 
 Migrations are append-only. Do not edit an applied migration. Back up D1 before making manual database changes. The branch includes guarded D1 export and isolated-restore verification commands; see [Recovery runbook](RECOVERY-RUNBOOK.md). Automated tests use a mocked Wrangler runner. They do not prove a real export, isolated D1 restore, application-level recovery or Worker rollback.
 

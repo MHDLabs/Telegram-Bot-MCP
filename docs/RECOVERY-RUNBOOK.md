@@ -1,6 +1,6 @@
 # D1 recovery runbook
 
-This runbook applies to the \`feat/message-archive-review-ui\` branch, which currently uses D1 schema version 10 and Wrangler \`4.172.1\` from \`package-lock.json\`. The published \`v2.1.0\` release remains at schema version 5. Always check the exact Worker and database version before a recovery operation.
+This runbook applies to the \`feat/message-archive-review-ui\` branch, which currently uses D1 schema version 11 and Wrangler \`4.172.1\` from \`package-lock.json\`. The published \`v2.1.0\` release remains at schema version 5. Always check the exact Worker and database version before a recovery operation.
 
 ## Data sensitivity and backup policy
 
@@ -39,7 +39,7 @@ npm run d1:backup -- \\
   --output-dir <private-encrypted-storage-directory>
 \`\`\`
 
-The command verifies that the supplied UUID matches the configured \`telegram-bot-mcp\` database in the authenticated account, checks the installed Wrangler version against \`package-lock.json\`, verifies the runtime migration history through schema version 10, records schema objects and table row counts, exports SQL, and compares schema/migration/row-count snapshots before and after the export. It then writes the manifest and SHA-256 digest.
+The command verifies that the supplied UUID matches the configured \`telegram-bot-mcp\` database in the authenticated account, checks the installed Wrangler version against \`package-lock.json\`, verifies the runtime migration history through schema version 11, records schema objects and table row counts, exports SQL, and compares schema/migration/row-count snapshots before and after the export. It then writes the manifest and SHA-256 digest.
 
 The snapshots detect schema, migration or row-count drift during the export window; they are not a content-level checksum of every live row. The SQL artifact checksum covers the exported file itself.
 

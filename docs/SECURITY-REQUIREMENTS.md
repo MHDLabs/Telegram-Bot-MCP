@@ -53,10 +53,12 @@ This document describes security properties that must remain true in every relea
 ## Phase 5 assurance requirements (not yet complete)
 
 - [x] Feature-branch dependency audit for production and development dependencies: `npm audit --audit-level=high` passed on SHA `d20bc1a` with zero reported vulnerabilities. This does not constitute a full security audit.
-- [x] Gitleaks 8.30.0 scanned the current source and fetched Git history on feature-branch HEAD `8b10b4a`; CI reported `no leaks found`.
+- [x] Earlier Gitleaks 8.30.0 scanning on feature-branch HEAD `8b10b4a` reported `no leaks found`.
+- [x] Current-head Push CI run 52609283506 and PR CI run 52609295482 passed on SHA `e987256376314dd2f732c0a318b30e5199d5e019`: 186 unit tests, 33 compatibility checks, zero npm audit vulnerabilities and no Gitleaks 8.30.0 findings. The browser-review approval-boundary regression test passed.
 - Review OAuth, CIMD/DCR, token lifecycle, scope enforcement, confirmation gates, webhook authentication, SSRF boundaries, input/file limits, logs, retention and CI/CD permissions.
 - Triage findings by severity and exploitability; fix verified issues with regression tests.
-- Evaluate GitHub Environment approval, branch protection and required checks. Do not claim these protections exist until configured and tested.
+- [x] As of 30 December 2026, `main` is protected and enforces the required status check `Node.js 24 / unit + compatibility` for everyone.
+- [ ] A separate protected GitHub Environment approval gate for production deployment remains unverified and requires a separately approved governance change. The available read-only response did not confirm required pull-request review rules.
 - Record residual risks and obtain owner acceptance for any unresolved medium/low finding.
 
 ## Phase 6 ownership and operational requirements (not yet complete)
@@ -106,6 +108,5 @@ Do not claim that the feature branch avoids storing message content. Its
 release's privacy/data-retention notice. The owner explicitly accepted the
 30-day retention period and preservation of inline-keyboard callback_data on
 29 December 2026. This is product-policy acceptance only; it does not replace
-the outstanding broader security review, CI evidence or live verification
-gates. The archive must not be released merely because its automated tests
+the outstanding broader security review and live verification gates; current-head automated CI evidence is recorded in this document and in `EVIDENCE.md`. The archive must not be released merely because its automated tests
 pass.

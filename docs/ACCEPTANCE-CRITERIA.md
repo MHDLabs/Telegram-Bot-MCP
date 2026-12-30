@@ -31,7 +31,8 @@ A criterion is complete only when its implementation, tests and evidence support
 - [x] Production workflow applies remote D1 migrations, deploys the Worker, configures the Telegram webhook and runs deployed HTTP smoke checks.
 - [ ] Production rollback is verified against a known-good deployment.
 - [ ] A protected GitHub Environment or equivalent approval gate is configured and tested for production deployments.
-- [ ] Main branch protection requires review and passing checks.
+- [x] As of 30 December 2026, `main` is protected and enforces the required status check `Node.js 24 / unit + compatibility` for everyone.
+- [ ] The available read-only branch response did not confirm the required pull-request review count or stale-review dismissal policy.
 - [x] Feature-branch `npm audit --audit-level=high` passed on SHA `d20bc1a` with zero reported vulnerabilities. This covers the dependency advisory audit only.
 - [x] Gitleaks 8.30.0 scanned the current source and fetched Git history on feature-branch HEAD `8b10b4a`; CI reported `no leaks found`.
 
@@ -114,7 +115,8 @@ The following items describe `feat/message-archive-review-ui`, not the immutable
 - [x] The owner acknowledged that merging PR #2 triggers the `main` deployment workflow (D1 migrations, Worker deployment, Telegram webhook configuration and deployed smoke tests). This records awareness and does not authorize an independent merge or manual deployment.
 - [x] Edit previews show the effective `reply_markup`; omitted markup preserves the archived keyboard, and all three edit tools enforce `confirm: true`.
 - [x] Hardening CI run 52579770235 passed on SHA `6f39e548844e3447ca6adc8d41eea1b26fd62b`: 174 unit tests, 33 compatibility checks, npm audit with zero vulnerabilities and Gitleaks with no leaks found.
-- [x] Latest hardening CI run 52580381552 passed on SHA `8b10b4a3a7b8ce256bf9727240c38128ca9f06eb`: 175 unit tests, 33 compatibility checks, npm audit with zero vulnerabilities and Gitleaks with no leaks found.
+- [x] Earlier hardening CI run 52580381552 passed on SHA `8b10b4a3a7b8ce256bf9727240c38128ca9f06eb`: 175 unit tests, 33 compatibility checks, npm audit with zero vulnerabilities and Gitleaks with no leaks found.
+- [x] Current-head Push and PR CI runs 52609283506 and 52609295482 both passed on SHA `e987256376314dd2f732c0a318b30e5199d5e019`: 186 unit tests, 33 compatibility checks, zero npm audit vulnerabilities and no Gitleaks findings.
 - [ ] A real D1 export and isolated restore have been completed and verified against a non-production Cloudflare database.
 - [ ] A Worker bound to the restored database has passed isolated application smoke tests.
 - [ ] A rollback to a known-good Worker version has been tested with compatible D1 schema.
@@ -124,8 +126,9 @@ The following items describe `feat/message-archive-review-ui`, not the immutable
 - [x] Gitleaks 8.30.0 scanned the current source and fetched Git history on feature-branch HEAD `6f39e3e`; CI reported `no leaks found`.
 - [ ] OAuth, MCP, Telegram, webhook, HTTP, data-retention and CI/CD security review is recorded.
 - [ ] Verified findings are fixed with regression tests; remaining risks are explicitly accepted by the owner.
-- [ ] CI regression evidence confirms that browser review links only request a decision and only the registered Telegram admin callback can finalize it.
-- [ ] Production approval/branch protection is accurately documented and tested if enabled.
+- [x] Current-head CI includes the regression test `browser review token only queues a request; only the registered Telegram admin callback can execute it` (HEAD `e987256`; Push run 52609283506 and PR run 52609295482).
+- [x] Current `main` branch protection and its required Node.js 24 status check are documented from a read-only GitHub lookup.
+- [ ] A separate protected GitHub Environment approval gate for production deployment is configured and tested.
 
 ## Phase 6 — Reliability and next release
 

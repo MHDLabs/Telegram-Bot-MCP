@@ -164,3 +164,21 @@ This evidence applies to `feat/message-archive-review-ui` at commit `8b10b4a3a7b
 - Gitleaks 8.30.0 scanned the fetched Git history: **no leaks found**.
 - New regression coverage verifies active processing reviews survive general retention cleanup and are reclaimed only after the 30-minute lease; a real webhook-ingested message retains the complete inline keyboard including `callback_data`.
 - Tests use fixtures, SQLite-backed D1 and stubbed network calls. No live Telegram, real Cloudflare D1 operation, production deployment, restore or rollback was performed.
+
+
+## Feature-branch current-head CI and repository-governance evidence — 30 December 2026
+
+This evidence applies to `feat/message-archive-review-ui` at exact HEAD
+`e987256376314dd2f732c0a318b30e5199d5e019`. It is pre-merge CI and repository-governance evidence only; it does not change the published `v2.1.0` release or prove production deployment.
+
+- [Push CI run 52609283506](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52609283506) and [Pull Request CI run 52609295482](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52609295482) both completed successfully for this exact HEAD.
+- Each run completed the `Node.js 24 / unit + compatibility` job. Syntax/unit tests reported **186 passed, 0 failed**; MCP/Worker compatibility reported **33 passed, 0 failed**.
+- `npm audit --audit-level=high` reported **0 vulnerabilities**. Gitleaks 8.30.0 scanned the fetched Git history and reported **no leaks found**.
+- The unit suite includes the regression test `browser review token only queues a request; only the registered Telegram admin callback can execute it`. Browser possession of the review token can queue a decision request, but cannot itself finalize the operation.
+- These are automated CI results using test fixtures, a SQLite-backed D1 adapter and stubbed Telegram/network calls. No live Telegram API operation, real D1 export/restore, production Worker test, production deployment, production smoke test or Worker rollback was performed for these runs. The broader independent security review remains open.
+
+### Main-branch protection and PR review status
+
+A read-only GitHub branch lookup on 30 December 2026 reported `main` as protected and showed the required status check `Node.js 24 / unit + compatibility`, enforced for everyone. The returned branch summary did not establish the required pull-request review count or stale-review policy. It also did not establish a separate protected GitHub Environment approval gate for production deployment; do not infer one from branch protection.
+
+At this verification, PR #2 remained open and unmerged. Its latest recorded review remained `CHANGES_REQUESTED`, submitted against the earlier head `98815f13b6b4ca0c9f9ba2a1b7f7b3a20a72b5b6`; no newer approving review was recorded. The feature branch was 63 commits ahead of `main` and 0 commits behind it.
