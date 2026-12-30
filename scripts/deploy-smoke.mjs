@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { SCHEMA_VERSION } from "../src/db.js";
 
 const configuredUrl = process.env.WORKER_URL;
 if (!configuredUrl) {
@@ -35,7 +36,11 @@ await expectStatus("health endpoint", health, [200]);
 const healthBody = await health.json();
 assert.equal(healthBody.ok, true, "health response must set ok=true");
 assert.equal(healthBody.service, "telegram-bot-mcp", "health response must identify the service");
-assert.equal(healthBody.schema, 5, "health response must report schema version 5");
+assert.equal(
+  healthBody.schema,
+  SCHEMA_VERSION,
+  "health response must report the current schema version",
+);
 console.log("PASS health response shape");
 
 const webhook = await request("/webhook/telegram");
