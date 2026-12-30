@@ -3,6 +3,40 @@
 // messages, logs, or tool results. Timeouts bound every call and Telegram
 // 429 responses surface retry_after instead of being blindly retried.
 const TELEGRAM_API = "https://api.telegram.org";
+export const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
+export const MAX_UPLOAD_BASE64_LENGTH = Math.ceil(MAX_UPLOAD_BYTES / 3) * 4;
+export function decodeBase64Upload(value, maxBytes = MAX_UPLOAD_BYTES) {
+  if (typeof value !== "string" || value.length === 0 ||
+      value.length > Math.ceil(maxBytes / 3) * 4 ||
+      value.length % 4 !== 0) {
+    throw new Error("Upload content must be canonical base64.");
+  }
+  const padding = value.endsWith("==") ? 2 : value.endsWith("=") ? 1 : 0;
+  const dataLength = value.length - padding;
+  if ((padding === 2 && dataLength % 4 !== 2) ||
+      (padding === 1 && dataLength % 4 !== 3) ||
+      (padding === 0 && dataLength % 4 !== 0)) {
+    throw new Error("Upload content must be canonical base64.");
+  }
+  for (let index = 0; index < dataLength; index += 1) {
+    const code = value.charCodeAt(index);
+    const valid = (code >= 65 && code <= 90) || (code >= 97 && code <= 122) ||
+      (code >= 48 && code <= 57) || code === 43 || code === 47;
+    if (!valid) throw new Error("Upload content must be canonical base64.");
+  }
+  for (let index = dataLength; index < value.length; index += 1) {
+    if (value.charCodeAt(index) !== 61) throw new Error("Upload content must be canonical base64.");
+  }
+  let binary;
+  try { binary = atob(value); }
+  catch { throw new Error("Upload content must be valid base64."); }
+  if (binary.length === 0 || binary.length > maxBytes || btoa(binary) !== value) {
+    throw new Error("Upload content is empty, oversized, or invalid base64.");
+  }
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+  return bytes;
+}
 
 const ALLOWED_METHODS = new Set([
   "getMe",
@@ -106,22 +140,52 @@ export function validateFileId(value) {
   if (typeof value !== "string" || value.length === 0 || value.length > 1024) {
     return "A Telegram file_id is required (maximum 1024 characters).";
   }
-  if (/^https?:\/\//iu.test(value)) return "URLs are not accepted; use a Telegram file_id.";
+  if (/^[A-Za-z][A-Za-z0-9+.-]*:\/\//u.test(value)) return "URLs are not accepted; upload references are not accepted; use a Telegram file_id.";
   return null;
 }
 
-export async function telegramUpload(env, method, fields, file, fetchFn = fetch) {
+export async function telegramUpload(env, method, fields, files, fetchFn = fetch) {
   if (!env.TELEGRAM_BOT_TOKEN) throw new Error("TELEGRAM_BOT_TOKEN is not configured.");
-  if (!["sendDocument"].includes(method)) throw new Error("Telegram upload method is not allowed.");
-  if (!file || !(file.bytes instanceof Uint8Array) || file.bytes.byteLength === 0) {
-    throw new Error("A non-empty upload is required.");
+  const uploads = Array.isArray(files) ? files : [files];
+  if (!["sendDocument", "sendAnimation", "sendSticker", "sendRichMessage"].includes(method)) {
+    throw new Error("Telegram upload method is not allowed.");
+  }
+  if (!uploads.length || uploads.length > 10) throw new Error("One to ten upload files are required.");
+  const seen = new Set();
+  let totalBytes = 0;
+  for (const file of uploads) {
+    if (!file || typeof file.field !== "string" || !/^[A-Za-z0-9_-]{1,80}$/u.test(file.field) ||
+        seen.has(file.field) || !(file.bytes instanceof Uint8Array) || file.bytes.byteLength === 0 ||
+        typeof file.filename !== "string" || !file.filename || file.filename.length > 128) {
+      throw new Error("A valid, non-empty multipart upload is required.");
+    }
+    totalBytes += file.bytes.byteLength;
+    if (totalBytes > MAX_UPLOAD_BYTES) throw new Error("Multipart uploads exceed the 8 MiB combined limit.");
+    seen.add(file.field);
+  }
+  if (method !== "sendRichMessage") {
+    const expected = { sendDocument: "document", sendAnimation: "animation", sendSticker: "sticker" }[method];
+    if (uploads.length !== 1 || uploads[0].field !== expected) {
+      throw new Error("The multipart file field does not match the Telegram method.");
+    }
+  } else {
+    const richMedia = fields?.rich_message?.media;
+    const attached = new Set((Array.isArray(richMedia) ? richMedia : [])
+      .map((item) => item?.media?.media)
+      .filter((value) => typeof value === "string" && value.startsWith("attach://"))
+      .map((value) => value.slice("attach://".length)));
+    if (attached.size !== uploads.length || uploads.some((file) => !attached.has(file.field))) {
+      throw new Error("Rich message upload fields must match its attach:// media references.");
+    }
   }
   const form = new FormData();
   for (const [key, value] of Object.entries(fields ?? {})) {
     if (value === undefined || value === null) continue;
     form.append(key, typeof value === "object" ? JSON.stringify(value) : String(value));
   }
-  form.append("document", new Blob([file.bytes], { type: file.contentType || "application/octet-stream" }), file.filename);
+  for (const file of uploads) {
+    form.append(file.field, new Blob([file.bytes], { type: file.contentType || "application/octet-stream" }), file.filename);
+  }
   let response;
   try {
     response = await fetchFn(TELEGRAM_API + "/bot" + env.TELEGRAM_BOT_TOKEN + "/" + method, {

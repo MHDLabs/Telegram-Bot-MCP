@@ -3,9 +3,9 @@
 [![M8ven Score](https://m8ven.ai/badge/mcp/mhdlabs-telegram-bot-mcp-wgzant?v=e0bd30891be0f6bc789d925ffe117a33)](https://m8ven.ai/mcp/mhdlabs-telegram-bot-mcp-wgzant?s=readme)
 [![On MCP Radar](https://mcp.liqiwa.com/badge.svg)](https://mcp.liqiwa.com/s/MHDLabs--Telegram-Bot-MCP.html)
 
-A personal MCP server that turns a Telegram bot into an actionable tool for AI agents. Agents can send messages to private chats and channels the bot can access, use Telegram Rich Messages, manage media and interact with Telegram through 33 scoped tools. Built on Cloudflare Workers + D1.
+A personal MCP server that turns a Telegram bot into an actionable tool for AI agents. The published `v2.1.0` release exposes 33 scoped tools; the active `feat/message-archive-review-ui` branch extends the source to 40 tools with message archive/review capabilities. Built on Cloudflare Workers + D1.
 
-**MIT · Node.js 22+ · Cloudflare Workers + D1**
+**MIT · Node.js 24.11+ · Cloudflare Workers + D1**
 
 > [!IMPORTANT]
 > **The published `v2.1.0` release is the current release.** It contains 33 typed MCP tools, D1 schema v5, advanced Telegram messaging and the OAuth-protected architecture. The immutable `v2.0.0` release remains available as the previous stable release; `v1.0.0` is an unauthenticated prototype and must not be used for public or sensitive access. Published tags are immutable; see [verification evidence](EVIDENCE.md) and [the agent handoff](docs/AGENT-HANDOFF-PHASES.md) for current status.
@@ -17,16 +17,16 @@ A personal MCP server that turns a Telegram bot into an actionable tool for AI a
 - 🔐 **OAuth approvals happen in Telegram.** When ChatGPT or another MCP client connects, the browser shows a small waiting page and the bot sends an approval message with **Approve** and **Deny** buttons.
 - ✅ **Approve** creates the OAuth authorization code and automatically returns the browser to the client. **Deny** returns the standard `access_denied` response.
 - 🧭 **The Telegram menu** manages pending requests, clients, active grants, bot status, observed chats, recent updates, event history and stored data.
-- 🧰 **33 typed MCP tools** expose scoped Telegram operations, including Rich Messages, advanced media, albums, keyboards, callbacks, message copying/editing, pin/unpin and bounded file transfer.
+- 🧰 **40 typed MCP tools on this feature branch** expose scoped Telegram operations, including the 30-day local message archive, browser review/approval, Rich Messages, advanced media, albums, keyboards, callbacks, message copying/editing, pin/unpin and bounded file transfer. The published `v2.1.0` release remains at 33 tools until a separately approved release.
 - ✨ **Telegram Rich Messages:** agents can send structured HTML with headings, lists, tables, collapsible sections, quotations, code, math, links and supported rich buttons. The bot API feature does not require the owner's personal Telegram Premium subscription; Premium-only features such as custom emoji remain subject to Telegram's own rules.
 - 🚀 **Latest release:** `v2.1.0` is published. See [GitHub Releases](https://github.com/MHDLabs/Telegram-Bot-MCP/releases).
-- 🧹 **Daily retention cleanup** keeps expired OAuth records and old observed data bounded without requiring paid Cloudflare products.
+- 🧹 **Retention cleanup** expires abandoned browser-review uploads every 15 minutes and runs the broader OAuth/archive retention sweep daily.
 
 There is no web admin dashboard, owner login, admin password, browser session or web-based consent form. The MCP endpoint requires OAuth and enforces per-tool scopes.
 
 ## Run locally
 
-Requires Node.js 22 or newer.
+Requires Node.js 24.11 or newer.
 
 ```sh
 npm ci
@@ -49,7 +49,7 @@ The compatibility suite uses a SQLite-backed D1 test adapter and a stubbed Teleg
 Production deploys automatically on every push to `main`. GitHub Actions:
 
 1. Runs unit and compatibility checks.
-2. Creates the D1 database if it does not exist and applies numbered migrations.
+2. Verifies that the configured D1 database already exists, then applies numbered migrations. It refuses to create or switch databases automatically.
 3. Derives the webhook secret from the Telegram bot token, configures it as a Worker secret and deploys the Worker.
 4. Registers the Telegram webhook from the Worker and verifies the result.
 5. Runs live post-deploy smoke tests for health, OAuth discovery and anonymous MCP rejection.
@@ -74,8 +74,8 @@ Connect an MCP client using the Worker URL and its normal OAuth flow. During aut
 
 - [Architecture](docs/ARCHITECTURE.md) · [Product](docs/PRODUCT-SPEC.md)
 - [OAuth flow](docs/OAUTH-ARCHITECTURE.md) · [Telegram admin](docs/AUTHENTICATION.md)
-- [Operations](docs/OPERATIONS.md) · [Database](docs/DATABASE-SCHEMA.md)
-- [MCP tools](docs/MCP-TOOLS.md) · [Telegram capability limits](docs/TELEGRAM-CAPABILITIES.md)
+- [Operations](docs/OPERATIONS.md) · [Database](docs/DATABASE-SCHEMA.md) · [Recovery runbook](docs/RECOVERY-RUNBOOK.md)
+- [MCP tools: complete agent reference](docs/MCP-TOOLS.md) · [Rich Messages](docs/RICH-MESSAGES.md) · [Agent message guide](docs/AGENT-MESSAGE-GUIDE.md) · [Telegram capability limits](docs/TELEGRAM-CAPABILITIES.md)
 - [Testing](docs/TESTING.md) · [Security model](docs/SECURITY-MODEL.md) · [Verification evidence](EVIDENCE.md)
 - [Agent handoff: Phases 3–6](docs/AGENT-HANDOFF-PHASES.md)
 

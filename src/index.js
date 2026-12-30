@@ -22,7 +22,13 @@ import {
 import { authorizationWaitingPage, errorPage } from "./panel.js";
 import { requestAuthorizationApproval } from "./bot.js";
 import { handleWebhook, handleWebhookSetup } from "./webhook.js";
-import { getPendingAuthorization, expirePendingAuthorization, cleanupExpired } from "./store.js";
+import {
+  getPendingAuthorization,
+  expirePendingAuthorization,
+  cleanupExpired,
+  cleanupExpiredMessageReviewUploads,
+} from "./store.js";
+import { handleMessageReview, handleMessageReviewMedia } from "./message-review.js";
 
 function methodNotAllowed(allowed) {
   return new Response("Method Not Allowed", {
@@ -54,6 +60,9 @@ export default {
     if (!db) throw new Error("Database is not configured for scheduled cleanup.");
     const cleanup = (async () => {
       await applyMigrations(db);
+      if (controller?.cron === "*/15 * * * *") {
+        return cleanupExpiredMessageReviewUploads(db, nowSeconds());
+      }
       return cleanupExpired(db, nowSeconds());
     })();
     if (context?.waitUntil) context.waitUntil(cleanup);
@@ -80,6 +89,28 @@ export default {
         status: 200,
         headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
       });
+    }
+
+    if (pathname.startsWith("/review/")) {
+      const parts = pathname.split("/").filter(Boolean);
+      const token = parts[1] ?? "";
+      const decision = parts.length === 3 && parts[2] === "decision";
+      const media = parts.length === 4 && parts[2] === "media";
+      if (parts.length > 4 ||
+          (parts.length === 3 && !decision) ||
+          (parts.length === 4 && !media)) {
+        return new Response("Not Found", { status: 404 });
+      }
+      if (decision && request.method !== "POST") return methodNotAllowed(["POST"]);
+      if ((!decision || media) && request.method !== "GET") return methodNotAllowed(["GET"]);
+      const db = requireDb(env);
+      if (!db) return errorResponse("server_error",503,"Database is not configured.");
+      await applyMigrations(db);
+      if (media) {
+        const mediaIndex = /^\d{1,2}$/u.test(parts[3]) ? Number(parts[3]) : -1;
+        return handleMessageReviewMedia(request, env, token, mediaIndex);
+      }
+      return handleMessageReview(request,env,token,decision);
     }
 
     if (pathname === "/internal/setup-telegram") {
@@ -134,21 +165,32 @@ export default {
           );
         }
         return new Response(errorPage("خطای اتصال", validated.description ?? validated.error), {
-          status: 400,
-          headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
+          status: validated.status ?? 400,
+          headers: {
+            "content-type": "text/html; charset=utf-8",
+            "cache-control": "no-store",
+            ...(validated.status === 429 ? { "retry-after": "3600" } : {}),
+          },
         });
       }
 
       try {
         const requestId = await requestAuthorizationApproval(db, env, validated, url.origin);
         return waitingResponse(requestId);
-      } catch {
+      } catch (error) {
+        const queueFull = error?.code === "AUTHORIZATION_QUEUE_FULL";
         return new Response(errorPage(
-          "ارسال درخواست ناموفق بود",
-          "درخواست به ربات مدیریت نرسید. ابتدا ربات تلگرام را با /start فعال کن و دوباره تلاش کن.",
+          queueFull ? "صف درخواست‌ها تکمیل است" : "ارسال درخواست ناموفق بود",
+          queueFull
+            ? "در حال حاضر تعداد درخواست‌های در انتظار به سقف مجاز رسیده است. پس از رسیدگی به درخواست‌های قبلی دوباره تلاش کن."
+            : "درخواست به ربات مدیریت نرسید. ابتدا ربات تلگرام را با /start فعال کن و دوباره تلاش کن.",
         ), {
-          status: 503,
-          headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
+          status: queueFull ? 429 : 503,
+          headers: {
+            "content-type": "text/html; charset=utf-8",
+            "cache-control": "no-store",
+            ...(queueFull ? { "retry-after": "300" } : {}),
+          },
         });
       }
     }

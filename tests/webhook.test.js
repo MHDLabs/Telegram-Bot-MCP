@@ -201,3 +201,157 @@ test("callback query metadata is stored without callback payload", async () => {
   assert.equal(row.answered_at, null);
   assert.equal(row.callback_data, "mcp:action:1");
 });
+
+
+test("payment and unknown update types remain unsupported and are not dispatched as supported", async () => {
+  const env = await testEnv();
+  for (const [offset, updateType] of ["shipping_query", "pre_checkout_query", "future_unknown_update"].entries()) {
+    const updateId = 130 + offset;
+    const response = await send(env, {
+      update_id: updateId,
+      [updateType]: { id: "unsupported-query-" + updateId, from: { id: 700 + offset } },
+    });
+    assert.equal(response.status, 200);
+    const stored = await env.DB.prepare("SELECT update_type, status FROM telegram_updates WHERE update_id = ?")
+      .bind(updateId).first();
+    assert.equal(stored.update_type, updateType);
+    assert.equal(stored.status, "unsupported");
+  }
+  env.DB.close();
+});
+
+test("webhook archives message text and indexes every photo file_id", async () => {
+  const env = await testEnv();
+  const response = await send(env, {
+    update_id: 115,
+    message: {
+      message_id: 51,
+      date: 1700000000,
+      text: "archived text",
+      chat: { id: -10051, type: "supergroup", title: "Archive test" },
+      reply_markup: {
+        inline_keyboard: [[{ text: "Open", callback_data: "mcp:archive:51" }]],
+      },
+      photo: [
+        { file_id: "photo-small", file_unique_id: "small-unique", width: 90, height: 90, file_size: 1000 },
+        { file_id: "photo-medium", file_unique_id: "medium-unique", width: 640, height: 480, file_size: 12000 },
+        { file_id: "photo-large", file_unique_id: "large-unique", width: 1280, height: 960, file_size: 48000 },
+      ],
+      rich_message: { blocks: [{ type:"photo",photo:[{file_id:"rich-block-photo",file_unique_id:"rich-block-photo-unique",width:960,height:640}] }] },
+    },
+  });
+  assert.equal(response.status, 200);
+  const row = await env.DB.prepare(
+    "SELECT * FROM telegram_messages WHERE chat_id = ? AND message_id = ?",
+  ).bind("-10051", 51).first();
+  assert.equal(row.text, "archived text");
+  assert.equal(row.file_id, "photo-large");
+  const content = JSON.parse(row.content_json);
+  assert.equal(content.media_items.length, 3);
+  assert.equal(content.media.file_id, "photo-large");
+  assert.equal(content.rich_message.blocks[0].photo[0].file_id, "rich-block-photo");
+  assert.equal(content.reply_markup.inline_keyboard[0][0].callback_data, "mcp:archive:51");
+  const indexed = await env.DB.prepare(
+    "SELECT file_id FROM telegram_message_files WHERE chat_id = ? AND message_id = ? ORDER BY ordinal",
+  ).bind("-10051", 51).all();
+  assert.deepEqual(indexed.results.map((item) => item.file_id), [
+    "photo-small", "photo-medium", "photo-large", "rich-block-photo",
+  ]);
+  const { findTelegramMessageByFileId } = await import("../src/store.js");
+  const foundRichBlockMedia = await findTelegramMessageByFileId(env.DB, "rich-block-photo");
+  assert.equal(foundRichBlockMedia.message_id, 51);
+  const foundBySmall = await findTelegramMessageByFileId(env.DB, "photo-small");
+  const foundByLarge = await findTelegramMessageByFileId(env.DB, "photo-large");
+  assert.equal(foundBySmall.message_id, 51);
+  assert.equal(foundByLarge.message_id, 51);
+});
+
+test("edited messages create immutable revisions and retain historical media IDs", async () => {
+  const env = await testEnv();
+  const first = await send(env, {
+    update_id: 116,
+    message: {
+      message_id: 52, date: 1700000000, text: "before edit",
+      chat: { id: -10052, type: "supergroup" },
+      document: { file_id: "before-file", file_unique_id: "before-unique" },
+    },
+  });
+  assert.equal(first.status, 200);
+  const edited = await send(env, {
+    update_id: 117,
+    edited_message: {
+      message_id: 52, date: 1700000000, edit_date: 1700000100, text: "after edit",
+      chat: { id: -10052, type: "supergroup" },
+      video: { file_id: "after-file", file_unique_id: "after-unique" },
+    },
+  });
+  assert.equal(edited.status, 200);
+  const current = await env.DB.prepare(
+    "SELECT text, revision, file_id FROM telegram_messages WHERE chat_id = ? AND message_id = ?",
+  ).bind("-10052", 52).first();
+  assert.deepEqual({ ...current }, { text: "after edit", revision: 2, file_id: "after-file" });
+  const versions = await env.DB.prepare(
+    "SELECT revision, content_json FROM telegram_message_versions WHERE chat_id = ? AND message_id = ?",
+  ).bind("-10052", 52).all();
+  assert.equal(versions.results.length, 1);
+  assert.equal(versions.results[0].revision, 1);
+  assert.equal(JSON.parse(versions.results[0].content_json).text, "before edit");
+  const oldFile = await env.DB.prepare(
+    "SELECT COUNT(*) AS n FROM telegram_message_files WHERE file_id = 'before-file'",
+  ).first();
+  const newFile = await env.DB.prepare(
+    "SELECT COUNT(*) AS n FROM telegram_message_files WHERE file_id = 'after-file'",
+  ).first();
+  assert.equal(oldFile.n, 1, "the previous file_id remains searchable in the archived revision");
+  assert.equal(newFile.n, 1);
+});
+
+test("channel posts and edited channel posts are archived", async () => {
+  const env = await testEnv();
+  const first = await send(env, {
+    update_id: 118,
+    channel_post: {
+      message_id: 53, date: 1700000000, text: "channel original",
+      chat: { id: -10053, type: "channel", title: "Public archive" },
+    },
+  });
+  assert.equal(first.status, 200);
+  const edited = await send(env, {
+    update_id: 119,
+    edited_channel_post: {
+      message_id: 53, date: 1700000000, edit_date: 1700000200, text: "channel revised",
+      chat: { id: -10053, type: "channel", title: "Public archive" },
+    },
+  });
+  assert.equal(edited.status, 200);
+  const row = await env.DB.prepare(
+    "SELECT text, revision FROM telegram_messages WHERE chat_id = ? AND message_id = ?",
+  ).bind("-10053", 53).first();
+  assert.deepEqual({ ...row }, { text: "channel revised", revision: 2 });
+});
+
+
+test("webhook archive retains inline keyboard data for a later safe review preview", async () => {
+  const env = await testEnv();
+  const replyMarkup = {
+    inline_keyboard: [[
+      { text: "Open", callback_data: "mcp:open:1" },
+      { text: "Docs", url: "https://example.com/docs" },
+    ]],
+  };
+  const response = await send(env, {
+    update_id: 120,
+    message: {
+      message_id: 54,
+      date: 1700000000,
+      text: "message with buttons",
+      chat: { id: -10054, type: "supergroup", title: "Keyboard archive" },
+      reply_markup: replyMarkup,
+    },
+  });
+  assert.equal(response.status, 200);
+  const row = await env.DB.prepare(
+    "SELECT content_json FROM telegram_messages WHERE chat_id = ? AND message_id = ?",
+  ).bind("-10054", 54).first();
+  assert.deepEqual(JSON.parse(row.content_json).reply_markup, replyMarkup);
+});

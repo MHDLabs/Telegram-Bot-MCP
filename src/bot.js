@@ -5,6 +5,7 @@ import { nowSeconds } from "./db.js";
 import { escapeHtml } from "./http.js";
 import { telegramRequest } from "./telegram.js";
 import { authorizeErrorRedirect, issueAuthorizationCode } from "./oauth-server.js";
+import { handleMessageReviewAdminDecision } from "./message-review.js";
 import {
   claimTelegramAdmin,
   getTelegramAdmin,
@@ -15,6 +16,7 @@ import {
   finishPendingAuthorization,
   resetPendingAuthorization,
   createTelegramMenuAction,
+  deleteMessageReviewMenuActions,
   getTelegramMenuAction,
   deleteTelegramMenuAction,
   listClients,
@@ -31,6 +33,7 @@ import {
 } from "./store.js";
 
 const ADMIN_REQUEST_TTL = 5 * 60;
+const MAX_PENDING_AUTHORIZATIONS = 20;
 const MENU_ACTION_TTL = 24 * 60 * 60;
 
 function telegramFetch(env) {
@@ -223,12 +226,17 @@ export async function requestAuthorizationApproval(db, env, validated, issuer) {
   const now = nowSeconds();
   const expiresAt = now + ADMIN_REQUEST_TTL;
   const request = { ...validated, issuer };
-  await createPendingAuthorization(db, {
+  const created = await createPendingAuthorization(db, {
     id,
     requestJson: JSON.stringify(request),
     createdAt: now,
     expiresAt,
-  });
+  }, MAX_PENDING_AUTHORIZATIONS);
+  if (!created) {
+    const error = new Error("The authorization approval queue is full.");
+    error.code = "AUTHORIZATION_QUEUE_FULL";
+    throw error;
+  }
 
   try {
     await sendMessage(env, admin.chat_id, requestText(request, expiresAt), keyboard([[
@@ -446,6 +454,9 @@ async function decideOAuthRequest(db, env, callback, id, action) {
 async function runMenuAction(db, env, callback, id) {
   const action = await getTelegramMenuAction(db, id);
   if (!action || action.expires_at <= nowSeconds()) {
+    if (action?.action?.startsWith("message_review_")) {
+      await deleteMessageReviewMenuActions(db, action.target).catch(() => {});
+    }
     await deleteTelegramMenuAction(db, id);
     await answerCallback(env, callback, "این دکمه منقضی شده است.");
     return;
@@ -469,6 +480,22 @@ async function runMenuAction(db, env, callback, id) {
     await clearAuditEvents(db);
     await answerCallback(env, callback, "تاریخچه پاک شد.");
     if (callback.message) await editMessage(env, callback.message, "✅ تاریخچهٔ رویدادها پاک شد.", backKeyboard());
+  } else if (["message_review_approve", "message_review_reject", "message_review_changes"].includes(action.action)) {
+    const decision = action.action.slice("message_review_".length);
+    const result = await handleMessageReviewAdminDecision(
+      db,
+      env,
+      action.target,
+      decision,
+      { chatId: callback.message?.chat?.id, userId: callback.from?.id },
+    );
+    const callbackText = result.status === "approved" ? "تأیید و اجرا شد ✅"
+      : result.status === "rejected" ? "رد شد ❌"
+        : result.status === "changes_requested" ? "درخواست تغییر ثبت شد ✏️"
+          : "این درخواست دیگر قابل اجرا نیست.";
+    const alert = ["failed", "unauthorized", "forbidden"].includes(result.status);
+    await answerCallback(env, callback, callbackText, alert);
+    if (callback.message) await editMessage(env, callback.message, result.message, backKeyboard());
   } else {
     await answerCallback(env, callback, "عملیات ناشناخته است.", true);
   }

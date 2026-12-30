@@ -9,7 +9,8 @@ This document is the execution contract for the next agents working on Telegram 
 - The released v2.0.0 baseline includes the OAuth-protected MCP architecture, Telegram-only owner approval, scoped tools, token handling, webhook validation and the security controls implemented at that tag. It shipped 18 MCP tools.
 - Current `main` contains 33 MCP tools and D1 schema version 5, including migration 0005 and the `unpin_message` tool. Release-candidate commit `77a9bf5cf4b4969422e6f2609b3ce3194db063de` passed CI and production deployment.
 - `v2.1.0` was published on 20 December 2026 from commit `ee057a90e4739ac9f5a03db9f5dddeacf39f6fc9`; its release workflow built and attached `worker.js` and `worker.js.sha256` successfully.
-- The project is currently in a feedback-collection/maintenance pause. Do not start new implementation or prepare another release unless the owner explicitly resumes work.
+- The `feat/message-archive-review-ui` feature branch has advanced beyond that release baseline: it contains 40 MCP tools and D1 schema version 11 (migrations 0001–0011). Do not attribute those branch-only changes to the immutable `v2.1.0` release.
+- The owner explicitly resumed implementation on `feat/message-archive-review-ui` on 29 December 2026. Continue only the approved pre-merge scope; PR creation, merge, production deployment and release publication remain separate approval gates.
 - Do not rewrite, move, force-push, retag or replace any published tag or release; `v2.0.0` and `v2.1.0` are historical immutable releases.
 
 ## Agent operating rules
@@ -25,16 +26,20 @@ This document is the execution contract for the next agents working on Telegram 
 9. Record exact commit SHA, workflow run URLs, environment, test account/bot identity (non-secret), test cases, outcomes and known limitations. Never claim a test or audit passed unless its result exists.
 10. Keep migrations append-only. Never edit an applied migration or run an unreviewed destructive migration against production.
 11. Do not publish a release or create/move a tag without explicit owner approval. Never rewrite a published release to make later code appear included.
+12. **Pre-merge/live-test boundary:** do not run live Telegram API operations, real Cloudflare D1 export/import/restore, production Worker tests, production smoke tests, deployment or rollback as part of this implementation phase. Those live verification activities are deferred until after merge and require separate explicit authorization. Mocked tests and GitHub Actions CI are in scope.
+13. Do not create a PR, merge the feature branch or change `main` without separate explicit owner approval.
 
 ## Phase 3 — Real integration and MCP interoperability
 
-**Goal:** prove that the deployed `main` implementation works end-to-end with the real Telegram Bot API and at least one supported third-party MCP client, rather than only with mocks.
+**Goal:** after the feature branch has been merged under a separately approved merge step, prove that the deployed implementation works end-to-end with the real Telegram Bot API and at least one supported third-party MCP client.
+
+**Current boundary:** live Phase 3 work is intentionally deferred until after merge. The owner-reported 33-tool live matrix applies to the previously deployed `v2.1.0` baseline; the feature-branch additions and branch-only archive/review behavior have not been live-tested. After merge, update the matrix for all 40 tools.
 
 ### Work
 
 1. Select and document a supported MCP client and its exact version. Use the normal remote MCP OAuth flow; do not bypass OAuth by injecting a token directly into the client.
 2. Verify protected-resource and authorization-server discovery, client registration (CIMD or DCR as actually negotiated), Authorization Code + PKCE S256, state binding, Telegram approval/denial, redirect handling, token exchange, refresh and revocation.
-3. Through that authenticated client, initialize MCP, list tools and maintain the 33-tool execution matrix. The owner has reported at least one successful live operation for every current tool; continue with missing negative-input, insufficient-scope and confirmation cases. Do not claim coverage from a tool listing alone.
+3. Through that authenticated client, initialize MCP, list tools and maintain the 40-tool execution matrix for the merged implementation. The owner-reported 33-tool matrix belongs to the previous `v2.1.0` baseline; do not count branch-only tools as live-tested until they are exercised after merge. Cover positive operations, negative inputs, insufficient scopes and confirmation cases separately.
 4. Exercise Telegram-side permission boundaries and bot-right requirements. Use a dedicated test chat and avoid public broadcasts.
 5. Reproduce and resolve the known `send_photo` and `send_video` issue with reusable `file_id` values. Confirm the value is `file_id`, not `file_unique_id`, and that it was obtained from the same bot. Test both direct `file_id` input and the documented aliases. Record the exact sanitized Telegram error response if a call fails.
 6. Test document multipart upload (8 MiB cap), `get_file_info`, bounded download (4 MiB cap), media albums (2–10 items), caption limits, callback routing using `mcp:` data, callback acknowledgement, keyboard edits, reply parameters and forum topic behavior where a suitable test chat supports it.
@@ -45,7 +50,7 @@ This document is the execution contract for the next agents working on Telegram 
 
 - A client interoperability record naming client/version and the deployed Worker URL (never include credentials).
 - Redacted request/response evidence for OAuth discovery, approval, token exchange, MCP initialize/list/call and revocation.
-- A 33-row tool execution matrix with result, scope, bot permission and notes; positive live outcomes are recorded in `EVIDENCE.md`.
+- A 40-row tool execution matrix with result, scope, bot permission and notes; positive live outcomes are recorded in `EVIDENCE.md`.
 - Separate real Telegram media/file results, including the reusable file-ID provenance and exact error details for any failure.
 - Updated `EVIDENCE.md` and tests/docs for every discovered defect.
 
@@ -53,7 +58,7 @@ This document is the execution contract for the next agents working on Telegram 
 
 - OAuth works through the real client without manual token injection.
 - At least one protected read tool and one protected write tool work end-to-end.
-- All 33 tools have an explicit positive-operation result; negative-input, insufficient-scope and permission-dependent cases are marked separately, not silently counted as passed.
+- All 40 tools have an explicit positive-operation result; negative-input, insufficient-scope and permission-dependent cases are marked separately, not silently counted as passed.
 - Photo/video `file_id` behavior is either fixed and live-verified or explicitly isolated with a reproducible blocker and safe workaround.
 - No secret, access token, authorization code, bot token or raw private message content appears in logs or committed evidence.
 
@@ -65,12 +70,14 @@ Stop and report before continuing if OAuth redirects to an unregistered URI, a t
 
 **Goal:** prove that persistent data and the Worker can be recovered safely after a bad deployment or database incident.
 
+**Current boundary:** recovery code and mocked tests may be reviewed pre-merge. Real Cloudflare D1 export/import, isolated restore, application verification against real D1 and Worker rollback are deferred until after merge and separate owner authorization.
+
 ### Work
 
-1. Document the current D1 schema version and every migration through `0005_callback_data.sql`. Confirm that all applied migrations are represented in both `migrations/` and the runtime migration registry.
+1. Document the exact ref's D1 schema version and every migration through the latest numbered SQL file. On `feat/message-archive-review-ui`, that is schema version 11 and migrations `0001`–`0011`; confirm the complete ordered set exists in both `migrations/` and the runtime migration registry.
 2. Define backup scope, frequency, retention, encryption-at-rest/in-transit expectations, access controls, integrity checks and deletion policy. Backups contain sensitive operational metadata even though OAuth tokens are hashed; treat backup files as confidential.
-3. Implement or document a repeatable D1 export process using the Wrangler version pinned by the repository. Capture the export timestamp, schema version, checksum and source database identity without exposing account/database secrets.
-4. Restore the export into an isolated non-production D1 database. Verify schema version, table/index presence, row counts, key relationships, OAuth client/grant state and cleanup behavior. Use synthetic or sanitized data; do not copy production secrets or unnecessary personal data.
+3. Use the branch's guarded `scripts/d1-recovery.mjs backup` command or document an equivalent repeatable D1 export process using the Wrangler version pinned by the repository. Capture the export timestamp, schema version, migration list, table/index list, row counts, checksum, retention expiry and source database identity without exposing account/database secrets. The branch command writes a plain SQL dump and manifest outside the repository; encryption and remote storage lifecycle remain operator responsibilities.
+4. Restore the export into a newly created, empty, isolated non-production D1 database using the branch's `restore-verify` command or an equivalent reviewed procedure. Verify schema version, migration history, table/index presence, row counts and foreign-key integrity. Then run a separate Worker/application compatibility check against the isolated database. Use synthetic or sanitized data; do not copy production secrets or unnecessary personal data.
 5. Test recovery from a partially failed migration and from a bad application deployment. Prefer forward-fix migrations; migrations are append-only and must not be edited or blindly reversed.
 6. Verify Worker rollback to a known-good deployment version using the current supported Cloudflare deployment mechanism. Record the deployed version identifiers and smoke-test the rollback.
 7. Verify application/database compatibility across rollback boundaries. A Worker rollback must not be assumed safe if it cannot read the current D1 schema. Document expand/contract migration requirements.
@@ -78,8 +85,8 @@ Stop and report before continuing if OAuth redirects to an unregistered URI, a t
 
 ### Required evidence
 
-- A sanitized backup manifest with timestamp, schema version, checksum and retention expiry.
-- Successful isolated restore with integrity checks and before/after counts.
+- A sanitized backup manifest with timestamp, schema version, ordered migrations, table/index names, row counts, checksum and retention expiry. Never attach the SQL dump to repository artifacts.
+- Successful isolated restore with integrity checks and before/after counts, followed by application compatibility evidence.
 - A tested Worker rollback record and post-rollback smoke-test output.
 - A documented recovery runbook with explicit production approval checkpoints.
 
@@ -94,6 +101,12 @@ Stop and report before continuing if OAuth redirects to an unregistered URI, a t
 
 **Goal:** independently assess the security controls already present in v2.0.0 and the post-release mainline changes, then close concrete gaps without weakening existing protections.
 
+**Earlier automated status (29 December 2026):** `npm audit --audit-level=high` passed on feature-branch commit `d20bc1ac7342a5ead383a81daf5b235bc2dbff86` and reported zero vulnerabilities. This is a dependency audit result, not a complete security audit. Gitleaks scanning of the current source and fetched Git history passed on feature-branch HEAD `8b10b4a` with no leaks found.
+
+**Latest application-code CI status (30 December 2026):** Push run 52609283506 and PR run 52609295482 passed on code-bearing HEAD `e987256376314dd2f732c0a318b30e5199d5e019`: 186 unit tests, 33 compatibility checks, `npm audit --audit-level=high` with zero vulnerabilities, and Gitleaks 8.30.0 with no leaks found. The browser-review approval-boundary regression test passed. This remains automated CI evidence, not a complete security audit or live integration/recovery verification; the broader security review remains open.
+
+**Documentation-sync CI status:** The following docs-only HEAD `1c754f108fa21682ae5fb6f496d2c0bd375ee46a` also passed Push run 52698495194 and PR run 52698500866 with 186 unit tests, 33 compatibility checks, zero npm audit vulnerabilities and no Gitleaks findings.
+
 ### Work
 
 1. Audit the full dependency tree and lockfile using the repository's supported Node/npm versions. Run the package audit from a network that permits the registry endpoint; supplement with an appropriate advisory scanner if useful. Distinguish production dependencies, development dependencies, reachable vulnerabilities and false positives.
@@ -102,7 +115,7 @@ Stop and report before continuing if OAuth redirects to an unregistered URI, a t
 4. Review Telegram and Worker boundaries: webhook secret validation before parsing, bounded request bodies, update deduplication/leases, bot-token redaction, Telegram method allowlisting, numeric destination validation, upload/download caps, callback-data retention and rate limits.
 5. Review HTTP and browser-facing behavior: canonical origin, redirect safety, response security headers/CSP, cache controls, CORS defaults, error redaction and absence of legacy public/admin routes.
 6. Review CI/CD permissions and supply chain: GitHub Actions token permissions, third-party action pinning, secret exposure to pull requests, artifact integrity/checksums, dependency install reproducibility and deployment workflow triggers.
-7. Evaluate and, with owner approval, configure production deployment protection (GitHub Environment approval), required CI checks and main-branch rules. The current workflow deploys automatically on pushes to `main`; do not claim a manual approval gate exists until it is configured and tested.
+7. As of 30 December 2026, `main` is protected and requires `Node.js 24 / unit + compatibility` for everyone. The available branch response does not establish the required pull-request review policy. A separate protected GitHub Environment approval gate is not confirmed and remains a governance task requiring owner approval. The deployment workflow still runs on pushes to `main` when its required secrets are configured; do not treat branch protection as a separate production deployment approval gate.
 8. Use a security checklist and threat model to record findings by severity, exploitability, affected code path and remediation. Add focused regression tests for every fixed vulnerability.
 9. Do not describe the project as independently audited or security-certified merely because unit tests pass.
 
@@ -167,4 +180,9 @@ Every agent completion report must include:
 - Known limitations, unresolved findings and risk.
 - Explicit statement of what was not tested.
 
-**Current status (20 December 2026):** Phase 3 has substantial live evidence: Claude/CIMD OAuth connected, all 33 tools received user-reported successful live operations, photo/video delivery succeeded, callback persistence/acknowledgement passed, and webhook deletion/restoration was verified. Full third-party token refresh/revocation and DCR interoperability, per-tool negative cases, Phase 4 recovery drills, Phase 5 security assurance and remaining Phase 6 reliability work are still open. `v2.1.0` is published. The project is paused for feedback collection; preserve the released source and do not begin another implementation/release cycle without owner approval.
+**Current status (30 December 2026):** The pre-merge implementation branch `feat/message-archive-review-ui` contains 40 MCP tools and D1 schema version 11. The latest application-code HEAD `e987256376314dd2f732c0a318b30e5199d5e019` and the subsequent documentation-only HEAD `1c754f108fa21682ae5fb6f496d2c0bd375ee46a` both passed their Push and PR CI runs. Each run reported 186 unit tests, 33 compatibility checks, zero npm audit vulnerabilities and no Gitleaks findings. The review-boundary regression test confirms that the browser review token only queues a request and the registered Telegram admin callback is required to execute it. CI uses test fixtures, stubbed Telegram/network calls and a SQLite-backed D1 adapter.
+
+- **Pre-merge work completed:** archive/review implementation, Telegram-admin callback enforcement for final review decisions, D1 fail-closed deployment validation, Node.js 24/24.11+ alignment, main-only deploy job guard, dependency audit and Gitleaks CI steps, behavior tests for archive/username/public-channel tools, parser/request-bound tests and current-head approval-boundary regression evidence.
+- **Pre-merge work remaining:** comprehensive security review and findings matrix; retry/idempotency and admin transfer/recovery design/implementation; PR description/addendum reconciliation and final release-candidate readiness review. The separate production Environment approval gate and required pull-request review policy still need explicit verification. Gitleaks scanning is included in CI and passed on the current feature-branch HEAD.
+- **Deferred until after merge and separate approval:** live exercise of branch-only tools through Telegram/MCP clients, real Cloudflare D1 backup/restore, Worker rollback, production smoke checks and any production deployment. The existing 33-tool live evidence belongs only to the previously deployed `v2.1.0` baseline.
+- **Still separately approved:** PR creation, merge, production deployment and new release/tag publication. Preserve immutable `v2.1.0` and earlier releases.

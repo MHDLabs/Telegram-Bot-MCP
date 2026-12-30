@@ -49,16 +49,16 @@ The phase-one and phase-two changes are present on `main`, not in the published 
 
 ## Post-release execution phases
 
-The next agents must execute [Agent Handoff: Phases 3–6](AGENT-HANDOFF-PHASES.md) in order. These are planned work, not implemented capabilities.
+Continue the remaining acceptance work in [Agent Handoff: Phases 3–6](AGENT-HANDOFF-PHASES.md) in order. Some Phase 4 recovery tooling and Phase 5 dependency-audit automation are now implemented on the active feature branch; real-world verification gates remain separate.
 
 | Phase | Objective | Main deliverables | Gate |
 | --- | --- | --- | --- |
-| 3 — Real integration | Prove OAuth/MCP interoperability with a supported client and live Telegram Bot API behavior across the 33-tool mainline | Claude/CIMD OAuth record, 33-tool live matrix, live media/file evidence, callback and webhook results | Positive live operation exists for all 33 tools; full third-party token lifecycle and per-tool negative cases remain open |
+| 3 — Real integration | After merge, prove OAuth/MCP interoperability with a supported client and live Telegram Bot API behavior across all 40 tools | Updated 40-tool live matrix, token lifecycle, media/file evidence, callback and webhook results | Live positive operations and separate negative/permission cases recorded after merge |
 | 4 — Recovery | Prove D1 backup/restore and Worker rollback without risking production data | Backup policy, sanitized manifest, isolated restore drill, known-good Worker rollback drill, recovery runbook | Isolated restore and rollback pass with schema/application compatibility |
 | 5 — Security assurance | Audit the existing security baseline and supply chain; close verified gaps | Dependency and secret scans, security review, regression tests, deployment-protection decision | No untriaged critical/high exploitable finding; controls remain enforced |
 | 6 — Reliability and release | Make retries safe, provide secure admin continuity, prepare a new release | Retry matrix, transfer/recovery workflow, incident runbooks, release-candidate evidence and approved artifacts | All earlier gates pass on one SHA and owner approves publication |
 
-`v2.1.0` was published on 20 December 2026. Its tag and release are immutable. The project is now paused for user feedback; the next implementation phase should be prioritized from observed usage and owner approval. Preserve both v2.0.0 and v2.1.0 tags and releases unchanged.
+`v2.1.0` was published on 20 December 2026. Its tag and release are immutable. The owner resumed pre-merge implementation on `feat/message-archive-review-ui` on 29 December 2026. The active branch has 40 MCP tools and D1 schema version 11. Code-bearing HEAD `e987256376314dd2f732c0a318b30e5199d5e019` passed Push CI run 52609283506 and PR CI run 52609295482. The following documentation-only HEAD `1c754f108fa21682ae5fb6f496d2c0bd375ee46a` also passed Push CI run 52698495194 and PR CI run 52698500866. Both pairs reported 186 unit tests, 33 compatibility checks, zero npm audit vulnerabilities and no Gitleaks findings. The browser-review approval-boundary regression test passed. These are automated pre-merge results; live Telegram, real D1 and Worker verification remain deferred until after merge and separate authorization. PR creation, merge, production deployment and release publication remain separate approval gates. Preserve both v2.0.0 and v2.1.0 tags and releases unchanged.
 
 ## Current architecture
 

@@ -1,23 +1,15 @@
-// Ensure the D1 database exists before migrations are applied.
-//
-// The deploy workflow runs this script before `wrangler d1 migrations
-// apply`. `wrangler.jsonc` ships with a placeholder database_id, so a
-// first deployment would fail with "database could not be found"
-// (Cloudflare error 7404) when no database exists yet. This script
-// lists the account's D1 databases, creates `telegram-bot-mcp` when it
-// is missing (free tier, no credit card required), and writes the real
-// database_id into the workspace copy of `wrangler.jsonc` so the
-// migration and deploy steps in the same job resolve the database.
-// The repository copy of `wrangler.jsonc` is not committed by the
-// workflow; the script is idempotent and re-resolves the id on every
-// run. Only secret *names* are ever mentioned in output, never values.
+// Validate the configured D1 database before migrations are applied.
+// This script never creates a database or silently switches the deployment
+// to another database. Provisioning and database selection are owner actions.
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
 const UUID_RE =
-  /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const PLACEHOLDER_DATABASE_ID = "00000000-0000-0000-0000-000000000000";
+const EXPECTED_DATABASE_NAME = "telegram-bot-mcp";
 
 export function parseListOutput(text) {
   const parsed = JSON.parse(text);
@@ -27,25 +19,53 @@ export function parseListOutput(text) {
   throw new Error("unexpected `wrangler d1 list --json` output shape");
 }
 
-export function extractUuidFromCreateOutput(text) {
-  const labelled = text.match(
-    /database_id\s*[:=]\s*"?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"?/i,
-  );
-  if (labelled) return labelled[1];
-  const any = text.match(UUID_RE);
-  if (any) return any[0];
-  throw new Error("could not determine the database_id from `wrangler d1 create` output");
-}
-
 export function resolveDatabaseId({ config, databases }) {
-  const entry = (config.d1_databases ?? []).find(
-    (db) => db.binding === "DB" || db.database_name === "telegram-bot-mcp",
+  const entries = (config.d1_databases ?? []).filter(
+    (db) => db.binding === "DB",
   );
-  if (!entry) {
-    throw new Error("no D1 database entry found in wrangler.jsonc");
+  if (entries.length !== 1) {
+    throw new Error(
+      "expected exactly one D1 entry bound as DB; refusing to create or switch databases",
+    );
   }
-  const found = databases.find((db) => db.name === entry.database_name);
-  return { entry, found: found ?? null };
+
+  const entry = entries[0];
+  if (entry.database_name !== EXPECTED_DATABASE_NAME) {
+    throw new Error(
+      `configured D1 database name must be '${EXPECTED_DATABASE_NAME}'; refusing to switch databases`,
+    );
+  }
+
+  const matches = databases.filter((db) => db.name === entry.database_name);
+  if (matches.length === 0) {
+    throw new Error(
+      `D1 database '${entry.database_name}' was not found; refusing to create or switch databases`,
+    );
+  }
+  if (matches.length !== 1) {
+    throw new Error(
+      `multiple D1 databases named '${entry.database_name}' were returned; refusing an ambiguous selection`,
+    );
+  }
+
+  const found = matches[0];
+  if (typeof found.uuid !== "string" || !UUID_RE.test(found.uuid)) {
+    throw new Error(
+      `D1 database '${entry.database_name}' returned an invalid UUID; refusing to update configuration`,
+    );
+  }
+
+  if (
+    entry.database_id !== PLACEHOLDER_DATABASE_ID &&
+    (!UUID_RE.test(String(entry.database_id ?? "")) ||
+      entry.database_id !== found.uuid)
+  ) {
+    throw new Error(
+      `configured D1 database_id does not match the existing '${entry.database_name}' database; refusing to switch databases`,
+    );
+  }
+
+  return { entry, found };
 }
 
 function runWrangler(args, env) {
@@ -63,28 +83,21 @@ export function ensureD1({ cwd = process.cwd(), env = process.env, run = runWran
       throw new Error(`missing required environment variable: ${name}`);
     }
   }
+
   const configPath = path.join(cwd, "wrangler.jsonc");
   const config = JSON.parse(fs.readFileSync(configPath, "utf8"));
   const databases = parseListOutput(run(["d1", "list", "--json"], env));
   const { entry, found } = resolveDatabaseId({ config, databases });
 
-  let databaseId;
-  if (found?.uuid) {
-    databaseId = found.uuid;
-    console.log(`D1 database '${entry.database_name}' already exists; using its configured id.`);
+  if (entry.database_id === PLACEHOLDER_DATABASE_ID) {
+    entry.database_id = found.uuid;
+    fs.writeFileSync(configPath, JSON.stringify(config, null, 2) + "\n", "utf8");
+    console.log("wrangler.jsonc placeholder database_id resolved to the existing D1 database.");
   } else {
-    console.log(`D1 database '${entry.database_name}' not found; creating it (free tier).`);
-    const output = run(["d1", "create", entry.database_name], env);
-    databaseId = extractUuidFromCreateOutput(output);
-    console.log(`D1 database '${entry.database_name}' created.`);
+    console.log(`D1 database '${entry.database_name}' matches its configured id.`);
   }
 
-  if (entry.database_id !== databaseId) {
-    entry.database_id = databaseId;
-    fs.writeFileSync(configPath, JSON.stringify(config, null, 2) + "\n", "utf8");
-    console.log("wrangler.jsonc database_id updated for this run.");
-  }
-  return databaseId;
+  return found.uuid;
 }
 
 function main() {

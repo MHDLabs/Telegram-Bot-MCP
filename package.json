@@ -4,14 +4,19 @@
   "private": true,
   "license": "MIT",
   "type": "module",
+  "engines": {
+    "node": ">=24.11.0"
+  },
   "description": "A self-hosted, OAuth-protected Telegram MCP server for Cloudflare Workers.",
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "test": "node --test",
-    "check": "node --check src/index.js && node --check src/mcp.js && node --check src/telegram.js && node --check src/validation.js && node --check src/crypto.js && node --check src/db.js && node --check src/store.js && node --check src/http.js && node --check src/oauth.js && node --check src/oauth-server.js && node --check src/panel.js && node --check src/bot.js && node --check src/webhook.js && node --check src/migrations.js && node --check scripts/configure-webhook.mjs && node --check scripts/compat-test.mjs && node --check scripts/ensure-d1.mjs && node --check scripts/deploy-smoke.mjs && npm test",
+    "check": "node --check src/index.js && node --check src/mcp.js && node --check src/telegram-update-types.js && node --check src/telegram.js && node --check src/validation.js && node --check src/crypto.js && node --check src/db.js && node --check src/store.js && node --check src/http.js && node --check src/oauth.js && node --check src/oauth-server.js && node --check src/panel.js && node --check src/bot.js && node --check src/webhook.js && node --check src/migrations.js && node --check scripts/configure-webhook.mjs && node --check scripts/compat-test.mjs && node --check scripts/ensure-d1.mjs && node --check scripts/deploy-smoke.mjs && node --check scripts/d1-recovery.mjs && npm test",
     "compat": "node scripts/compat-test.mjs",
-    "smoke": "node scripts/deploy-smoke.mjs"
+    "smoke": "node scripts/deploy-smoke.mjs",
+    "d1:backup": "node scripts/d1-recovery.mjs backup",
+    "d1:restore-verify": "node scripts/d1-recovery.mjs restore-verify"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "2.4.0",

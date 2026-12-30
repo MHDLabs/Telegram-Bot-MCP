@@ -185,3 +185,115 @@ CREATE INDEX IF NOT EXISTS idx_callback_queries_pending
 export const MIGRATION_5_SQL = `-- 0005: persist namespaced callback payloads for MCP callback routing.
 ALTER TABLE telegram_callback_queries ADD COLUMN callback_data TEXT;
 `;
+
+
+export const MIGRATION_6_SQL = `-- 0006: bounded message archive and immutable pre-edit snapshots.
+CREATE TABLE IF NOT EXISTS telegram_messages (
+  chat_id TEXT NOT NULL,
+  message_id INTEGER NOT NULL,
+  chat_type TEXT,
+  message_date INTEGER,
+  edit_date INTEGER,
+  from_user_id TEXT,
+  text TEXT,
+  caption TEXT,
+  content_json TEXT NOT NULL,
+  file_id TEXT,
+  file_unique_id TEXT,
+  media_type TEXT,
+  revision INTEGER NOT NULL DEFAULT 1,
+  source TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  PRIMARY KEY (chat_id, message_id)
+);
+CREATE INDEX IF NOT EXISTS idx_telegram_messages_file_id
+  ON telegram_messages (file_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_telegram_messages_chat_date
+  ON telegram_messages (chat_id, message_date DESC);
+CREATE INDEX IF NOT EXISTS idx_telegram_messages_expiry
+  ON telegram_messages (expires_at);
+CREATE TABLE IF NOT EXISTS telegram_message_versions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  chat_id TEXT NOT NULL,
+  message_id INTEGER NOT NULL,
+  revision INTEGER NOT NULL,
+  content_json TEXT NOT NULL,
+  snapshot_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  UNIQUE (chat_id, message_id, revision)
+);
+CREATE INDEX IF NOT EXISTS idx_message_versions_message
+  ON telegram_message_versions (chat_id, message_id, revision DESC);
+CREATE INDEX IF NOT EXISTS idx_message_versions_expiry
+  ON telegram_message_versions (expires_at);`;
+
+
+export const MIGRATION_7_SQL = `-- 0007: short-lived, one-time browser approval capabilities for message writes.
+CREATE TABLE IF NOT EXISTS message_review_requests (
+  token_hash TEXT PRIMARY KEY,
+  grant_id TEXT NOT NULL,
+  required_scope TEXT NOT NULL,
+  action TEXT NOT NULL,
+  payload_json TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending'
+    CHECK (status IN ('pending', 'processing', 'approved', 'rejected', 'changes_requested', 'failed', 'expired')),
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  decided_at INTEGER,
+  feedback TEXT,
+  result_json TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_message_review_status_expiry
+  ON message_review_requests (status, expires_at);
+CREATE INDEX IF NOT EXISTS idx_message_review_grant
+  ON message_review_requests (grant_id, created_at DESC);`;
+
+
+export const MIGRATION_8_SQL = `-- 0008: short-lived per-message edit locks prevent concurrent approvals.
+CREATE TABLE IF NOT EXISTS telegram_message_edit_locks (
+  chat_id TEXT NOT NULL,
+  message_id INTEGER NOT NULL,
+  token_hash TEXT NOT NULL UNIQUE,
+  grant_id TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  PRIMARY KEY (chat_id, message_id)
+);
+CREATE INDEX IF NOT EXISTS idx_message_edit_locks_expiry
+  ON telegram_message_edit_locks (expires_at);`;
+
+export const MIGRATION_9_SQL = `-- 0009: index every Telegram media file_id associated with an archived message.
+CREATE TABLE IF NOT EXISTS telegram_message_files (
+  chat_id TEXT NOT NULL,
+  message_id INTEGER NOT NULL,
+  file_id TEXT NOT NULL,
+  file_unique_id TEXT,
+  media_type TEXT,
+  ordinal INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (chat_id, message_id, file_id)
+);
+CREATE INDEX IF NOT EXISTS idx_message_files_file_id
+  ON telegram_message_files (file_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_message_files_message
+  ON telegram_message_files (chat_id, message_id, ordinal);
+INSERT OR IGNORE INTO telegram_message_files
+  (chat_id, message_id, file_id, file_unique_id, media_type, ordinal, created_at)
+SELECT chat_id, message_id, file_id, file_unique_id, media_type, 0, updated_at
+FROM telegram_messages
+WHERE file_id IS NOT NULL AND file_id <> '';`;
+
+export const MIGRATION_10_SQL = `-- 0010: store review upload bytes in bounded chunks instead of the request JSON row.
+CREATE TABLE IF NOT EXISTS message_review_upload_chunks (
+  token_hash TEXT NOT NULL,
+  upload_index INTEGER NOT NULL CHECK (upload_index >= 0),
+  chunk_index INTEGER NOT NULL CHECK (chunk_index >= 0),
+  content_base64 TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (token_hash, upload_index, chunk_index)
+);`;
+
+export const MIGRATION_11_SQL = `-- 0011: record that a browser review request has been handed to the registered Telegram admin.
+ALTER TABLE message_review_requests ADD COLUMN admin_requested_at INTEGER;`;

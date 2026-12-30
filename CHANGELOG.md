@@ -2,6 +2,14 @@
 
 All notable public changes to this project are documented here. Published release entries describe the exact tagged source; subsequent changes remain under Unreleased until a new version is prepared.
 
+## [Unreleased]
+
+### Added
+- Add `list_archived_messages`, a read-only MCP tool for bounded, chat-scoped pagination over the 30-day local message archive.
+- Add guarded D1 export and isolated-restore verification commands with schema/migration manifests, table row counts and SHA-256 integrity checks.
+- Add a D1 recovery runbook covering backup confidentiality, retention, isolated restore and explicit production recovery checkpoints.
+
+
 ## [2.1.0] - 2026-12-20
 
 ### Added

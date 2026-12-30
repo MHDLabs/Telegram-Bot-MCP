@@ -44,7 +44,7 @@ The implemented authorization server includes:
 
 - Webhook secret validation occurs before update parsing.
 - Update IDs are deduplicated and processing uses retryable claim leases.
-- Stored observations retain metadata/provenance, not raw message bodies.
+- Ordinary webhook observation telemetry retains metadata/provenance rather than the raw webhook request body. The active feature branch separately archives selected message content under the bounded retention policy documented below.
 - Telegram API methods, destinations and method-specific payloads are validated.
 - Telegram 429 responses surface `retry_after`; non-idempotent operations are not blindly retried.
 - Upload/download sizes are bounded. The current mainline limits document upload to 8 MiB and file download to 4 MiB.
@@ -61,10 +61,19 @@ The first private account to send `/start` during initial bootstrap becomes the 
 
 The presence of the controls above does not mean the current mainline has completed an independent security audit. The following remain separate Phase 5/6 work:
 
-- Full dependency and secret scanning.
+- Application-code HEAD `e987256376314dd2f732c0a318b30e5199d5e019` passed Push and PR CI (runs 52609283506 and 52609295482): 186 unit tests, 33 compatibility checks, zero `npm audit --audit-level=high` vulnerabilities and no Gitleaks 8.30.0 findings. The follow-up documentation-only HEAD `1c754f108fa21682ae5fb6f496d2c0bd375ee46a` also passed Push and PR CI (runs 52698495194 and 52698500866) with the same results. This is automated verification, not a full security audit.
+- The current-head CI includes a regression test proving that a browser review token can only queue a decision request and that only the registered Telegram admin callback can execute it.
+- As of 30 December 2026, `main` is protected and requires `Node.js 24 / unit + compatibility`; a separate protected GitHub Environment approval gate for production deployment is not confirmed.
 - Review of current OAuth/MCP/Telegram/Worker boundaries and CI/CD permissions.
-- Production deployment approval and branch protection, if required.
+- The broader security review of OAuth/MCP/Telegram/Worker boundaries and CI/CD permissions remains open.
+- A separate production deployment approval gate and required pull-request review policy still require explicit verification.
 - Admin recovery/transfer threat model and implementation.
 - Verified backup/restore and rollback procedures.
+
+## Feature-branch archive data handling
+
+The active `feat/message-archive-review-ui` branch intentionally stores selected message content for up to 30 days: text/captions, selected entities, chat/sender identifiers, media IDs/metadata and inline `reply_markup` (including its button `callback_data`). Pre-edit snapshots have their own 30-day expiry. This is separate from the 24-hour callback-query telemetry retention.
+
+Temporary browser-review upload bytes are stored in D1 chunks (maximum 8 MiB per review), removed when a request reaches a final state, and swept from expired pending requests every 15 minutes. Scheduler delays can extend physical retention beyond nominal expiry. The archive behavior is not part of published `v2.1.0`. The owner explicitly requested retention of inline-keyboard `callback_data` in the existing 30-day archive on 29 December 2026.
 
 See [Security Requirements](SECURITY-REQUIREMENTS.md), [Agent Handoff: Phases 3–6](AGENT-HANDOFF-PHASES.md) and [Verification Evidence](../EVIDENCE.md).
