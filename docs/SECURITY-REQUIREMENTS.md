@@ -54,7 +54,7 @@ This document describes security properties that must remain true in every relea
 
 - [x] Feature-branch dependency audit for production and development dependencies: `npm audit --audit-level=high` passed on SHA `d20bc1a` with zero reported vulnerabilities. This does not constitute a full security audit.
 - [x] Earlier Gitleaks 8.30.0 scanning on feature-branch HEAD `8b10b4a` reported `no leaks found`.
-- [x] Current-head Push CI run 52609283506 and PR CI run 52609295482 passed on SHA `e987256376314dd2f732c0a318b30e5199d5e019`: 186 unit tests, 33 compatibility checks, zero npm audit vulnerabilities and no Gitleaks 8.30.0 findings. The browser-review approval-boundary regression test passed.
+- [x] Application-code HEAD `e987256376314dd2f732c0a318b30e5199d5e019` passed Push CI run 52609283506 and PR CI run 52609295482. Documentation-only HEAD `1c754f108fa21682ae5fb6f496d2c0bd375ee46a` also passed Push CI run 52698495194 and PR CI run 52698500866. Both pairs passed 186 unit tests, 33 compatibility checks, npm audit with zero vulnerabilities and Gitleaks 8.30.0 with no leaks. The browser-review approval-boundary regression test passed.
 - Review OAuth, CIMD/DCR, token lifecycle, scope enforcement, confirmation gates, webhook authentication, SSRF boundaries, input/file limits, logs, retention and CI/CD permissions.
 - Triage findings by severity and exploitability; fix verified issues with regression tests.
 - [x] As of 30 December 2026, `main` is protected and enforces the required status check `Node.js 24 / unit + compatibility` for everyone.

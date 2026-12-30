@@ -116,7 +116,8 @@ The following items describe `feat/message-archive-review-ui`, not the immutable
 - [x] Edit previews show the effective `reply_markup`; omitted markup preserves the archived keyboard, and all three edit tools enforce `confirm: true`.
 - [x] Hardening CI run 52579770235 passed on SHA `6f39e548844e3447ca6adc8d41eea1b26fd62b`: 174 unit tests, 33 compatibility checks, npm audit with zero vulnerabilities and Gitleaks with no leaks found.
 - [x] Earlier hardening CI run 52580381552 passed on SHA `8b10b4a3a7b8ce256bf9727240c38128ca9f06eb`: 175 unit tests, 33 compatibility checks, npm audit with zero vulnerabilities and Gitleaks with no leaks found.
-- [x] Current-head Push and PR CI runs 52609283506 and 52609295482 both passed on SHA `e987256376314dd2f732c0a318b30e5199d5e019`: 186 unit tests, 33 compatibility checks, zero npm audit vulnerabilities and no Gitleaks findings.
+- [x] Push and PR CI runs 52609283506 and 52609295482 passed on code-bearing SHA `e987256376314dd2f732c0a318b30e5199d5e019`: 186 unit tests, 33 compatibility checks, zero npm audit vulnerabilities and no Gitleaks findings.
+- [x] Documentation-sync commit `1c754f108fa21682ae5fb6f496d2c0bd375ee46a` also passed Push CI run 52698495194 and PR CI run 52698500866 with 186 unit tests, 33 compatibility checks, zero npm audit vulnerabilities and no Gitleaks findings.
 - [ ] A real D1 export and isolated restore have been completed and verified against a non-production Cloudflare database.
 - [ ] A Worker bound to the restored database has passed isolated application smoke tests.
 - [ ] A rollback to a known-good Worker version has been tested with compatible D1 schema.
@@ -126,7 +127,7 @@ The following items describe `feat/message-archive-review-ui`, not the immutable
 - [x] Gitleaks 8.30.0 scanned the current source and fetched Git history on feature-branch HEAD `6f39e3e`; CI reported `no leaks found`.
 - [ ] OAuth, MCP, Telegram, webhook, HTTP, data-retention and CI/CD security review is recorded.
 - [ ] Verified findings are fixed with regression tests; remaining risks are explicitly accepted by the owner.
-- [x] Current-head CI includes the regression test `browser review token only queues a request; only the registered Telegram admin callback can execute it` (HEAD `e987256`; Push run 52609283506 and PR run 52609295482).
+- [x] CI on code-bearing HEAD `e987256` and documentation-sync HEAD `1c754f1` includes the regression test `browser review token only queues a request; only the registered Telegram admin callback can execute it`.
 - [x] Current `main` branch protection and its required Node.js 24 status check are documented from a read-only GitHub lookup.
 - [ ] A separate protected GitHub Environment approval gate for production deployment is configured and tested.
 

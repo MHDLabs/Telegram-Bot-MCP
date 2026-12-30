@@ -166,10 +166,10 @@ This evidence applies to `feat/message-archive-review-ui` at commit `8b10b4a3a7b
 - Tests use fixtures, SQLite-backed D1 and stubbed network calls. No live Telegram, real Cloudflare D1 operation, production deployment, restore or rollback was performed.
 
 
-## Feature-branch current-head CI and repository-governance evidence — 30 December 2026
+## Feature-branch code-head CI and repository-governance evidence — 30 December 2026
 
-This evidence applies to `feat/message-archive-review-ui` at exact HEAD
-`e987256376314dd2f732c0a318b30e5199d5e019`. It is pre-merge CI and repository-governance evidence only; it does not change the published `v2.1.0` release or prove production deployment.
+This code-test evidence applies to `feat/message-archive-review-ui` at code-bearing HEAD
+`e987256376314dd2f732c0a318b30e5199d5e019`, immediately before the documentation-only synchronization commit `1c754f108fa21682ae5fb6f496d2c0bd375ee46a`. It is pre-merge CI and repository-governance evidence only; it does not change the published `v2.1.0` release or prove production deployment.
 
 - [Push CI run 52609283506](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52609283506) and [Pull Request CI run 52609295482](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52609295482) both completed successfully for this exact HEAD.
 - Each run completed the `Node.js 24 / unit + compatibility` job. Syntax/unit tests reported **186 passed, 0 failed**; MCP/Worker compatibility reported **33 passed, 0 failed**.
@@ -182,3 +182,14 @@ This evidence applies to `feat/message-archive-review-ui` at exact HEAD
 A read-only GitHub branch lookup on 30 December 2026 reported `main` as protected and showed the required status check `Node.js 24 / unit + compatibility`, enforced for everyone. The returned branch summary did not establish the required pull-request review count or stale-review policy. It also did not establish a separate protected GitHub Environment approval gate for production deployment; do not infer one from branch protection.
 
 At this verification, PR #2 remained open and unmerged. Its latest recorded review remained `CHANGES_REQUESTED`, submitted against the earlier head `98815f13b6b4ca0c9f9ba2a1b7f7b3a20a72b5b6`; no newer approving review was recorded. The feature branch was 63 commits ahead of `main` and 0 commits behind it.
+
+
+## Documentation-sync commit CI — 30 December 2026
+
+The documentation-only synchronization commit is `1c754f108fa21682ae5fb6f496d2c0bd375ee46a`.
+
+- [Push CI run 52698495194](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52698495194) and [Pull Request CI run 52698500866](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52698500866) both completed successfully for this exact commit.
+- Both `Node.js 24 / unit + compatibility` jobs reported **186 unit tests passed, 0 failed** and **33 MCP/Worker compatibility checks passed, 0 failed**.
+- `npm audit --audit-level=high` found **0 vulnerabilities**. Gitleaks 8.30.0 scanned the fetched Git history and reported **no leaks found**.
+- The browser-review approval-boundary regression test passed in both runs.
+- These CI runs verify the documentation-sync commit with the same test suite and stubs; they do not prove live Telegram, real D1 export/restore, production Worker behavior, deployment, rollback or an independent security audit.

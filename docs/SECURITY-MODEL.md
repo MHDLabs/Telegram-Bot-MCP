@@ -61,7 +61,7 @@ The first private account to send `/start` during initial bootstrap becomes the 
 
 The presence of the controls above does not mean the current mainline has completed an independent security audit. The following remain separate Phase 5/6 work:
 
-- Current-head Push and PR CI both passed on SHA `e987256376314dd2f732c0a318b30e5199d5e019`: 186 unit tests, 33 compatibility checks, zero `npm audit --audit-level=high` vulnerabilities and no Gitleaks 8.30.0 findings. This is automated verification, not a full security audit.
+- Application-code HEAD `e987256376314dd2f732c0a318b30e5199d5e019` passed Push and PR CI (runs 52609283506 and 52609295482): 186 unit tests, 33 compatibility checks, zero `npm audit --audit-level=high` vulnerabilities and no Gitleaks 8.30.0 findings. The follow-up documentation-only HEAD `1c754f108fa21682ae5fb6f496d2c0bd375ee46a` also passed Push and PR CI (runs 52698495194 and 52698500866) with the same results. This is automated verification, not a full security audit.
 - The current-head CI includes a regression test proving that a browser review token can only queue a decision request and that only the registered Telegram admin callback can execute it.
 - As of 30 December 2026, `main` is protected and requires `Node.js 24 / unit + compatibility`; a separate protected GitHub Environment approval gate for production deployment is not confirmed.
 - Review of current OAuth/MCP/Telegram/Worker boundaries and CI/CD permissions.

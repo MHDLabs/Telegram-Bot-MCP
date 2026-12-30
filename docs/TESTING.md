@@ -75,13 +75,15 @@ For the `v2.1.0` release lineage: CI run `50624755355` and Deploy run `506247553
 
 ## Feature-branch current-head CI and approval-boundary evidence — 30 December 2026
 
-This evidence applies to exact feature-branch HEAD `e987256376314dd2f732c0a318b30e5199d5e019`.
+The application-code test evidence applies to feature-branch HEAD `e987256376314dd2f732c0a318b30e5199d5e019`; the following documentation-only synchronization commit is `1c754f108fa21682ae5fb6f496d2c0bd375ee46a`.
 
 - [Push CI run 52609283506](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52609283506) and [Pull Request CI run 52609295482](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52609295482) both completed successfully using the `Node.js 24 / unit + compatibility` job.
 - Syntax/unit tests: **186 passed, 0 failed**. MCP/Worker compatibility: **33 passed, 0 failed**.
 - `npm audit --audit-level=high`: **0 vulnerabilities**. Gitleaks 8.30.0 scanned fetched Git history: **no leaks found**.
 - The suite passed `browser review token only queues a request; only the registered Telegram admin callback can execute it`, confirming that a browser review token can request a decision but cannot finalize the operation without the registered Telegram admin callback.
 - These are automated CI checks using fixtures, a SQLite-backed D1 adapter and stubbed Telegram/network calls. They do not prove live Telegram integration, real D1 export/restore, production deployment, restored-Worker smoke testing, rollback or a broader independent security review.
+
+[The documentation-only synchronization commit `1c754f108fa21682ae5fb6f496d2c0bd375ee46a`](https://github.com/MHDLabs/Telegram-Bot-MCP/commit/1c754f108fa21682ae5fb6f496d2c0bd375ee46a) also passed [Push CI run 52698495194](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52698495194) and [PR CI run 52698500866](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52698500866), each with 186 unit tests, 33 compatibility checks, zero npm audit vulnerabilities and no Gitleaks findings.
 
 ## Release workflow and immutable tags
 

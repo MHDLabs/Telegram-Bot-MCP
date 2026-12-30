@@ -47,7 +47,7 @@ Detailed agent instructions and acceptance gates are in [Agent Handoff: Phases 3
 
 ## Next release
 
-`v2.1.0` remains the latest published release and its tag is immutable. The owner has resumed pre-merge implementation on `feat/message-archive-review-ui`. Current HEAD `e987256376314dd2f732c0a318b30e5199d5e019` passed Push CI run 52609283506 and PR CI run 52609295482: 186 unit tests, 33 compatibility checks, zero npm audit vulnerabilities and no Gitleaks findings. Secret scanning, broader security review, retry/admin-continuity work and release-candidate review remain outstanding. Live Telegram, real D1 and Worker verification are explicitly deferred until after merge and separate authorization. PR creation, merge, production deployment and a new release/tag each remain separate approval gates.
+`v2.1.0` remains the latest published release and its tag is immutable. The owner has resumed pre-merge implementation on `feat/message-archive-review-ui`. Latest application-code HEAD `e987256376314dd2f732c0a318b30e5199d5e019` passed Push CI run 52609283506 and PR CI run 52609295482. The follow-up documentation-only HEAD `1c754f108fa21682ae5fb6f496d2c0bd375ee46a` also passed Push CI run 52698495194 and PR CI run 52698500866. Both pairs reported 186 unit tests, 33 compatibility checks, zero npm audit vulnerabilities and no Gitleaks findings. Secret scanning, broader security review, retry/admin-continuity work and release-candidate review remain outstanding. Live Telegram, real D1 and Worker verification are explicitly deferred until after merge and separate authorization. PR creation, merge, production deployment and a new release/tag each remain separate approval gates.
 
 ## Scope boundaries
 
