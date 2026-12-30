@@ -954,6 +954,10 @@ test("copyMessage MessageId responses are archived and summarized with the desti
   source.caption = "Original caption";
   source.caption_entities = [{ type:"italic",offset:0,length:8 }];
   source.media_group_id = "source-album";
+  source.media_type = "photo";
+  source.media = { file_id:"source-copy-media",file_unique_id:"source-copy-media-unique" };
+  source.media_items = [{type:"photo",file_id:"source-copy-media",file_unique_id:"source-copy-media-unique"}];
+  source.rich_message = {blocks:[{type:"photo",photo:[{file_id:"source-rich-media"}]}]};
   const replacementMarkup = { inline_keyboard: [[{ text:"Destination button",callback_data:"mcp:copy:1" }]] };
   const { token } = await makeReview(env, {
     action:"copy_message",
@@ -998,6 +1002,23 @@ test("copyMessage MessageId responses are archived and summarized with the desti
   assert.equal(copiedContent.caption, "Copied caption");
   assert.deepEqual(copiedContent.caption_entities, [{type:"bold",offset:0,length:6}]);
   assert.deepEqual(copiedContent.reply_markup,replacementMarkup);
+  assert.equal(copiedContent.copy_snapshot_partial, true);
+  assert.deepEqual(copiedContent.copied_from, {
+    chat_id: CHAT_ID,
+    message_id: 77,
+    media_type: "photo",
+    media: {file_id:"source-copy-media",file_unique_id:"source-copy-media-unique"},
+    media_items: [{type:"photo",file_id:"source-copy-media",file_unique_id:"source-copy-media-unique"}],
+    rich_message: {blocks:[{type:"photo",photo:[{file_id:"source-rich-media"}]}]},
+  });
+  assert.equal(copiedContent.media, null);
+  assert.deepEqual(copiedContent.media_items, []);
+  assert.equal(copiedContent.rich_message, null);
+  assert.equal(copied.file_id, null);
+  const destinationFileIds = await env.DB.prepare(
+    "SELECT file_id FROM telegram_message_files WHERE chat_id = ? AND message_id = ?",
+  ).bind("9001", 501).all();
+  assert.deepEqual(destinationFileIds.results.map((row) => row.file_id), []);
   env.DB.close();
 });
 
