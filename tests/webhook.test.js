@@ -203,6 +203,23 @@ test("callback query metadata is stored without callback payload", async () => {
 });
 
 
+test("payment and unknown update types remain unsupported and are not dispatched as supported", async () => {
+  const env = await testEnv();
+  for (const [offset, updateType] of ["shipping_query", "pre_checkout_query", "future_unknown_update"].entries()) {
+    const updateId = 130 + offset;
+    const response = await send(env, {
+      update_id: updateId,
+      [updateType]: { id: "unsupported-query-" + updateId, from: { id: 700 + offset } },
+    });
+    assert.equal(response.status, 200);
+    const stored = await env.DB.prepare("SELECT update_type, status FROM telegram_updates WHERE update_id = ?")
+      .bind(updateId).first();
+    assert.equal(stored.update_type, updateType);
+    assert.equal(stored.status, "unsupported");
+  }
+  env.DB.close();
+});
+
 test("webhook archives message text and indexes every photo file_id", async () => {
   const env = await testEnv();
   const response = await send(env, {
@@ -220,6 +237,7 @@ test("webhook archives message text and indexes every photo file_id", async () =
         { file_id: "photo-medium", file_unique_id: "medium-unique", width: 640, height: 480, file_size: 12000 },
         { file_id: "photo-large", file_unique_id: "large-unique", width: 1280, height: 960, file_size: 48000 },
       ],
+      rich_message: { blocks: [{ type:"photo",photo:[{file_id:"rich-block-photo",file_unique_id:"rich-block-photo-unique",width:960,height:640}] }] },
     },
   });
   assert.equal(response.status, 200);
@@ -231,6 +249,7 @@ test("webhook archives message text and indexes every photo file_id", async () =
   const content = JSON.parse(row.content_json);
   assert.equal(content.media_items.length, 3);
   assert.equal(content.media.file_id, "photo-large");
+  assert.equal(content.rich_message.blocks[0].photo[0].file_id, "rich-block-photo");
   assert.equal(content.reply_markup.inline_keyboard[0][0].callback_data, "mcp:archive:51");
   const indexed = await env.DB.prepare(
     "SELECT file_id FROM telegram_message_files WHERE chat_id = ? AND message_id = ? ORDER BY ordinal",
@@ -239,6 +258,8 @@ test("webhook archives message text and indexes every photo file_id", async () =
     "photo-small", "photo-medium", "photo-large",
   ]);
   const { findTelegramMessageByFileId } = await import("../src/store.js");
+  const foundRichBlockMedia = await findTelegramMessageByFileId(env.DB, "rich-block-photo");
+  assert.equal(foundRichBlockMedia.message_id, 51);
   const foundBySmall = await findTelegramMessageByFileId(env.DB, "photo-small");
   const foundByLarge = await findTelegramMessageByFileId(env.DB, "photo-large");
   assert.equal(foundBySmall.message_id, 51);

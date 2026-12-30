@@ -128,7 +128,7 @@ MIME restrictions for new uploads:
 | animation | image/gif, video/mp4 |
 | voice | audio/ogg, audio/mpeg, audio/mp4 |
 
-At most 10 media items are accepted. All base64 uploads combined must decode to 8 MiB or less. This is a project limit, not Telegram's general platform ceiling. An uploaded media item requires filename and content_type. The descriptor accepts file_id, not an HTTP URL.
+The MCP input descriptor keeps the public type name `voice`, but translates it to Telegram's `InputMediaVoiceNote` discriminator `voice_note` when constructing the request. At most 10 media items are accepted. All base64 uploads combined must decode to 8 MiB or less. This is a project limit, not Telegram's general platform ceiling. An uploaded media item requires filename and content_type. The descriptor accepts file_id, not an HTTP URL.
 
 ~~~json
 {

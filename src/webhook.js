@@ -6,6 +6,8 @@ import { nowSeconds } from "./db.js";
 import { errorResponse, jsonResponse, readBodyBytes } from "./http.js";
 import { handleBotUpdate } from "./bot.js";
 import { telegramRequest } from "./telegram.js";
+import { SUPPORTED_TYPES } from "./telegram-update-types.js";
+export { SUPPORTED_TYPES } from "./telegram-update-types.js";
 import {
   claimTelegramUpdate, completeTelegramUpdate, failTelegramUpdate,
   getTelegramUpdate, insertTelegramUpdate, logWebhookUpdate, recordCallbackQuery,
@@ -18,17 +20,7 @@ export const ARCHIVE_UPDATE_TYPES = [
   "business_message", "edited_business_message", "guest_message",
   "callback_query",
 ];
-export const SUPPORTED_TYPES = new Set([
-  "message", "edited_message", "channel_post", "edited_channel_post",
-  "business_connection", "business_message", "edited_business_message",
-  "deleted_business_messages", "guest_message", "message_reaction",
-  "message_reaction_count", "inline_query", "chosen_inline_result",
-  "callback_query", "widget_query", "shared_widget_query",
-  "shipping_query", "pre_checkout_query",
-  "purchased_paid_media", "poll", "poll_answer", "my_chat_member",
-  "chat_member", "chat_join_request", "chat_boost", "removed_chat_boost",
-  "managed_bot", "subscription", "stopped_message_generation",
-]);
+
 
 function updateType(update) {
   for (const key of SUPPORTED_TYPES) {
@@ -95,7 +87,7 @@ export async function handleWebhookSetup(request, env) {
       ? previousInfo.allowed_updates
       : [];
     const allowedUpdates = [...new Set([
-      ...previousUpdates,
+      ...previousUpdates.filter((type) => SUPPORTED_TYPES.has(type)),
       ...SUPPORTED_TYPES,
     ])];
     await telegramRequest(env, "setWebhook", {
@@ -166,6 +158,7 @@ function messageArchiveRecord(message) {
     media_type: mediaType,
     media: mediaSnapshot,
     media_items: mediaItems,
+    rich_message: message.rich_message ?? null,
     reply_markup: message.reply_markup ?? null,
     from: message.from ? {
       id: message.from.id ?? null,

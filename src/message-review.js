@@ -287,6 +287,7 @@ function archiveMessage(message) {
     media_items: Array.isArray(message.photo)
       ? message.photo.map((item) => ({ type: "photo", file_id: item.file_id ?? null, file_unique_id: item.file_unique_id ?? null }))
       : media ? [{ type: mediaType, file_id: media.file_id ?? null, file_unique_id: media.file_unique_id ?? null }] : [],
+    rich_message: message.rich_message ?? null,
     reply_markup: message.reply_markup ?? null,
     from: message.from ? { id:message.from.id??null,username:message.from.username??null } : null,
   };
@@ -308,9 +309,15 @@ async function archiveCopiedMessage(db, payload, result, now) {
   if (typeof destinationChatId !== "string" ||
       !/^-?\d{1,20}$/u.test(destinationChatId) ||
       !Number.isSafeInteger(numericDestination) ||
-      !Number.isInteger(result?.message_id) || result.message_id <= 0 ||
-      !sourceContent || typeof sourceContent !== "object" || Array.isArray(sourceContent)) {
-    throw new Error("Telegram returned MessageId, but the source archive snapshot or destination was invalid.");
+      !Number.isInteger(result?.message_id) || result.message_id < 0) {
+    throw new Error("Telegram returned an invalid MessageId or destination.");
+  }
+  // MessageId 0 is a valid scheduled result, but cannot yet be addressed.
+  if (result.message_id === 0) {
+    return { chat: { id: numericDestination }, message_id: 0, archived: false };
+  }
+  if (!sourceContent || typeof sourceContent !== "object" || Array.isArray(sourceContent)) {
+    throw new Error("Telegram returned MessageId, but the source archive snapshot was invalid.");
   }
 
   const content = JSON.parse(JSON.stringify(sourceContent));
@@ -319,8 +326,11 @@ async function archiveCopiedMessage(db, payload, result, now) {
   content.date = Number.isInteger(result.date) ? result.date : now;
   content.edit_date = null;
   content.from = null;
+  content.media_group_id = null;
+  content.reply_markup = telegram.payload.reply_markup ?? null;
   if (Object.hasOwn(telegram.payload, "caption")) {
     content.caption = telegram.payload.caption ?? null;
+    content.caption_entities = telegram.payload.caption_entities ?? null;
   }
 
   await upsertTelegramMessage(db, {
@@ -724,16 +734,24 @@ export async function handleMessageReviewAdminDecision(db, env, tokenHash, decis
     }
 
     const resultMessageIds = archivedResultMessages.map(message => message.message_id);
+    const resultIsNotArchived = archivedResultMessages.some((message) => message.archived === false);
     const resultSummary = {
       message_id: resultMessageIds[0] ?? payload.edit?.message_id ?? null,
       ...(isMediaGroup ? { message_ids: resultMessageIds } : {}),
       chat_id: payload.telegram.payload.chat_id ?? archivedResultMessages[0]?.chat?.id ?? null,
+      ...(resultIsNotArchived ? { archived: false } : {}),
     };
     await finishMessageReviewRequest(db, tokenHash, "approved", now, {
       result: resultSummary,
       feedback,
     });
-    return { status: "approved", message: "✅ تأیید شد و عملیات با موفقیت به Telegram ارسال شد.", result: resultSummary };
+    return {
+      status: "approved",
+      message: resultIsNotArchived
+        ? "✅ Telegram درخواست را پذیرفت، اما هنوز Message ID قابل استفاده‌ای برنگرداند؛ بنابراین نتیجه فعلاً در آرشیو ثبت نشد."
+        : "✅ تأیید شد و عملیات با موفقیت به Telegram ارسال شد.",
+      result: resultSummary,
+    };
   } catch (error) {
     await finishMessageReviewRequest(db, tokenHash, "failed", now, {
       feedback: "Telegram operation failed or its result could not be archived: " +

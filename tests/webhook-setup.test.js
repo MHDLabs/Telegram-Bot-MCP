@@ -16,7 +16,7 @@ function request(env, { method = "POST", secret = SECRET } = {}) {
 
 test("internal webhook setup configures and verifies Telegram webhook", async () => {
   const calls = [];
-  let configuredUpdates = ["message", "callback_query"];
+  let configuredUpdates = ["message", "callback_query", "shipping_query", "pre_checkout_query", "future_unknown_update"];
   const env = await testEnv({
     __telegramFetch: async (url, init) => {
       const method = String(url).split("/").pop();
@@ -43,6 +43,9 @@ test("internal webhook setup configures and verifies Telegram webhook", async ()
   for (const updateType of SUPPORTED_TYPES) {
     assert.ok(calls[1].body.allowed_updates.includes(updateType), "missing allowed update " + updateType);
   }
+  assert.ok(!calls[1].body.allowed_updates.includes("shipping_query"));
+  assert.ok(!calls[1].body.allowed_updates.includes("pre_checkout_query"));
+  assert.ok(!calls[1].body.allowed_updates.includes("future_unknown_update"));
   assert.equal(calls[1].body.secret_token, SECRET);
   assert.equal(calls[1].body.drop_pending_updates, false);
 });

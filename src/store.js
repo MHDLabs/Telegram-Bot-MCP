@@ -486,10 +486,37 @@ const MESSAGE_RETENTION_SECONDS = 30 * 24 * 60 * 60;
 
 function archivedMediaEntries(content) {
   if (!content || typeof content !== "object") return [];
+  const richMediaEntries = [];
+  const richMediaTypes = new Set(["animation", "audio", "document", "photo", "video", "voice_note"]);
+  const richMediaFields = {
+    animation: "animation",
+    audio: "audio",
+    document: "document",
+    photo: "photo",
+    video: "video",
+    voice_note: "voice_note",
+  };
+  const visitRichMessage = (value, inheritedType = null) => {
+    if (Array.isArray(value)) {
+      for (const item of value) visitRichMessage(item, inheritedType);
+      return;
+    }
+    if (!value || typeof value !== "object") return;
+    const type = richMediaTypes.has(value.type) ? value.type : inheritedType;
+    if (typeof value.file_id === "string" && value.file_id) {
+      richMediaEntries.push({type, file_id:value.file_id, file_unique_id:value.file_unique_id ?? null});
+    }
+    for (const [key, child] of Object.entries(value)) {
+      const childType = Object.hasOwn(richMediaFields,key) ? richMediaFields[key] : type;
+      visitRichMessage(child, childType);
+    }
+  };
+  visitRichMessage(content.rich_message);
   const candidates = [
     ...(Array.isArray(content.media_items) ? content.media_items : []),
     ...(Array.isArray(content.rich_media) ? content.rich_media : []),
     ...(content.media && typeof content.media === "object" ? [content.media] : []),
+    ...richMediaEntries,
   ];
   const byFileId = new Map();
   for (const item of candidates) {

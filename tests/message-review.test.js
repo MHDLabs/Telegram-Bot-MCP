@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import worker from "../src/index.js";
 import { createMessageReview } from "../src/message-review.js";
 import { handleBotUpdate } from "../src/bot.js";
-import { getTelegramMessage, upsertTelegramMessage, getMessageReviewRequest, cleanupExpired, cleanupExpiredMessageReviewUploads } from "../src/store.js";
+import { getTelegramMessage, upsertTelegramMessage, findTelegramMessageByFileId, getMessageReviewRequest, cleanupExpired, cleanupExpiredMessageReviewUploads } from "../src/store.js";
 import { sha256Hex } from "../src/crypto.js";
 import { testEnv } from "./helpers.js";
 
@@ -915,20 +915,59 @@ test("browser review token only queues a request; only the registered Telegram a
   env.DB.close();
 });
 
+test("approved Rich Messages retain their structured content and nested media IDs", async () => {
+  const env = await testEnv();
+  await setupGrant(env);
+  const richMessage = { blocks: [
+    { type: "photo", photo: [{ file_id: "approved-rich-photo", file_unique_id: "approved-rich-photo-unique" }] },
+    { type: "voice_note", voice_note: { file_id: "approved-rich-voice", file_unique_id: "approved-rich-voice-unique" } },
+  ] };
+  const { token } = await makeReview(env, {
+    action: "send_rich_message",
+    telegram: { method:"sendRichMessage", payload:{chat_id:CHAT_ID,rich_message:{html:"<p>Rich archive</p>"}} },
+    preview: { kind:"html",html:"<p>Rich archive</p>" },
+  });
+  env.__telegramFetch = async (url) => {
+    const method = String(url).split("/").pop();
+    const result = method === "sendRichMessage" ? {
+      message_id:88,date:1700000000,chat:{id:Number(CHAT_ID),type:"private"},rich_message:richMessage,
+    } : true;
+    return new Response(JSON.stringify({ok:true,result}),{headers:{"content-type":"application/json"}});
+  };
+  const response = await decide(env,token);
+  assert.equal(response.status,200);
+  assert.equal((await response.json()).status,"approved");
+  const archived = await getTelegramMessage(env.DB,CHAT_ID,88);
+  assert.ok(archived);
+  assert.deepEqual(JSON.parse(archived.content_json).rich_message,richMessage);
+  assert.equal((await findTelegramMessageByFileId(env.DB,"approved-rich-photo"))?.message_id,88);
+  assert.equal((await findTelegramMessageByFileId(env.DB,"approved-rich-voice"))?.message_id,88);
+  env.DB.close();
+});
+
 test("copyMessage MessageId responses are archived and summarized with the destination chat", async () => {
   const env = await testEnv();
   await setupGrant(env);
   const source = await seedArchivedMessage(env, "Copied source", {
-    inline_keyboard: [[{ text: "Keep callback", callback_data: "mcp:copy:1" }]],
+    inline_keyboard: [[{ text: "Source button", callback_data: "mcp:source:1" }]],
   });
+  source.caption = "Original caption";
+  source.caption_entities = [{ type:"italic",offset:0,length:8 }];
+  source.media_group_id = "source-album";
+  const replacementMarkup = { inline_keyboard: [[{ text:"Destination button",callback_data:"mcp:copy:1" }]] };
   const { token } = await makeReview(env, {
-    action: "copy_message",
-    telegram: {
-      method: "copyMessage",
-      payload: { chat_id: "9001", from_chat_id: CHAT_ID, message_id: 77 },
-      archive_source: { content: source },
+    action:"copy_message",
+    telegram:{
+      method:"copyMessage",
+      payload:{
+        chat_id:"9001",from_chat_id:CHAT_ID,message_id:77,
+        caption:"Copied caption",
+        caption_entities:[{type:"bold",offset:0,length:6}],
+        reply_markup:replacementMarkup,
+      },
+      archive_source:{content:source},
     },
-    preview: { kind: "text", text: "Copied source", reply_markup: source.reply_markup },
+    preview:{kind:"text",text:"Copied caption",reply_markup:replacementMarkup},
   });
   let copyCalls = 0;
   env.__telegramFetch = async (url) => {
@@ -955,6 +994,35 @@ test("copyMessage MessageId responses are archived and summarized with the desti
   const copiedContent = JSON.parse(copied.content_json);
   assert.equal(copiedContent.chat.id, 9001);
   assert.equal(copiedContent.message_id, 501);
-  assert.equal(copiedContent.reply_markup.inline_keyboard[0][0].callback_data, "mcp:copy:1");
+  assert.equal(copiedContent.media_group_id, null);
+  assert.equal(copiedContent.caption, "Copied caption");
+  assert.deepEqual(copiedContent.caption_entities, [{type:"bold",offset:0,length:6}]);
+  assert.deepEqual(copiedContent.reply_markup,replacementMarkup);
+  env.DB.close();
+});
+
+test("copyMessage with a zero MessageId succeeds without creating an archive row", async () => {
+  const env = await testEnv();
+  await setupGrant(env);
+  const { token } = await makeReview(env, {
+    action:"copy_message",
+    telegram:{
+      method:"copyMessage",
+      payload:{chat_id:"9002",from_chat_id:CHAT_ID,message_id:77},
+      archive_source:{content:{message_id:77,text:"Scheduled copy"}},
+    },
+    preview:{kind:"text",text:"Scheduled copy"},
+  });
+  env.__telegramFetch = async (url) => {
+    const method=String(url).split("/").pop();
+    const result=method==="copyMessage"?{message_id:0}:true;
+    return new Response(JSON.stringify({ok:true,result}),{headers:{"content-type":"application/json"}});
+  };
+  const response=await decide(env,token);
+  assert.equal(response.status,200);
+  const body=await response.json();
+  assert.equal(body.status,"approved");
+  assert.deepEqual(body.result,{message_id:0,chat_id:"9002",archived:false});
+  assert.equal(await getTelegramMessage(env.DB,"9002",0),null);
   env.DB.close();
 });

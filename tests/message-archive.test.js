@@ -78,6 +78,33 @@ test("observed-data cleanup removes archive, media index, locks and pending revi
 });
 
  
+test("Rich Message nested block media file IDs are retained in the archive index", async () => {
+  const db = await freshDb();
+  const now = Math.floor(Date.now() / 1000);
+  const content = { rich_message: { blocks: [
+    { type: "photo", photo: [
+      { file_id:"rich-photo-small",file_unique_id:"rich-photo-small-unique" },
+      { file_id:"rich-photo-large",file_unique_id:"rich-photo-large-unique" },
+    ] },
+    { type:"list",items:[{label:"Voice",blocks:[
+      {type:"voice_note",voice_note:{file_id:"rich-voice-note",file_unique_id:"rich-voice-note-unique"}},
+    ]}] },
+    { type:"audio",audio:{file_id:"rich-audio",file_unique_id:"rich-audio-unique"} },
+  ] } };
+  await upsertTelegramMessage(db,{chat_id:"-1008",message_id:18,chat_type:"supergroup",message_date:now,content},now);
+  for (const fileId of ["rich-photo-small","rich-photo-large","rich-voice-note","rich-audio"]) {
+    assert.equal((await findTelegramMessageByFileId(db,fileId))?.message_id,18,fileId);
+  }
+  const indexed=await db.prepare("SELECT file_id, media_type FROM telegram_message_files WHERE chat_id = ? AND message_id = ? ORDER BY file_id").bind("-1008",18).all();
+  assert.deepEqual(indexed.results,[
+    {file_id:"rich-audio",media_type:"audio"},
+    {file_id:"rich-photo-large",media_type:"photo"},
+    {file_id:"rich-photo-small",media_type:"photo"},
+    {file_id:"rich-voice-note",media_type:"voice_note"},
+  ]);
+  db.close();
+});
+
 test("message media history keeps every file_id across edits and media removal", async () => {
   const db = await freshDb();
   const now = Math.floor(Date.now() / 1000);

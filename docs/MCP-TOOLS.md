@@ -46,9 +46,11 @@ arguments. Without it, the call fails and nothing is sent or changed.
 | `send_location` | `sendLocation` | Latitude/longitude; supports forum topic and reply parameters. |
 | `send_poll` | `sendPoll` | Poll with 2–10 options; supports forum topic and reply parameters. |
 | `forward_message` | `forwardMessage` | Forward an archived message; source IDs remain explicit while destination defaults to the registered admin private chat. |
-| `copy_message` | `copyMessage` | Copy an existing message without forward attribution. |
+| `copy_message` | `copyMessage` | Copy an archived message without forward attribution; supports a replacement caption, caption entities or HTML parse mode, caption placement, and an explicit inline keyboard. |
 | `answer_callback_query` | `answerCallbackQuery` | Acknowledge a callback query, optionally showing a short notification or alert. |
 | `upload_document` | `sendDocument` multipart | Upload base64 content as a document; maximum decoded size 8 MiB. Bytes are held in temporary D1 chunks while review is pending, then deleted on a final decision or scheduled expiry cleanup. |
+
+The `copy_message` preview and archive are reconstructed from the locally archived source because Telegram returns only a `MessageId`, not the complete destination `Message`. The archive clears the source album identifier and stores only an explicitly supplied keyboard; a `message_id` of zero is reported as successful but is not archived because it is not addressable yet.
 
 All send tools require explicit user intent. If chat_id is omitted, the server resolves the registered admin's private chat as the default destination. Use get_admin_info to inspect the registered admin; the admin must first start the bot privately with /start. Supply an explicit numeric chat_id only when the user chooses another recipient, group or channel. Never guess or invent chat IDs. A bot cannot initiate a private conversation with a
 user who has not started it.
@@ -86,7 +88,8 @@ user who has not started it.
 - `download_file` returns base64 bytes. Never share its output unless the
   user explicitly requested the file.
 - The 30-day local archive stores supported message text/captions, selected
-  entities and media metadata, and the message's inline `reply_markup`.
+  entities, media metadata, structured Rich Message content and nested media
+  file IDs, and the message's inline `reply_markup`.
   Callback data contained in an archived inline keyboard is therefore part
   of that archived content. The full raw webhook request body is not stored.
 - Separate MCP callback telemetry stores only `mcp:`-namespaced callback
@@ -94,6 +97,9 @@ user who has not started it.
   Telegram inline keyboard callback data is limited to 64 UTF-8 bytes.
 - Reply keyboards and inline keyboards are distinct Telegram structures.
   Only the validated button fields described by the tool schema are accepted.
+- Webhook setup and the `set_webhook` tool subscribe only to update types
+  supported by this Worker. `shipping_query` and `pre_checkout_query` are
+  rejected because their required payment-answer handlers are not implemented.
 - Reply/thread options use Telegram's `reply_parameters` and
   `message_thread_id` fields. The bot must have access to the target chat or
   forum topic.

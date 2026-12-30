@@ -12,6 +12,10 @@ import { checkRateLimit, listChats, listContacts, listPendingCallbackQueries, ma
 import { createMessageReview } from "./message-review.js";
 import { fetchPublicChannelPosts } from "./public-channel.js";
 import { TOOL_GUIDANCE } from "./tool-guidance.js";
+import {
+  PAYMENT_RESPONSE_REQUIRED_UPDATE_TYPES,
+  SUPPORTED_TYPES,
+} from "./telegram-update-types.js";
 
 const chatIdSchema = z.string().regex(/^-?\d{1,20}$/u, "chat_id must be a numeric Telegram user or chat ID.");
 const chatTargetSchema = z.string().refine((value) => /^-?\d{1,20}$/u.test(value) || /^@[A-Za-z0-9_]{5,32}$/u.test(value), "chat_id must be a numeric ID or public channel/supergroup @username.");
@@ -20,6 +24,11 @@ const captionSchema = z.string().min(1).refine(
   (value) => Array.from(value).length <= 1024,
   "caption must not exceed Telegram's 1024-character limit.",
 );
+const messageEntitySchema = z.object({
+  type: z.string().min(1).max(64),
+  offset: z.number().int().min(0),
+  length: z.number().int().positive(),
+}).passthrough();
 
 
 const inlineKeyboardButtonSchema = z.object({
@@ -640,7 +649,7 @@ export const TOOL_DEFS = [
           return {
             id: item.id,
             media: {
-              type: item.type,
+              type: item.type === "voice" ? "voice_note" : item.type,
               media: mediaValue,
               ...(item.caption ? { caption: item.caption } : {}),
             },
@@ -835,13 +844,27 @@ export const TOOL_DEFS = [
   {
     name: "copy_message",
     scope: "telegram:send",
-    description: "Copy an archived message without forward attribution. from_chat_id and message_id identify the source and remain required; destination chat_id may be omitted to use the registered admin private chat.",
+    description: "Copy an archived message without forward attribution. from_chat_id and message_id identify the source and remain required; chat_id defaults to the registered admin private chat. A replacement caption may use either parse_mode or caption_entities, and an optional inline keyboard may be supplied.",
     inputSchema: z.object({
-      chat_id: chatIdSchema.optional(), from_chat_id: chatIdSchema,
+      chat_id: chatIdSchema.optional(),
+      from_chat_id: chatIdSchema,
       message_id: z.number().int().positive(),
-      caption: z.string().max(1024).optional(),
+      caption: z.string().refine(
+        (value) => Array.from(value).length <= 1024,
+        "caption must not exceed Telegram's 1024-character limit.",
+      ).optional(),
       parse_mode: z.enum(["HTML"]).optional(),
+      caption_entities: z.array(messageEntitySchema).optional(),
+      show_caption_above_media: z.boolean().optional(),
+      reply_markup: inlineKeyboardSchema.optional(),
       message_thread_id: z.number().int().positive().optional(),
+    }).superRefine((args, ctx) => {
+      if (args.parse_mode && args.caption_entities !== undefined) {
+        ctx.addIssue({code:"custom",path:["caption_entities"],message:"Use parse_mode or caption_entities, not both."});
+      }
+      if (args.caption_entities !== undefined && args.caption === undefined) {
+        ctx.addIssue({code:"custom",path:["caption_entities"],message:"caption_entities requires a replacement caption."});
+      }
     }),
     async handler(env, auth, args, fetchFn, context = {}) {
       const original = await getTelegramMessage(env.DB,args.from_chat_id,args.message_id);
@@ -852,7 +875,7 @@ export const TOOL_DEFS = [
       return createReviewResult(env,auth,context,"copy_message","telegram:send",
         {method:"copyMessage",payload:{ ...args, chat_id: destination.chatId },
           archive_source:{content:JSON.parse(original.content_json)}},
-        {...preview,text:args.caption??preview.text});
+        {...preview,text:args.caption??preview.text,reply_markup:args.reply_markup??null});
     },
   },
   {
@@ -1088,7 +1111,7 @@ export const TOOL_DEFS = [
   {
     name: "set_webhook",
     scope: "telegram:admin",
-    description: "Set the Telegram webhook URL (setWebhook). Requires confirm: true. The URL must be HTTPS and must point at this Worker's /webhook/telegram route. The webhook secret is configured as a Worker secret and is never returned by any tool.",
+    description: "Set the Telegram webhook URL (setWebhook). Requires confirm: true. The URL must be HTTPS and must point at this Worker's /webhook/telegram route. By default, all update types supported by this Worker are enabled. Unsupported and payment-query update types are rejected because this MCP does not implement their handlers. The webhook secret is configured as a Worker secret and is never returned by any tool.",
     inputSchema: z.object({
       url: z.string().url().max(1024),
       allowed_updates: z.array(z.string()).max(30).optional(),
@@ -1115,8 +1138,13 @@ export const TOOL_DEFS = [
           parsed.username || parsed.password) {
         return errorResult("The webhook URL must be this Worker's exact HTTPS origin and /webhook/telegram path.");
       }
-      const payload = { url: args.url, secret_token: env.TELEGRAM_WEBHOOK_SECRET };
-      if (args.allowed_updates) payload.allowed_updates = args.allowed_updates;
+      const allowedUpdates = args.allowed_updates ?? [...SUPPORTED_TYPES];
+      const unsupportedUpdates = allowedUpdates.filter((type) =>
+        !SUPPORTED_TYPES.has(type) || PAYMENT_RESPONSE_REQUIRED_UPDATE_TYPES.has(type));
+      if (unsupportedUpdates.length) {
+        return errorResult("Unsupported Telegram update types are not accepted: " + unsupportedUpdates.join(", "));
+      }
+      const payload = { url: args.url, secret_token: env.TELEGRAM_WEBHOOK_SECRET, allowed_updates: allowedUpdates };
       try {
         await telegramRequest(env, "setWebhook", payload, fetchFn);
         return textResult("Webhook configured successfully.");

@@ -312,11 +312,28 @@ test("set_webhook requires HTTPS and the /webhook/telegram route", async () => {
     url: "https://attacker.example/webhook/telegram", confirm: true,
   }, telegramStub(calls), { origin: "https://example.workers.dev" });
   assert.equal(foreignHost.isError, true);
+  const paymentUpdates = await executeTool("set_webhook", env, adminAuth, {
+    url: "https://example.workers.dev/webhook/telegram",
+    allowed_updates: ["message", "pre_checkout_query"],
+    confirm: true,
+  }, telegramStub(calls), { origin: "https://example.workers.dev" });
+  assert.equal(paymentUpdates.isError, true);
+  assert.equal(calls.length, 0);
+  const unknownUpdates = await executeTool("set_webhook", env, adminAuth, {
+    url: "https://example.workers.dev/webhook/telegram",
+    allowed_updates: ["message", "future_unknown_update"],
+    confirm: true,
+  }, telegramStub(calls), { origin: "https://example.workers.dev" });
+  assert.equal(unknownUpdates.isError, true);
+  assert.equal(calls.length, 0);
   const ok = await executeTool("set_webhook", env, adminAuth, {
     url: "https://example.workers.dev/webhook/telegram", confirm: true,
   }, telegramStub(calls), { origin: "https://example.workers.dev" });
   assert.equal(ok.isError, undefined);
   assert.equal(calls[0].body.secret_token, "test-webhook-secret");
+  assert.ok(calls[0].body.allowed_updates.includes("message"));
+  assert.ok(!calls[0].body.allowed_updates.includes("shipping_query"));
+  assert.ok(!calls[0].body.allowed_updates.includes("pre_checkout_query"));
   const noSecret = await executeTool("set_webhook", { ...env, TELEGRAM_WEBHOOK_SECRET: "" },
     adminAuth, { url: "https://example.workers.dev/webhook/telegram", confirm: true },
     telegramStub(calls), { origin: "https://example.workers.dev" });
@@ -332,6 +349,8 @@ test("set_webhook can enable every supported Bot API update family", async () =>
   const allowedUpdates = [...SUPPORTED_TYPES];
   assert.ok(allowedUpdates.length > 20);
   assert.ok(allowedUpdates.length <= 30);
+  assert.ok(!allowedUpdates.includes("shipping_query"));
+  assert.ok(!allowedUpdates.includes("pre_checkout_query"));
   const result = await executeTool("set_webhook", env, adminAuth, {
     url: "https://example.workers.dev/webhook/telegram",
     allowed_updates: allowedUpdates,
@@ -548,7 +567,24 @@ test("copy and edit tools create previews from locally archived messages", async
   const copyReview = await readReview(env, copied);
   assert.equal(copyReview.payload.telegram.method, "copyMessage");
   assert.equal(copyReview.payload.telegram.payload.message_id, 10);
-  assert.equal(copyReview.payload.preview.reply_markup.inline_keyboard[0][0].text, "Old");
+  assert.equal(copyReview.payload.preview.reply_markup, null);
+
+  const replacementMarkup = { inline_keyboard: [[{ text: "New", callback_data: "mcp:new:1" }]] };
+  const copiedWithOptions = await executeTool("copy_message", env, sendAuth, {
+    chat_id: "123", from_chat_id: "456", message_id: 10,
+    caption: "New caption",
+    caption_entities: [{ type: "bold", offset: 0, length: 3 }],
+    reply_markup: replacementMarkup,
+  }, telegramStub(calls), reviewContext);
+  const optionsReview = await readReview(env, copiedWithOptions);
+  assert.equal(optionsReview.payload.telegram.payload.caption, "New caption");
+  assert.deepEqual(optionsReview.payload.telegram.payload.caption_entities, [{ type: "bold", offset: 0, length: 3 }]);
+  assert.deepEqual(optionsReview.payload.preview.reply_markup, replacementMarkup);
+  const invalidEntities = await executeTool("copy_message", env, sendAuth, {
+    chat_id: "123", from_chat_id: "456", message_id: 10,
+    caption_entities: [{ type: "bold", offset: 0, length: 3 }],
+  }, telegramStub(calls), reviewContext);
+  assert.equal(invalidEntities.isError, true);
 
   const edited = await executeTool("edit_message_caption", env, manageAuth, {
     chat_id: "456", message_id: 10, caption: "New caption", confirm: true,
@@ -785,6 +821,8 @@ test("Rich Message accepts Telegram file_ids or bounded uploads and preserves at
     media: [
       { id: "cover", type: "photo", filename: "cover.jpg", content_type: "image/jpeg", content_base64: "/9j/" },
       { id: "clip", type: "animation", file_id: "telegram-animation-id" },
+      { id: "voice-file", type: "voice", file_id: "telegram-voice-note-id" },
+      { id: "voice-upload", type: "voice", filename: "voice.ogg", content_type: "audio/ogg", content_base64: "T2dnUw==" },
     ],
   }, telegramStub(calls), reviewContext);
   const { payload } = await readReview(env, result);
@@ -792,9 +830,14 @@ test("Rich Message accepts Telegram file_ids or bounded uploads and preserves at
   assert.equal(payload.telegram.method, "sendRichMessage");
   assert.equal(rich.media[0].media.media, "attach://rich_cover");
   assert.equal(rich.media[1].media.media, "telegram-animation-id");
+  assert.equal(rich.media[2].media.type, "voice_note");
+  assert.equal(rich.media[2].media.media, "telegram-voice-note-id");
+  assert.equal(rich.media[3].media.type, "voice_note");
+  assert.equal(rich.media[3].media.media, "attach://rich_voice-upload");
   assert.equal(payload.telegram.uploads[0].field, "rich_cover");
   assert.equal(payload.telegram.uploads[0].filename, "cover.jpg");
-  assert.deepEqual(payload.preview.media.map((item) => item.upload_index ?? null), [0, null]);
+  assert.equal(payload.telegram.uploads[1].field, "rich_voice-upload");
+  assert.deepEqual(payload.preview.media.map((item) => item.upload_index ?? null), [0, null, null, 1]);
   assert.equal(calls.length, 0);
 
   const badFileId = await executeTool("send_rich_message", env, sendAuth, {

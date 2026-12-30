@@ -56,7 +56,9 @@ This is a preview-only limitation. The original Rich HTML and media descriptors 
 
 The webhook recognizes many Bot API update families. For callback queries, a separate short-lived table stores the opaque callback query ID, chat/user/message identifiers and timestamps only for callback_data beginning with mcp:. Callback records are retained for up to 24 hours. Other callback data is not exposed through this MCP tool.
 
-The local message archive retains supported messages seen by the webhook and messages sent/edited through this MCP server for 30 days. It includes supported text/captions, selected entities, media metadata and reply_markup, so callback_data contained in archived inline-keyboard reply_markup is included. The full raw webhook body is not stored. The archive is not complete Telegram history.
+The local message archive retains supported messages seen by the webhook and messages sent/edited through this MCP server for 30 days. It includes supported text/captions, selected entities, media metadata, structured `Message.rich_message` content with nested media file IDs, and reply_markup, so callback_data contained in archived inline-keyboard reply_markup is included. The full raw webhook body is not stored. The archive is not complete Telegram history.
+
+Webhook setup excludes `shipping_query` and `pre_checkout_query` because this MCP does not implement `answerShippingQuery` or `answerPreCheckoutQuery`. The manual `set_webhook` tool also rejects unsupported update types. Do not use this bot for Telegram payment checkout.
 
 ## Features not exposed as MCP tools
 
