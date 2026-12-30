@@ -5,19 +5,58 @@ import { executeTool, clearRateLimits, TOOL_DEFS } from "../src/mcp.js";
 import { TOOL_GUIDANCE } from "../src/tool-guidance.js";
 import { testEnv } from "./helpers.js";
 import { isAllowedTelegramMethod } from "../src/telegram.js";
-import { sha256Hex } from "../src/crypto.js";
-import { getMessageReviewRequest, upsertTelegramMessage } from "../src/store.js";
-import { handleMessageReviewAdminDecision } from "../src/message-review.js";
+import { listTelegramMessageVersions, upsertTelegramMessage } from "../src/store.js";
 
-function telegramStub(calls, result = { message_id: 42 }) {
+function telegramStub(calls, resultOverride = null) {
   return async (url, options) => {
     const method = String(url).split("/").pop();
-    calls.push({ method, body: JSON.parse(options.body) });
+    let body = {};
+    const files = [];
+    if (options?.body instanceof FormData) {
+      for (const [key, value] of options.body.entries()) {
+        if (typeof value === "string") {
+          try { body[key] = JSON.parse(value); } catch { body[key] = value; }
+        } else {
+          files.push({ field: key, name: value.name, type: value.type, size: value.size });
+        }
+      }
+    } else {
+      try { body = JSON.parse(options?.body ?? "{}"); } catch {}
+    }
+    calls.push({ method, body, files });
     if (method === "getMe") {
       return new Response(JSON.stringify({ ok: true, result: { id: 1, is_bot: true, first_name: "Bot", username: "testbot" } }), { headers: { "content-type": "application/json" } });
     }
     if (method === "getWebhookInfo") {
       return new Response(JSON.stringify({ ok: true, result: { url: "https://example.workers.dev/webhook/telegram", pending_update_count: 0 } }), { headers: { "content-type": "application/json" } });
+    }
+    let result = resultOverride;
+    if (result === null) {
+      if (method === "setWebhook" || method === "deleteWebhook" ||
+          method === "deleteMessage" || method === "pinChatMessage" ||
+          method === "unpinChatMessage" || method === "editMessageText" ||
+          method === "editMessageCaption" || method === "editMessageReplyMarkup") {
+        result = true;
+      } else if (method === "copyMessage") {
+        result = { message_id: 42 };
+      } else if (method === "sendMediaGroup") {
+        result = [1, 2].map((id) => ({
+          message_id: 41 + id,
+          chat: { id: Number(body.chat_id), type: "private" },
+          date: 1700000000,
+          caption: body.media[id - 1]?.caption ?? null,
+        }));
+      } else {
+        result = {
+          message_id: 42,
+          chat: { id: Number(body.chat_id), type: "private" },
+          date: 1700000000,
+          text: body.text ?? null,
+          caption: body.caption ?? null,
+          reply_markup: body.reply_markup ?? null,
+          rich_message: body.rich_message ?? null,
+        };
+      }
     }
     return new Response(JSON.stringify({ ok: true, result }), { headers: { "content-type": "application/json" } });
   };
@@ -28,15 +67,10 @@ const sendAuth = { grantId: "g2", clientId: "c1", scopes: ["telegram:read", "tel
 const manageAuth = { grantId: "g3", clientId: "c1", scopes: ["telegram:manage"] };
 const adminAuth = { grantId: "g4", clientId: "c1", scopes: ["telegram:admin"] };
 
-const reviewContext = { origin: "https://example.workers.dev" };
-
-async function readReview(env, result) {
-  assert.equal(result.isError, undefined, result.content?.[0]?.text);
-  const review = JSON.parse(result.content[0].text);
-  const token = new URL(review.review_url).pathname.split("/")[2];
-  const row = await getMessageReviewRequest(env.DB, await sha256Hex(token));
-  assert.ok(row);
-  return { review, token, row, payload: JSON.parse(row.payload_json) };
+async function seedTelegramAdmin(env, chatId = "777", userId = "888") {
+  await env.DB.prepare(
+    "INSERT INTO telegram_admin (id, chat_id, user_id, created_at) VALUES (1, ?, ?, ?)",
+  ).bind(String(chatId), String(userId), Math.floor(Date.now() / 1000)).run();
 }
 
 async function seedArchivedMessage(env, chatId = "456", messageId = 10) {
@@ -58,12 +92,6 @@ async function seedArchivedMessage(env, chatId = "456", messageId = 10) {
   }, Math.floor(Date.now() / 1000));
 }
 
-
-async function seedTelegramAdmin(env, chatId = "777", userId = "888") {
-  await env.DB.prepare(
-    "INSERT INTO telegram_admin (id, chat_id, user_id, created_at) VALUES (1, ?, ?, ?)",
-  ).bind(String(chatId), String(userId), Math.floor(Date.now() / 1000)).run();
-}
 
 test("the tool set has 40 typed tools with declared scopes", () => {
   assert.equal(TOOL_DEFS.length, 40);
@@ -96,6 +124,8 @@ test("all 40 tools have self-contained runtime guidance", () => {
   assert.match(TOOL_GUIDANCE.send_rich_message, /tg-button-row/u);
   assert.match(TOOL_GUIDANCE.send_rich_message, /8 MiB/u);
   assert.match(TOOL_GUIDANCE.send_animation, /content_base64/u);
+  assert.doesNotMatch(TOOL_GUIDANCE.send_message, /browser review|approval by the registered admin/u);
+  assert.doesNotMatch(TOOL_GUIDANCE.send_rich_message, /pending browser review|review-page renderer/u);
   assert.match(TOOL_GUIDANCE.send_video, /file_id-only and has no base64 upload path/u);
 });
 
@@ -121,7 +151,20 @@ test("get_admin_info reports configured and unconfigured admin state without Tel
   env.DB.close();
 });
 
-test("all 15 outbound tools default to the registered admin private chat and preserve browser review", async () => {
+test("legacy browser message-review routes are no longer exposed", async () => {
+  const env = await testEnv();
+  const response = await worker.fetch(new Request("https://example.workers.dev/review/legacy-token"), env, {});
+  assert.equal(response.status, 404);
+  const decision = await worker.fetch(new Request("https://example.workers.dev/review/legacy-token/decision", {
+    method: "POST",
+    headers: { origin: "https://example.workers.dev", "content-type": "application/json" },
+    body: JSON.stringify({ decision: "approve" }),
+  }), env, {});
+  assert.equal(decision.status, 404);
+  env.DB.close();
+});
+
+test("all 15 outbound tools send directly to the registered admin unless another destination is explicit", async () => {
   clearRateLimits();
   const env = await testEnv();
   await seedTelegramAdmin(env, "777", "888");
@@ -148,36 +191,34 @@ test("all 15 outbound tools default to the registered admin private chat and pre
     ["upload_document", { filename: "note.txt", content_base64: "aGVsbG8=" }, "sendDocument"],
   ];
   for (const [tool, args, method] of cases) {
-    const result = await executeTool(tool, env, sendAuth, args, telegramStub(calls), reviewContext);
-    const { payload, review } = await readReview(env, result);
-    assert.equal(review.status, "pending_approval", tool);
-    assert.equal(payload.telegram.method, method, tool);
-    assert.equal(payload.telegram.payload.chat_id, "777", tool + " destination");
+    const result = await executeTool(tool, env, sendAuth, args, telegramStub(calls));
+    assert.equal(result.isError, undefined, result.content?.[0]?.text);
+    const response = JSON.parse(result.content[0].text);
+    assert.equal(response.ok, true, tool);
+    assert.equal(response.method, method, tool);
+    assert.equal(calls.at(-1).method, method);
+    assert.equal(String(calls.at(-1).body.chat_id), "777", tool + " destination");
   }
   const explicit = await executeTool("send_message", env, sendAuth, {
     chat_id: "999", text: "Explicit recipient",
-  }, telegramStub(calls), reviewContext);
-  const explicitReview = await readReview(env, explicit);
-  assert.equal(explicitReview.payload.telegram.payload.chat_id, "999");
-  assert.equal(calls.length, 0);
+  }, telegramStub(calls));
+  assert.equal(explicit.isError, undefined, explicit.content?.[0]?.text);
+  assert.equal(calls.at(-1).body.chat_id, "999");
+  assert.equal(calls.length, 16);
   env.DB.close();
 });
-
-test("omitted destination fails without a registered admin and creates no review", async () => {
+test("omitted destination fails without a registered admin and never calls Telegram", async () => {
   clearRateLimits();
   const env = await testEnv();
   const calls = [];
   const result = await executeTool("send_message", env, sendAuth, {
     text: "No configured destination",
-  }, telegramStub(calls), reviewContext);
+  }, telegramStub(calls));
   assert.equal(result.isError, true);
   assert.match(result.content[0].text, /No Telegram admin is configured/u);
-  const reviews = await env.DB.prepare("SELECT COUNT(*) AS total FROM message_review_requests").first();
-  assert.equal(reviews.total, 0);
   assert.equal(calls.length, 0);
   env.DB.close();
 });
-
 test("list_archived_messages returns bounded chat-scoped pages from the 30-day archive", async () => {
   clearRateLimits();
   const env = await testEnv();
@@ -236,19 +277,25 @@ test("read-only scope cannot send, and send scope cannot manage", async () => {
   assert.equal(calls.length, 0);
 });
 
-test("send_message creates a browser review and never calls Telegram before approval", async () => {
+test("send_message calls Telegram immediately and archives the returned Message", async () => {
   clearRateLimits();
   const env = await testEnv();
   const calls = [];
   const result = await executeTool("send_message", env, sendAuth, {
     chat_id: "123", text: "Hello",
-  }, telegramStub(calls), reviewContext);
-  const { review, payload, row } = await readReview(env, result);
-  assert.equal(review.status, "pending_approval");
-  assert.equal(row.status, "pending");
-  assert.equal(payload.telegram.method, "sendMessage");
-  assert.deepEqual(payload.telegram.payload, { chat_id: "123", text: "Hello" });
-  assert.equal(calls.length, 0);
+  }, telegramStub(calls));
+  assert.equal(result.isError, undefined, result.content?.[0]?.text);
+  assert.deepEqual(calls.map((item) => item.method), ["sendMessage"]);
+  assert.deepEqual(calls[0].body, { chat_id: "123", text: "Hello" });
+  const response = JSON.parse(result.content[0].text);
+  assert.equal(response.ok, true);
+  assert.equal(response.method, "sendMessage");
+  assert.equal(response.message_id, 42);
+  const archived = await env.DB.prepare(
+    "SELECT text, source FROM telegram_messages WHERE chat_id = ? AND message_id = ?",
+  ).bind("123", 42).first();
+  assert.equal(archived.text, "Hello");
+  assert.equal(archived.source, "mcp");
   env.DB.close();
 });
 test("invalid tool arguments are rejected before any Telegram call", async () => {
@@ -361,41 +408,45 @@ test("set_webhook can enable every supported Bot API update family", async () =>
 });
 
 
-test("send_message HTML parse mode is retained in browser review preview metadata", async () => {
+test("send_message preserves HTML parse mode in the direct Telegram request", async () => {
   clearRateLimits();
   const env = await testEnv();
+  const calls = [];
   const html = '<b>Important</b> <a href="https://example.com">details</a>';
   const result = await executeTool("send_message", env, sendAuth, {
-    chat_id: "123",
-    text: html,
-    parse_mode: "HTML",
-  }, telegramStub([]), reviewContext);
-
-  const { payload, row } = await readReview(env, result);
-  assert.equal(row.status, "pending");
-  assert.equal(payload.telegram.payload.parse_mode, "HTML");
-  assert.equal(payload.preview.kind, "html");
-  assert.equal(payload.preview.html, html);
+    chat_id: "123", text: html, parse_mode: "HTML",
+  }, telegramStub(calls));
+  assert.equal(result.isError, undefined, result.content?.[0]?.text);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].body.parse_mode, "HTML");
+  assert.equal(calls[0].body.text, html);
+  const archived = await env.DB.prepare(
+    "SELECT text FROM telegram_messages WHERE chat_id = '123' AND message_id = 42",
+  ).first();
+  assert.equal(archived.text, html);
   env.DB.close();
 });
-
-test("media tools reject URLs and create browser previews for file IDs", async () => {
+test("media tools reject URLs and send reusable file IDs immediately", async () => {
   clearRateLimits();
   const env = await testEnv();
   const calls = [];
   const rejected = await executeTool("send_photo", env, sendAuth, {
     chat_id: "123", photo: "https://example.com/cat.jpg",
-  }, telegramStub(calls), reviewContext);
+  }, telegramStub(calls));
   assert.equal(rejected.isError, true);
   assert.equal(calls.length, 0);
   const ok = await executeTool("send_photo", env, sendAuth, {
     chat_id: "123", photo: "AgACAgQAAxkB",
-  }, telegramStub(calls), reviewContext);
-  const { payload, row } = await readReview(env, ok);
-  assert.equal(payload.telegram.method, "sendPhoto");
-  assert.equal(payload.telegram.payload.photo, "AgACAgQAAxkB");
-  assert.equal(row.status, "pending");
-  assert.equal(calls.length, 0);
+  }, telegramStub(calls));
+  assert.equal(ok.isError, undefined, ok.content?.[0]?.text);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].body.photo, "AgACAgQAAxkB");
+  assert.equal(JSON.parse(ok.content[0].text).message_id, 42);
+  const archived = await env.DB.prepare(
+    "SELECT media_type, file_id FROM telegram_messages WHERE chat_id = '123' AND message_id = 42",
+  ).first();
+  assert.equal(archived.media_type, "photo");
+  assert.equal(archived.file_id, "AgACAgQAAxkB");
   env.DB.close();
 });
 test("get_bot_info and get_webhook_info never expose secrets", async () => {
@@ -411,7 +462,7 @@ test("get_bot_info and get_webhook_info never expose secrets", async () => {
   assert.match(hook.content[0].text, /has_url/u);
 });
 
-test("send rate limiting bounds review creation without sending Telegram messages", async () => {
+test("send rate limiting allows at most 30 direct API calls per minute", async () => {
   clearRateLimits();
   const env = await testEnv();
   const calls = [];
@@ -419,15 +470,11 @@ test("send rate limiting bounds review creation without sending Telegram message
   for (let i = 0; i < 31; i += 1) {
     const result = await executeTool("send_message", env, sendAuth, {
       chat_id: "123", text: "hi",
-    }, telegramStub(calls), reviewContext);
+    }, telegramStub(calls));
     if (result.isError) blocked += 1;
   }
   assert.equal(blocked, 1);
-  assert.equal(calls.length, 0);
-  const pending = await env.DB.prepare(
-    "SELECT COUNT(*) AS n FROM message_review_requests WHERE status = 'pending'",
-  ).first();
-  assert.equal(pending.n, 30);
+  assert.equal(calls.length, 30);
   env.DB.close();
 });
 test("arbitrary Telegram methods are not allowlisted", () => {
@@ -438,7 +485,7 @@ test("arbitrary Telegram methods are not allowlisted", () => {
   assert.equal(isAllowedTelegramMethod("getUpdates"), false);
 });
 
-test("send_message does not attempt Telegram delivery before browser approval", async () => {
+test("send_message returns Telegram rate-limit errors and does not retry an uncertain send", async () => {
   clearRateLimits();
   const env = await testEnv();
   let attempts = 0;
@@ -451,11 +498,10 @@ test("send_message does not attempt Telegram delivery before browser approval", 
   };
   const result = await executeTool("send_message", env, sendAuth, {
     chat_id: "123", text: "hi",
-  }, stub, reviewContext);
-  assert.equal(result.isError, undefined);
-  assert.equal(attempts, 0);
-  const { row } = await readReview(env, result);
-  assert.equal(row.status, "pending");
+  }, stub);
+  assert.equal(result.isError, true);
+  assert.match(result.content[0].text, /Retry after 7 seconds/u);
+  assert.equal(attempts, 1);
   env.DB.close();
 });
 test("unknown tools fail closed", async () => {
@@ -466,7 +512,7 @@ test("unknown tools fail closed", async () => {
 });
 
 
-test("send_message preview retains inline keyboards, reply parameters and forum topics", async () => {
+test("send_message sends inline keyboards, reply parameters and forum topics unchanged", async () => {
   clearRateLimits();
   const env = await testEnv();
   const calls = [];
@@ -475,18 +521,17 @@ test("send_message preview retains inline keyboards, reply parameters and forum 
     message_thread_id: 77,
     reply_parameters: { message_id: 12, allow_sending_without_reply: true },
     reply_markup: { inline_keyboard: [[{ text: "Open", callback_data: "open:1" }]] },
-  }, telegramStub(calls), reviewContext);
-  const { payload } = await readReview(env, result);
-  assert.deepEqual(payload.telegram.payload.reply_markup.inline_keyboard[0][0], { text: "Open", callback_data: "open:1" });
-  assert.equal(payload.telegram.payload.message_thread_id, 77);
-  assert.equal(payload.telegram.payload.reply_parameters.message_id, 12);
-  assert.deepEqual(payload.preview.reply_markup.inline_keyboard[0][0], { text: "Open", callback_data: "open:1" });
+  }, telegramStub(calls));
+  assert.equal(result.isError, undefined, result.content?.[0]?.text);
+  assert.deepEqual(calls[0].body.reply_markup.inline_keyboard[0][0], { text: "Open", callback_data: "open:1" });
+  assert.equal(calls[0].body.message_thread_id, 77);
+  assert.equal(calls[0].body.reply_parameters.message_id, 12);
   const invalid = await executeTool("send_message", env, sendAuth, {
     chat_id: "123", text: "Bad",
     reply_markup: { inline_keyboard: [[{ text: "No action" }]] },
-  }, telegramStub(calls), reviewContext);
+  }, telegramStub(calls));
   assert.equal(invalid.isError, true);
-  assert.equal(calls.length, 0);
+  assert.equal(calls.length, 1);
   env.DB.close();
 });
 test("inline keyboard callback data obeys Telegram's 64-byte UTF-8 limit", async () => {
@@ -501,7 +546,7 @@ test("inline keyboard callback data obeys Telegram's 64-byte UTF-8 limit", async
   assert.equal(calls.length, 0);
 });
 
-test("advanced file-id media methods create the exact Telegram preview payloads", async () => {
+test("advanced file-id media methods send the exact Telegram payloads", async () => {
   clearRateLimits();
   const env = await testEnv();
   const calls = [];
@@ -512,20 +557,19 @@ test("advanced file-id media methods create the exact Telegram preview payloads"
     ["send_sticker", "sticker", "sendSticker"],
   ]) {
     const args = { chat_id: "123", [field]: "AgACAgQAAxkB" };
-    const result = await executeTool(tool, env, sendAuth, args, telegramStub(calls), reviewContext);
-    const { payload } = await readReview(env, result);
-    assert.equal(payload.telegram.method, method);
-    assert.equal(payload.telegram.payload[field], "AgACAgQAAxkB");
-    assert.equal(payload.preview.media[0].type, field);
+    const result = await executeTool(tool, env, sendAuth, args, telegramStub(calls));
+    assert.equal(result.isError, undefined, result.content?.[0]?.text);
+    assert.equal(calls.at(-1).method, method);
+    assert.equal(calls.at(-1).body[field], "AgACAgQAAxkB");
   }
   const stickerCaption = await executeTool("send_sticker", env, sendAuth, {
     chat_id: "123", sticker: "AgACAgQAAxkB", caption: "not supported",
-  }, telegramStub(calls), reviewContext);
+  }, telegramStub(calls));
   assert.equal(stickerCaption.isError, true);
-  assert.equal(calls.length, 0);
+  assert.equal(calls.length, 4);
   env.DB.close();
 });
-test("media groups validate file IDs and create a browser preview", async () => {
+test("media groups validate file IDs and archive every returned Message", async () => {
   clearRateLimits();
   const env = await testEnv();
   const calls = [];
@@ -534,40 +578,53 @@ test("media groups validate file IDs and create a browser preview", async () => 
       { type: "document", media: "doc-id" },
       { type: "photo", media: "photo-id" },
     ],
-  }, telegramStub(calls), reviewContext);
+  }, telegramStub(calls));
   assert.equal(invalid.isError, true);
   const badUrl = await executeTool("send_media_group", env, sendAuth, {
     chat_id: "123", media: [
       { type: "photo", media: "https://example.com/a.jpg" },
       { type: "photo", media: "photo-id" },
     ],
-  }, telegramStub(calls), reviewContext);
+  }, telegramStub(calls));
   assert.equal(badUrl.isError, true);
   const ok = await executeTool("send_media_group", env, sendAuth, {
     chat_id: "123", media: [
       { type: "photo", media: "photo-a" },
       { type: "photo", media: "photo-b", caption: "Second" },
     ], message_thread_id: 8,
-  }, telegramStub(calls), reviewContext);
-  const { payload } = await readReview(env, ok);
-  assert.equal(payload.telegram.method, "sendMediaGroup");
-  assert.equal(payload.telegram.payload.message_thread_id, 8);
-  assert.equal(payload.preview.media.length, 2);
-  assert.equal(calls.length, 0);
+  }, telegramStub(calls));
+  assert.equal(ok.isError, undefined, ok.content?.[0]?.text);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, "sendMediaGroup");
+  assert.equal(calls[0].body.message_thread_id, 8);
+  assert.equal(JSON.parse(ok.content[0].text).message_ids.length, 2);
+  const archived = await env.DB.prepare(
+    "SELECT COUNT(*) AS n FROM telegram_messages WHERE chat_id = '123' AND message_id IN (42, 43)",
+  ).first();
+  assert.equal(archived.n, 2);
   env.DB.close();
 });
-test("copy and edit tools create previews from locally archived messages", async () => {
+test("copy and edit tools execute directly and preserve partial-copy and pre-edit archive history", async () => {
   clearRateLimits();
   const env = await testEnv();
   await seedArchivedMessage(env, "456", 10);
   const calls = [];
   const copied = await executeTool("copy_message", env, sendAuth, {
     chat_id: "123", from_chat_id: "456", message_id: 10, message_thread_id: 9,
-  }, telegramStub(calls), reviewContext);
-  const copyReview = await readReview(env, copied);
-  assert.equal(copyReview.payload.telegram.method, "copyMessage");
-  assert.equal(copyReview.payload.telegram.payload.message_id, 10);
-  assert.equal(copyReview.payload.preview.reply_markup, null);
+  }, telegramStub(calls));
+  assert.equal(copied.isError, undefined, copied.content?.[0]?.text);
+  assert.equal(calls.at(-1).method, "copyMessage");
+  const copyResult = JSON.parse(copied.content[0].text);
+  assert.equal(copyResult.message_id, 42);
+  assert.equal(copyResult.archive_partial, true);
+  const copiedRow = await env.DB.prepare(
+    "SELECT content_json, media_type, file_id FROM telegram_messages WHERE chat_id = '123' AND message_id = 42",
+  ).first();
+  const copyContent = JSON.parse(copiedRow.content_json);
+  assert.equal(copyContent.copy_snapshot_partial, true);
+  assert.equal(copyContent.copied_from.chat_id, "456");
+  assert.equal(copiedRow.file_id, null);
+  assert.equal(copiedRow.media_type, null);
 
   const replacementMarkup = { inline_keyboard: [[{ text: "New", callback_data: "mcp:new:1" }]] };
   const copiedWithOptions = await executeTool("copy_message", env, sendAuth, {
@@ -575,47 +632,36 @@ test("copy and edit tools create previews from locally archived messages", async
     caption: "New caption",
     caption_entities: [{ type: "bold", offset: 0, length: 3 }],
     reply_markup: replacementMarkup,
-  }, telegramStub(calls), reviewContext);
-  const optionsReview = await readReview(env, copiedWithOptions);
-  assert.equal(optionsReview.payload.telegram.payload.caption, "New caption");
-  assert.deepEqual(optionsReview.payload.telegram.payload.caption_entities, [{ type: "bold", offset: 0, length: 3 }]);
-  assert.deepEqual(optionsReview.payload.preview.reply_markup, replacementMarkup);
-  const invalidEntities = await executeTool("copy_message", env, sendAuth, {
-    chat_id: "123", from_chat_id: "456", message_id: 10,
-    caption_entities: [{ type: "bold", offset: 0, length: 3 }],
-  }, telegramStub(calls), reviewContext);
-  assert.equal(invalidEntities.isError, true);
+  }, telegramStub(calls));
+  assert.equal(copiedWithOptions.isError, undefined, copiedWithOptions.content?.[0]?.text);
+  assert.deepEqual(calls.at(-1).body.caption_entities, [{ type: "bold", offset: 0, length: 3 }]);
 
   const edited = await executeTool("edit_message_caption", env, manageAuth, {
     chat_id: "456", message_id: 10, caption: "New caption", confirm: true,
-  }, telegramStub(calls), reviewContext);
-  const editReview = await readReview(env, edited);
-  assert.equal(editReview.payload.telegram.method, "editMessageCaption");
-  assert.equal(editReview.payload.edit.original_caption, "Original caption");
-  assert.equal(editReview.payload.edit.new_value, "New caption");
-  const editTokenHash = await sha256Hex(editReview.token);
-  await seedTelegramAdmin(env, "777", "888");
-  await env.DB.prepare(
-    "UPDATE message_review_requests SET admin_requested_at = ? WHERE token_hash = ?",
-  ).bind(Math.floor(Date.now() / 1000), editTokenHash).run();
-  const release = await handleMessageReviewAdminDecision(
-    env.DB, env, editTokenHash, "reject", { chatId: "777", userId: "888" },
-  );
-  assert.equal(release.status, "rejected");
+  }, telegramStub(calls));
+  assert.equal(edited.isError, undefined, edited.content?.[0]?.text);
+  assert.equal(calls.at(-1).method, "editMessageCaption");
+  const versions = await listTelegramMessageVersions(env.DB, "456", 10);
+  assert.ok(versions.some((version) => JSON.parse(version.content_json).caption === "Original caption"));
+  const editedRow = await env.DB.prepare(
+    "SELECT caption FROM telegram_messages WHERE chat_id = '456' AND message_id = 10",
+  ).first();
+  assert.equal(editedRow.caption, "New caption");
 
   const markup = await executeTool("edit_message_reply_markup", env, manageAuth, {
     chat_id: "456", message_id: 10,
-    reply_markup: { inline_keyboard: [[{ text: "New", callback_data: "new:1" }]] },
+    reply_markup: replacementMarkup,
     confirm: true,
-  }, telegramStub(calls), reviewContext);
-  const markupReview = await readReview(env, markup);
-  assert.equal(markupReview.payload.telegram.method, "editMessageReplyMarkup");
-  assert.equal(markupReview.payload.edit.original_reply_markup.inline_keyboard[0][0].text, "Old");
-  assert.equal(markupReview.payload.preview.reply_markup.inline_keyboard[0][0].text, "New");
-  assert.equal(calls.length, 0);
+  }, telegramStub(calls));
+  assert.equal(markup.isError, undefined, markup.content?.[0]?.text);
+  assert.equal(calls.at(-1).method, "editMessageReplyMarkup");
+  const updated = await env.DB.prepare(
+    "SELECT content_json FROM telegram_messages WHERE chat_id = '456' AND message_id = 10",
+  ).first();
+  assert.deepEqual(JSON.parse(updated.content_json).reply_markup, replacementMarkup);
   env.DB.close();
 });
-test("message edit previews mirror the effective reply_markup", async () => {
+test("direct message edits preserve existing markup when omitted and snapshot every original version", async () => {
   clearRateLimits();
   const env = await testEnv();
   await seedArchivedMessage(env, "456", 11);
@@ -628,32 +674,33 @@ test("message edit previews mirror the effective reply_markup", async () => {
   const textEdit = await executeTool("edit_message_text", env, manageAuth, {
     chat_id: "456", message_id: 11, text: "New text",
     reply_markup: proposedKeyboard, confirm: true,
-  }, telegramStub(calls), reviewContext);
-  const textReview = await readReview(env, textEdit);
-  assert.deepEqual(textReview.payload.edit.original_reply_markup, originalKeyboard);
-  assert.deepEqual(textReview.payload.telegram.payload.reply_markup, proposedKeyboard);
-  assert.deepEqual(textReview.payload.preview.reply_markup, proposedKeyboard);
+  }, telegramStub(calls));
+  assert.equal(textEdit.isError, undefined, textEdit.content?.[0]?.text);
+  assert.deepEqual(calls.at(-1).body.reply_markup, proposedKeyboard);
 
   const captionEdit = await executeTool("edit_message_caption", env, manageAuth, {
     chat_id: "456", message_id: 12, caption: "New caption", confirm: true,
-  }, telegramStub(calls), reviewContext);
-  const captionReview = await readReview(env, captionEdit);
-  assert.equal(Object.hasOwn(captionReview.payload.telegram.payload, "reply_markup"), false);
-  assert.deepEqual(captionReview.payload.preview.reply_markup, originalKeyboard);
+  }, telegramStub(calls));
+  assert.equal(captionEdit.isError, undefined, captionEdit.content?.[0]?.text);
+  assert.equal(Object.hasOwn(calls.at(-1).body, "reply_markup"), false);
+  const captionArchived = await env.DB.prepare(
+    "SELECT content_json FROM telegram_messages WHERE chat_id = '456' AND message_id = 12",
+  ).first();
+  assert.deepEqual(JSON.parse(captionArchived.content_json).reply_markup, originalKeyboard);
 
   const markupEdit = await executeTool("edit_message_reply_markup", env, manageAuth, {
-    chat_id: "456", message_id: 13, confirm: true,
-  }, telegramStub(calls), reviewContext);
-  const markupReview = await readReview(env, markupEdit);
-  assert.equal(Object.hasOwn(markupReview.payload.telegram.payload, "reply_markup"), false);
-  assert.deepEqual(markupReview.payload.edit.new_value, originalKeyboard);
-  assert.deepEqual(markupReview.payload.preview.reply_markup, originalKeyboard);
+    chat_id: "456", message_id: 13, reply_markup: { inline_keyboard: [] }, confirm: true,
+  }, telegramStub(calls));
+  assert.equal(markupEdit.isError, undefined, markupEdit.content?.[0]?.text);
+  assert.deepEqual(calls.at(-1).body.reply_markup, { inline_keyboard: [] });
 
-  assert.equal(calls.length, 0);
+  for (const messageId of [11, 12, 13]) {
+    const versions = await listTelegramMessageVersions(env.DB, "456", messageId);
+    assert.ok(versions.length >= 1, "missing pre-edit snapshot for " + messageId);
+  }
   env.DB.close();
 });
-
-test("all three message edit tools reject confirm:false before creating a review", async () => {
+test("all three message edit tools reject confirm:false before any Telegram call", async () => {
   clearRateLimits();
   const env = await testEnv();
   await seedArchivedMessage(env, "456", 20);
@@ -665,21 +712,14 @@ test("all three message edit tools reject confirm:false before creating a review
     ["edit_message_caption", { chat_id: "456", message_id: 21, caption: "Changed", confirm: false }],
     ["edit_message_reply_markup", { chat_id: "456", message_id: 22, reply_markup: { inline_keyboard: [] }, confirm: false }],
   ];
-
   for (const [tool, args] of cases) {
-    const result = await executeTool(tool, env, manageAuth, args, telegramStub(calls), reviewContext);
+    const result = await executeTool(tool, env, manageAuth, args, telegramStub(calls));
     assert.equal(result.isError, true, tool + " must reject confirm:false");
     assert.match(result.content[0].text, /confirm: true/u);
   }
-
-  const requests = await env.DB.prepare(
-    "SELECT COUNT(*) AS count FROM message_review_requests",
-  ).first();
-  assert.equal(requests.count, 0);
   assert.equal(calls.length, 0);
   env.DB.close();
 });
-
 test("callback query metadata is discoverable and acknowledgement is persisted", async () => {
   clearRateLimits();
   const env = await testEnv();
@@ -725,60 +765,52 @@ test("file info and bounded download never expose a tokenized URL", async () => 
   assert.doesNotMatch(downloaded.content[0].text, /test-bot-token/u);
 });
 
-test("upload_document stores bounded bytes in a pending review without uploading before approval", async () => {
+test("upload_document sends bounded bytes directly as multipart without persisting an approval payload", async () => {
   clearRateLimits();
   const env = await testEnv();
-  let attempts = 0;
-  const stub = async () => {
-    attempts += 1;
-    throw new Error("Telegram must not be called before review approval.");
-  };
+  const calls = [];
   const result = await executeTool("upload_document", env, sendAuth, {
     chat_id: "123", filename: "note.txt", content_base64: "aGVsbG8=", content_type: "text/plain",
-  }, stub, reviewContext);
-  const { row, payload } = await readReview(env, result);
-  assert.equal(row.status, "pending");
-  assert.equal(payload.telegram.method, "sendDocument");
-  assert.equal(payload.telegram.uploads[0].field, "document");
-  assert.equal(payload.telegram.uploads[0].filename, "note.txt");
-  assert.equal(payload.telegram.uploads[0].content_base64, "aGVsbG8=");
-  assert.equal(payload.preview.media[0].upload_index, 0);
-  assert.equal(attempts, 0);
+  }, telegramStub(calls));
+  assert.equal(result.isError, undefined, result.content?.[0]?.text);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, "sendDocument");
+  assert.equal(calls[0].body.chat_id, "123");
+  assert.equal(calls[0].files[0].field, "document");
+  assert.equal(calls[0].files[0].name, "note.txt");
+  assert.equal(calls[0].files[0].type, "text/plain");
+  assert.equal(calls[0].files[0].size, 5);
   const tooLarge = await executeTool("upload_document", env, sendAuth, {
     chat_id: "123", filename: "large.bin", content_base64: "A".repeat(11184812),
-  }, stub, reviewContext);
+  }, telegramStub(calls));
   assert.equal(tooLarge.isError, true);
-  assert.equal(attempts, 0);
+  assert.equal(calls.length, 1);
   env.DB.close();
 });
-
-
-test("send_location and send_poll create review requests with their validated context", async () => {
+test("send_location and send_poll execute directly with validated Telegram payloads", async () => {
   clearRateLimits();
   const env = await testEnv();
   const calls = [];
   const location = await executeTool("send_location", env, sendAuth, {
     chat_id: "123", latitude: 35.7, longitude: 51.4,
-  }, telegramStub(calls), reviewContext);
-  const locationReview = await readReview(env, location);
-  assert.equal(locationReview.payload.telegram.method, "sendLocation");
-  assert.deepEqual(locationReview.payload.telegram.payload, {
+  }, telegramStub(calls));
+  assert.equal(location.isError, undefined, location.content?.[0]?.text);
+  assert.deepEqual(calls[0].body, {
     chat_id: "123", latitude: 35.7, longitude: 51.4,
   });
 
   const poll = await executeTool("send_poll", env, sendAuth, {
     chat_id: "123", question: "Choose?", options: ["A", "B"],
-  }, telegramStub(calls), reviewContext);
-  const pollReview = await readReview(env, poll);
-  assert.equal(pollReview.payload.telegram.method, "sendPoll");
-  assert.deepEqual(pollReview.payload.telegram.payload, {
+  }, telegramStub(calls));
+  assert.equal(poll.isError, undefined, poll.content?.[0]?.text);
+  assert.equal(calls[1].method, "sendPoll");
+  assert.deepEqual(calls[1].body, {
     chat_id: "123", question: "Choose?", options: ["A", "B"],
   });
-  assert.equal(calls.length, 0);
+  assert.equal(calls.length, 2);
   env.DB.close();
 });
-
-test("send_animation and send_sticker accept safe multipart uploads without sending before approval", async () => {
+test("send_animation and send_sticker upload validated multipart files immediately", async () => {
   clearRateLimits();
   const env = await testEnv();
   const calls = [];
@@ -789,29 +821,26 @@ test("send_animation and send_sticker accept safe multipart uploads without send
   for (const [tool, field, filename, content_type, content_base64, method] of cases) {
     const result = await executeTool(tool, env, sendAuth, {
       chat_id: "123", filename, content_type, content_base64,
-    }, telegramStub(calls), reviewContext);
-    const { payload } = await readReview(env, result);
-    assert.equal(payload.telegram.method, method);
-    assert.equal(payload.telegram.payload[field], "attach://" + field);
-    assert.equal(payload.telegram.uploads[0].field, field);
-    assert.equal(payload.telegram.uploads[0].content_base64, content_base64);
-    assert.equal(payload.preview.media[0].upload_index, 0);
-    assert.equal(calls.length, 0);
+    }, telegramStub(calls));
+    assert.equal(result.isError, undefined, result.content?.[0]?.text);
+    assert.equal(calls.at(-1).method, method);
+    assert.equal(calls.at(-1).body[field], "attach://" + field);
+    assert.equal(calls.at(-1).files[0].field, field);
+    assert.equal(calls.at(-1).files[0].name, filename);
   }
 
   const invalidMime = await executeTool("send_animation", env, sendAuth, {
     chat_id: "123", filename: "clip.bin", content_type: "application/octet-stream", content_base64: "AQID",
-  }, telegramStub(calls), reviewContext);
+  }, telegramStub(calls));
   assert.equal(invalidMime.isError, true);
   const invalidBase64 = await executeTool("send_sticker", env, sendAuth, {
     chat_id: "123", filename: "sticker.webp", content_type: "image/webp", content_base64: "%%%",
-  }, telegramStub(calls), reviewContext);
+  }, telegramStub(calls));
   assert.equal(invalidBase64.isError, true);
-  assert.equal(calls.length, 0);
+  assert.equal(calls.length, 2);
   env.DB.close();
 });
-
-test("Rich Message accepts Telegram file_ids or bounded uploads and preserves attach references for review", async () => {
+test("Rich Message sends structured HTML and bounded media uploads directly", async () => {
   clearRateLimits();
   const env = await testEnv();
   const calls = [];
@@ -824,32 +853,28 @@ test("Rich Message accepts Telegram file_ids or bounded uploads and preserves at
       { id: "voice-file", type: "voice", file_id: "telegram-voice-note-id" },
       { id: "voice-upload", type: "voice", filename: "voice.ogg", content_type: "audio/ogg", content_base64: "T2dnUw==" },
     ],
-  }, telegramStub(calls), reviewContext);
-  const { payload } = await readReview(env, result);
-  const rich = payload.telegram.payload.rich_message;
-  assert.equal(payload.telegram.method, "sendRichMessage");
+  }, telegramStub(calls));
+  assert.equal(result.isError, undefined, result.content?.[0]?.text);
+  assert.equal(calls.length, 1);
+  const rich = calls[0].body.rich_message;
+  assert.equal(calls[0].method, "sendRichMessage");
   assert.equal(rich.media[0].media.media, "attach://rich_cover");
   assert.equal(rich.media[1].media.media, "telegram-animation-id");
   assert.equal(rich.media[2].media.type, "voice_note");
   assert.equal(rich.media[2].media.media, "telegram-voice-note-id");
   assert.equal(rich.media[3].media.type, "voice_note");
   assert.equal(rich.media[3].media.media, "attach://rich_voice-upload");
-  assert.equal(payload.telegram.uploads[0].field, "rich_cover");
-  assert.equal(payload.telegram.uploads[0].filename, "cover.jpg");
-  assert.equal(payload.telegram.uploads[1].field, "rich_voice-upload");
-  assert.deepEqual(payload.preview.media.map((item) => item.upload_index ?? null), [0, null, null, 1]);
-  assert.equal(calls.length, 0);
+  assert.deepEqual(calls[0].files.map((item) => item.field), ["rich_cover", "rich_voice-upload"]);
+  assert.deepEqual(calls[0].files.map((item) => item.name), ["cover.jpg", "voice.ogg"]);
 
   const badFileId = await executeTool("send_rich_message", env, sendAuth, {
     chat_id: "123", html: "<p>Bad</p>",
     media: [{ id: "bad", type: "photo", file_id: "https://example.com/image.jpg" }],
-  }, telegramStub(calls), reviewContext);
+  }, telegramStub(calls));
   assert.equal(badFileId.isError, true);
-  assert.equal(calls.length, 0);
+  assert.equal(calls.length, 1);
   env.DB.close();
 });
-
-
 test("archive read tools expose latest state, historical media references and prior revisions", async () => {
   clearRateLimits();
   const env = await testEnv();

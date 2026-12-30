@@ -193,3 +193,7 @@ The documentation-only synchronization commit is `1c754f108fa21682ae5fb6f496d2c0
 - `npm audit --audit-level=high` found **0 vulnerabilities**. Gitleaks 8.30.0 scanned the fetched Git history and reported **no leaks found**.
 - The browser-review approval-boundary regression test passed in both runs.
 - These CI runs verify the documentation-sync commit with the same test suite and stubs; they do not prove live Telegram, real D1 export/restore, production Worker behavior, deployment, rollback or an independent security audit.
+
+## Direct-send corrective branch — 30 December 2026
+
+The owner authorized `fix/remove-browser-message-review` to remove browser-based message review and send approval. The corrective implementation executes outbound MCP sends and edits directly, while retaining edit `confirm: true`, pre-edit snapshots, the 30-day message archive, OAuth admin approvals, and destructive/admin confirmation gates. Migrations 0007, 0010 and 0011 remain unchanged as legacy-compatible schema. GitHub Actions validation for the corrective branch is pending; historical CI evidence above applies to the earlier message-review implementation and does not verify this correction.

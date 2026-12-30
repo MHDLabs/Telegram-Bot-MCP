@@ -87,18 +87,7 @@ and deployed.
   `reply_markup` and is retained with that archived message.
 - Pre-edit message snapshots have their own 30-day expiry. Read queries must
   filter expired revisions even if scheduled row deletion has not run yet.
-- Browser-review upload bytes are stored in D1 chunks, capped at 8 MiB
-  combined per review and protected by a one-time review token. The intended
-  approval window is 20 minutes. The browser page can only request a decision;
-  final approval, rejection or change requests require a callback from the
-  registered Telegram admin chat and user. A review URL, Origin header or
-  browser selection is not owner authentication. Migration 0011 adds the
-  nullable admin_requested_at marker without changing the existing request
-  status constraint. Upload chunks are deleted when a review reaches a final
-  state; abandoned pending uploads are expired and cleaned by a dedicated
-  15-minute scheduled sweep. Scheduler delays or failures can extend physical
-  retention beyond the nominal expiry, so this is not an exact-time erasure
-  guarantee.
+- The message_review_requests and message_review_upload_chunks tables are retained as legacy compatibility schema because migrations are append-only. Current code does not create message-review requests, review tokens, or temporary D1 upload chunks. The 15-minute scheduled cleanup remains only to expire and remove old pending rows/chunks left by previous deployments. Browser message-review routes and admin send-review callbacks are no longer exposed.
 - The separate callback-query telemetry path stores only `mcp:`-prefixed
   callback routing data for up to 24 hours. This is distinct from callback
   values inside archived message keyboards.

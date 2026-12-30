@@ -27,19 +27,18 @@ Do not choose Rich Message solely because a message is long. Choose it when nati
 - A bot ordinarily cannot initiate a private conversation with a user who has not started the bot.
 - The user must explicitly request the external send. A draft, preview request, analysis or quoted text is not consent to send.
 - Verify exact targets and consequences before edit/delete/pin/unpin/webhook operations.
-- confirm=true is a required safety argument for selected manage/admin/destructive tools, not a substitute for user authorization or browser review approval.
+- confirm=true is a required safety argument for selected manage/admin/destructive tools, not a substitute for explicit user authorization.
 
-## 3. Message flow and browser review
+## 3. Message flow and direct sending
 
-Most send tools and the three message-edit tools create a browser review request rather than immediately calling Telegram. Their successful first response contains review_url, expires_at, action and status=pending_approval. The review payload already contains the server-resolved final chat_id, including the admin default when chat_id was omitted.
+All outbound send tools and the three supported message-edit tools call Telegram directly when invoked. There is no browser message-review page, review token, pending_approval response or admin send-approval callback. When chat_id is omitted, the server resolves the registered admin's private chat before making the Telegram request; an explicit numeric chat_id is used only when the user has selected another destination.
 
-1. Explain that this is a pending review, not a sent message.
-2. Present the exact review URL to the user.
-3. Do not claim delivery/editing until the review is approved and Telegram confirms success.
-4. Pending review links expire after 20 minutes. Create a fresh request after expiry/rejection.
-5. Uploaded bytes are temporary during review and deleted after a final decision or expiry cleanup.
+1. Confirm the user's explicit intent, exact recipient and full payload before invoking a write tool.
+2. Treat the tool invocation as the actual send/edit action; never call a send tool merely to create a draft or preview.
+3. Report delivery only from the tool's returned Telegram result. If the result says Telegram accepted the operation but archiving failed, do not retry automatically; inspect Telegram first.
+4. Uploaded bytes are sent in the direct multipart request and are not staged in D1 for later approval.
 
-The browser review page is a safety checkpoint. It renders a subset of Telegram Rich HTML. The original HTML and media payload are kept for the actual Telegram request after approval; do not silently rewrite the user's requested format merely because the preview is simplified.
+There is no browser preview for message sends. Before invocation, inspect the user's original Rich HTML and media descriptors for validity; do not silently rewrite the requested format. A successful send is determined by the direct Telegram API response, not by an intermediate review state.
 
 ## 4. Simple Telegram HTML with send_message
 
@@ -110,9 +109,9 @@ Do not upload arbitrary contents without a user request. Base64 is transport enc
 
 ## 8. Edits and archived originals
 
-edit_message_text, edit_message_caption and edit_message_reply_markup require exact numeric chat_id/message_id, local archive presence and confirm=true. They create a review and edit lock; the browser review must also be approved before Telegram mutates the message. The server preserves a pre-edit snapshot.
+edit_message_text, edit_message_caption and edit_message_reply_markup require exact numeric chat_id/message_id, local archive presence and confirm=true. Each applies directly to Telegram after invocation, uses a short-lived edit lock to prevent concurrent edits, and preserves a pre-edit snapshot.
 
-If the original is absent or changed after preview, do not bypass the conflict. Retrieve fresh archived state and create a new proposal.
+If the original is absent from the local archive, do not bypass the requirement. Retrieve the current archived state before making a new edit call.
 
 delete_message, pin_message and unpin_message are direct mutations guarded by confirm=true and Telegram permissions. Inspect the target first. unpin_message requires one message_id and does not clear all pinned messages.
 

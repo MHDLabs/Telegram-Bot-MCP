@@ -3,24 +3,9 @@ import assert from "node:assert/strict";
 import worker from "../src/index.js";
 import { executeTool, clearRateLimits } from "../src/mcp.js";
 import { testEnv } from "./helpers.js";
-import { listContacts, upsertContact, createMessageReviewRequest } from "../src/store.js";
-import { sha256Hex } from "../src/crypto.js";
+import { listContacts, upsertContact } from "../src/store.js";
 import { SUPPORTED_TYPES } from "../src/webhook.js";
 import { nowSeconds } from "../src/db.js";
-
-const reviewContext = { origin: "https://example.workers.dev" };
-
-async function getPendingReview(env, result) {
-  assert.equal(result.isError, undefined, result.content?.[0]?.text);
-  const review = JSON.parse(result.content[0].text);
-  const token = new URL(review.review_url).pathname.split("/")[2];
-  const row = await env.DB.prepare(
-    "SELECT status, payload_json FROM message_review_requests WHERE token_hash = ?",
-  ).bind(await sha256Hex(token)).first();
-  assert.ok(row);
-  assert.equal(row.status, "pending");
-  return JSON.parse(row.payload_json);
-}
 
 const sendAuth = {
   grantId: "phase-one-send",
@@ -31,9 +16,24 @@ const sendAuth = {
 function telegramStub(calls, webhookState = null) {
   return async (url, init) => {
     const method = String(url).split("/").pop();
-    const body = init?.body ? JSON.parse(init.body) : {};
+    let body = {};
+    if (init?.body instanceof FormData) {
+      for (const [key, value] of init.body.entries()) {
+        if (typeof value === "string") {
+          try { body[key] = JSON.parse(value); } catch { body[key] = value; }
+        }
+      }
+    } else {
+      try { body = JSON.parse(init?.body ?? "{}"); } catch {}
+    }
     calls.push({ method, body });
-    let result = { message_id: 42 };
+    let result = {
+      message_id: 42,
+      chat: { id: Number(body.chat_id), type: "private" },
+      date: 1700000000,
+      text: body.text ?? null,
+      caption: body.caption ?? null,
+    };
     if (method === "getWebhookInfo") {
       result = {
         url: "https://example.workers.dev/webhook/telegram",
@@ -43,6 +43,14 @@ function telegramStub(calls, webhookState = null) {
     } else if (method === "setWebhook") {
       webhookState.allowedUpdates = body.allowed_updates;
       result = true;
+    } else if (method === "sendMediaGroup") {
+      result = [1, 2].map((id) => ({
+        message_id: 41 + id,
+        chat: { id: Number(body.chat_id), type: "private" },
+        date: 1700000000,
+      }));
+    } else if (method === "copyMessage") {
+      result = { message_id: 42 };
     }
     return new Response(JSON.stringify({ ok: true, result }), {
       status: 200,
@@ -51,50 +59,41 @@ function telegramStub(calls, webhookState = null) {
   };
 }
 
-test("media accepts file_id alias and creates browser reviews without Telegram delivery", async () => {
+test("media accepts file_id alias and sends photo/video immediately", async () => {
   clearRateLimits();
   const env = await testEnv();
   const calls = [];
   const fileId = "F".repeat(300);
   const photo = await executeTool("send_photo", env, sendAuth, {
-    chat_id: "123",
-    file_id: fileId,
-  }, telegramStub(calls), reviewContext);
+    chat_id: "123", file_id: fileId,
+  }, telegramStub(calls));
   const video = await executeTool("send_video", env, sendAuth, {
-    chat_id: "123",
-    file_id: fileId,
-  }, telegramStub(calls), reviewContext);
-  const photoPayload = await getPendingReview(env, photo);
-  const videoPayload = await getPendingReview(env, video);
-  assert.deepEqual(photoPayload.telegram.payload, { chat_id: "123", photo: fileId });
-  assert.deepEqual(videoPayload.telegram.payload, { chat_id: "123", video: fileId });
-  assert.equal(calls.length, 0);
+    chat_id: "123", file_id: fileId,
+  }, telegramStub(calls));
+  assert.equal(photo.isError, undefined, photo.content?.[0]?.text);
+  assert.equal(video.isError, undefined, video.content?.[0]?.text);
+  assert.deepEqual(calls.map((item) => item.method), ["sendPhoto", "sendVideo"]);
+  assert.deepEqual(calls.map((item) => item.body.photo ?? item.body.video), [fileId, fileId]);
   env.DB.close();
 });
-
-test("media captions enforce Telegram's 1024 Unicode code-point limit before review", async () => {
+test("media captions enforce Telegram's 1024 Unicode code-point limit before delivery", async () => {
   clearRateLimits();
   const env = await testEnv();
   const calls = [];
   const stub = telegramStub(calls);
   const accepted = await executeTool("send_photo", env, sendAuth, {
-    chat_id: "123",
-    photo: "file-id",
-    caption: "🙂".repeat(1024),
-  }, stub, reviewContext);
-  const acceptedPayload = await getPendingReview(env, accepted);
-  assert.equal(acceptedPayload.telegram.payload.caption, "🙂".repeat(1024));
+    chat_id: "123", photo: "file-id", caption: "🙂".repeat(1024),
+  }, stub);
+  assert.equal(accepted.isError, undefined, accepted.content?.[0]?.text);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].body.caption, "🙂".repeat(1024));
   const rejected = await executeTool("send_photo", env, sendAuth, {
-    chat_id: "123",
-    photo: "file-id",
-    caption: "🙂".repeat(1025),
-  }, stub, reviewContext);
+    chat_id: "123", photo: "file-id", caption: "🙂".repeat(1025),
+  }, stub);
   assert.equal(rejected.isError, true);
-  assert.match(rejected.content[0].text, /1024-character limit/u);
-  assert.equal(calls.length, 0);
+  assert.equal(calls.length, 1);
   env.DB.close();
 });
-
 test("observed contacts support bounded search and offset pagination", async () => {
   clearRateLimits();
   const env = await testEnv();
@@ -161,29 +160,30 @@ test("scheduled handler executes daily retention cleanup", async () => {
 });
 
  
-test("15-minute scheduled trigger expires abandoned review uploads", async () => {
+test("15-minute scheduled cleanup removes legacy review uploads left by older versions", async () => {
   const env = await testEnv();
   const now = nowSeconds();
-  await createMessageReviewRequest(env.DB, {
-    tokenHash: "expired-scheduled-review",
-    grantId: "test-grant",
-    requiredScope: "telegram:send",
-    action: "upload_document",
-    payload: { telegram: { uploads: [{ field: "document", chunk_count: 1 }] } },
-    createdAt: now - 1300,
-    expiresAt: now - 1,
-    uploadChunks: [{ uploadIndex: 0, chunkIndex: 0, contentBase64: "AQID" }],
-  });
-  await createMessageReviewRequest(env.DB, {
-    tokenHash: "active-scheduled-review",
-    grantId: "test-grant",
-    requiredScope: "telegram:send",
-    action: "upload_document",
-    payload: { telegram: { uploads: [{ field: "document", chunk_count: 1 }] } },
-    createdAt: now - 300,
-    expiresAt: now + 900,
-    uploadChunks: [{ uploadIndex: 0, chunkIndex: 0, contentBase64: "BAUG" }],
-  });
+  await env.DB.prepare(
+    "INSERT INTO message_review_requests (token_hash, grant_id, required_scope, action, payload_json, status, created_at, expires_at) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)",
+  ).bind(
+    "legacy-expired-review", "test-grant", "telegram:send", "upload_document",
+    JSON.stringify({ telegram: { uploads: [{ field: "document", chunk_count: 1 }] } }),
+    now - 1300, now - 1,
+  ).run();
+  await env.DB.prepare(
+    "INSERT INTO message_review_upload_chunks (token_hash, upload_index, chunk_index, content_base64, created_at) VALUES (?, 0, 0, ?, ?)",
+  ).bind("legacy-expired-review", "AQID", now - 1300).run();
+
+  await env.DB.prepare(
+    "INSERT INTO message_review_requests (token_hash, grant_id, required_scope, action, payload_json, status, created_at, expires_at) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)",
+  ).bind(
+    "legacy-active-review", "test-grant", "telegram:send", "upload_document",
+    JSON.stringify({ telegram: { uploads: [{ field: "document", chunk_count: 1 }] } }),
+    now - 300, now + 900,
+  ).run();
+  await env.DB.prepare(
+    "INSERT INTO message_review_upload_chunks (token_hash, upload_index, chunk_index, content_base64, created_at) VALUES (?, 0, 0, ?, ?)",
+  ).bind("legacy-active-review", "BAUG", now - 300).run();
 
   let pending;
   await worker.scheduled({ cron: "*/15 * * * *", scheduledTime: Date.now() }, env, {
@@ -193,16 +193,16 @@ test("15-minute scheduled trigger expires abandoned review uploads", async () =>
 
   const expired = await env.DB.prepare(
     "SELECT status FROM message_review_requests WHERE token_hash = ?",
-  ).bind("expired-scheduled-review").first();
+  ).bind("legacy-expired-review").first();
   const expiredChunks = await env.DB.prepare(
     "SELECT COUNT(*) AS n FROM message_review_upload_chunks WHERE token_hash = ?",
-  ).bind("expired-scheduled-review").first();
+  ).bind("legacy-expired-review").first();
   const active = await env.DB.prepare(
     "SELECT status FROM message_review_requests WHERE token_hash = ?",
-  ).bind("active-scheduled-review").first();
+  ).bind("legacy-active-review").first();
   const activeChunks = await env.DB.prepare(
     "SELECT COUNT(*) AS n FROM message_review_upload_chunks WHERE token_hash = ?",
-  ).bind("active-scheduled-review").first();
+  ).bind("legacy-active-review").first();
 
   assert.equal(expired.status, "expired");
   assert.equal(expiredChunks.n, 0);

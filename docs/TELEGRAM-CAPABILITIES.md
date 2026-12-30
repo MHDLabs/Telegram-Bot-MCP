@@ -13,12 +13,12 @@ This document separates (1) capabilities implemented by this MCP server, (2) Ric
 - upload_document: multipart upload from base64 bytes, maximum 8 MiB.
 - send_location and send_poll: current narrow typed schemas only.
 - forward_message and copy_message: explicit from_chat_id/message_id source identifiers; destination chat_id may be omitted to use the registered admin private chat or supplied explicitly when the user selects another target.
-- edit_message_text, edit_message_caption, edit_message_reply_markup: archived bot messages only, preview/review and explicit confirmation.
+- edit_message_text, edit_message_caption, edit_message_reply_markup: archived bot messages only; direct execution after confirm=true with a preserved pre-edit snapshot.
 - delete_message, pin_message and unpin_message: typed single-message operations; confirmation and Telegram permissions apply.
 - list_observed_callback_queries / answer_callback_query: MCP-namespaced callback telemetry and acknowledgement.
 - get_file_info / download_file: metadata and bounded retrieval; download maximum 4 MiB.
 
-All sends and the three supported edit flows create an expiring browser review. The Telegram mutation happens only after review approval. Direct destructive/admin operations have their own confirm=true gate. See docs/MCP-TOOLS.md for every input and constraint.
+All send tools and the three supported edit flows call Telegram immediately when invoked; no browser message-review route or send-approval callback is used. The edit tools retain confirm=true, and destructive/admin operations retain their independent confirm=true gates. OAuth client authorization still requires Telegram admin approval. See docs/MCP-TOOLS.md for every input and constraint.
 
 ## Rich Message HTML surface forwarded to Telegram
 
@@ -46,12 +46,11 @@ Full syntax, attributes, examples, escaping rules and MCP attachment schema are 
 - Rich button url/web_app/login_url/switch_inline_query/copy_text/disabled types perform their own client behavior; they do not create the MCP callback flow.
 - Custom emoji remain subject to Telegram's independent eligibility and Premium restrictions. Rich Messages do not bypass those requirements.
 
-## Browser review rendering is deliberately narrower
+## Direct-send behavior
 
-The message-review page sanitizes Rich HTML using a restricted allow-list for safe previewing. It preserves basic formatting, paragraphs, headings, lists, blockquotes, inline code and safe links. Advanced tags such as media elements, tg-map, tg-collage, tg-slideshow, tg-button/tg-button-row, table, details, tg-time, tg-math, footer, references and custom emoji are not guaranteed to render faithfully; they can appear escaped or simplified.
+All message sends and supported edits execute immediately. There is no browser message preview, pending approval request or message-review URL. Agents must validate the exact recipient and payload before invoking a write tool.
 
-This is a preview-only limitation. The original Rich HTML and media descriptors are retained in the review payload and sent to Telegram after approval. A simplified browser preview does not mean the actual Telegram message will be simplified. The preview also does not fully validate rendering on every Telegram client.
-
+Public-channel post previews remain a separate read-only capability and do not stage or approve outbound messages.
 ## Inbound updates and history
 
 The webhook recognizes many Bot API update families. For callback queries, a separate short-lived table stores the opaque callback query ID, chat/user/message identifiers and timestamps only for callback_data beginning with mcp:. Callback records are retained for up to 24 hours. Other callback data is not exposed through this MCP tool.

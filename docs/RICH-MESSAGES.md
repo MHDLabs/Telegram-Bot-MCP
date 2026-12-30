@@ -23,7 +23,7 @@ Use send_rich_message. The project calls sendRichMessage and sends the html repr
 
 Important distinction: Telegram's upstream InputRichMessage also supports markdown and blocks, but this MCP currently exposes only html. Do not send markdown, blocks, parse_mode, reply_markup, message_thread_id or reply_parameters to send_rich_message; they are not in its schema.
 
-When chat_id is omitted, the server resolves the registered admin's private chat before creating the browser review, so the review shows the final numeric destination. get_admin_info is available to identify the registered admin. A successful initial tool call creates a browser review request. It returns status=pending_approval, review_url and expires_at. That is not delivery. Telegram receives the original message only after the user approves the review page. Pending review URLs expire after 20 minutes.
+When chat_id is omitted, the server resolves the registered admin's private chat before calling Telegram. get_admin_info is available to identify the registered admin. A successful send_rich_message invocation calls Telegram immediately; its response reports the Telegram result and archive status. No browser review or follow-up admin approval is created.
 
 ## 2. Inline text tags
 
@@ -183,17 +183,16 @@ Supported named HTML entities: &amp;lt;, &amp;gt;, &amp;amp;, &amp;quot;, &amp;a
 
 Only Telegram's documented tags/attributes are supported. No CSS, style attributes, JavaScript, scripts, browser DOM, arbitrary SVG, custom web components or browser layout. Telegram clients can render features differently; design mobile-first and avoid pixel-perfect assumptions.
 
-## 10. Limits, review behavior and troubleshooting
+## 10. Limits, direct delivery and troubleshooting
 
 - Runtime HTML limit: 32,768 Unicode code points. Keep a safe margin.
 - The Zod input schema permits a broader UTF-16 string length; handler validation enforces the code-point limit.
 - At most 10 media entries and 8 MiB decoded upload bytes combined.
-- Upload filenames and MIME types are validated before review; unsupported media/MIME combinations fail before Telegram is called.
-- Uploaded bytes are held temporarily in the review request and deleted after a terminal decision or expiry cleanup. Pending review links expire after 20 minutes.
-- A review URL means pending approval, not sent. The user must approve the browser review. If rejected, expired or changed, no Telegram message is delivered.
+- Upload filenames and MIME types are validated before Telegram is called; unsupported media/MIME combinations fail before sending.
+- Uploaded bytes are sent directly in the Telegram multipart request and are not persisted to D1 for a later approval step.
+- Tool invocation is the send action. Check the recipient, HTML, and media list before calling send_rich_message; there is no review URL or browser confirmation page.
 - Telegram API errors are surfaced; do not automatically fall back to send_message because that silently discards rich layout.
-- The browser review renderer has a narrower HTML allow-list than Telegram Rich HTML. It safely renders a subset of basic formatting, paragraphs, headings, lists, quotes and safe links. Advanced blocks such as maps, collages, tables, rich buttons, time, math and embedded media may be escaped or simplified there. The exact original HTML is sent to Telegram after approval.
-- The review page's separate keyboard preview displays top-level reply_markup for tools that accept it; send_rich_message has no top-level reply_markup field. Its tg-button/tg-button-row buttons are part of rich HTML and are not represented in that separate preview.
+- There is no browser renderer or separate keyboard preview for Rich Messages. Review the original Rich HTML and tg-button/tg-button-row markup from the tool arguments before sending; Telegram clients may render advanced blocks differently.
 - Telegram must support the feature on the recipient client and the bot must have permission to send attached media. A valid schema does not guarantee Telegram will accept the payload.
 - Rich Messages do not bypass eligibility for custom emoji or other restricted Telegram features.
 

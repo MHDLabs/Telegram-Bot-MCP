@@ -63,7 +63,7 @@ Every tool specification must document:
 8. Safe output shape and redaction rules.
 9. Focused positive and negative tests.
 
-Read-only tools must not cause side effects. Write tools must use explicit destinations and validated payloads. Broadcast, destructive and administrative operations require a preview/confirmation design.
+Read-only tools must not cause side effects. Write tools must use explicit destinations and validated payloads. Ordinary user-requested sends execute directly after explicit user intent. Broadcast, destructive and administrative operations require an explicit target and their applicable confirmation controls; destructive/admin tools keep confirm=true where declared.
 
 ## Health contract
 

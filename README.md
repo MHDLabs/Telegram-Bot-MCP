@@ -3,7 +3,7 @@
 [![M8ven Score](https://m8ven.ai/badge/mcp/mhdlabs-telegram-bot-mcp-wgzant?v=e0bd30891be0f6bc789d925ffe117a33)](https://m8ven.ai/mcp/mhdlabs-telegram-bot-mcp-wgzant?s=readme)
 [![On MCP Radar](https://mcp.liqiwa.com/badge.svg)](https://mcp.liqiwa.com/s/MHDLabs--Telegram-Bot-MCP.html)
 
-A personal MCP server that turns a Telegram bot into an actionable tool for AI agents. The published `v2.1.0` release exposes 33 scoped tools; the active `feat/message-archive-review-ui` branch extends the source to 40 tools with message archive/review capabilities. Built on Cloudflare Workers + D1.
+A personal MCP server that turns a Telegram bot into an actionable tool for AI agents. The published `v2.1.0` release exposes 33 scoped tools; the active `fix/remove-browser-message-review` branch carries the 40-tool source with a bounded message archive and direct Telegram send/edit operations. Built on Cloudflare Workers + D1.
 
 **MIT · Node.js 24.11+ · Cloudflare Workers + D1**
 
@@ -17,10 +17,10 @@ A personal MCP server that turns a Telegram bot into an actionable tool for AI a
 - 🔐 **OAuth approvals happen in Telegram.** When ChatGPT or another MCP client connects, the browser shows a small waiting page and the bot sends an approval message with **Approve** and **Deny** buttons.
 - ✅ **Approve** creates the OAuth authorization code and automatically returns the browser to the client. **Deny** returns the standard `access_denied` response.
 - 🧭 **The Telegram menu** manages pending requests, clients, active grants, bot status, observed chats, recent updates, event history and stored data.
-- 🧰 **40 typed MCP tools on this feature branch** expose scoped Telegram operations, including the 30-day local message archive, browser review/approval, Rich Messages, advanced media, albums, keyboards, callbacks, message copying/editing, pin/unpin and bounded file transfer. The published `v2.1.0` release remains at 33 tools until a separately approved release.
+- 🧰 **40 typed MCP tools on this feature branch** expose scoped Telegram operations, including the 30-day local message archive, direct Telegram sends and confirmed edits, Rich Messages, advanced media, albums, keyboards, callbacks, message copying, pin/unpin and bounded file transfer. The published `v2.1.0` release remains at 33 tools until a separately approved release.
 - ✨ **Telegram Rich Messages:** agents can send structured HTML with headings, lists, tables, collapsible sections, quotations, code, math, links and supported rich buttons. The bot API feature does not require the owner's personal Telegram Premium subscription; Premium-only features such as custom emoji remain subject to Telegram's own rules.
 - 🚀 **Latest release:** `v2.1.0` is published. See [GitHub Releases](https://github.com/MHDLabs/Telegram-Bot-MCP/releases).
-- 🧹 **Retention cleanup** expires abandoned browser-review uploads every 15 minutes and runs the broader OAuth/archive retention sweep daily.
+- 🧹 **Retention cleanup** cleans up legacy review uploads left by older versions every 15 minutes and runs the broader OAuth/archive retention sweep daily.
 
 There is no web admin dashboard, owner login, admin password, browser session or web-based consent form. The MCP endpoint requires OAuth and enforces per-tool scopes.
 

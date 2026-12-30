@@ -30,7 +30,7 @@
 
 ## Active feature branch
 
-The owner resumed implementation on `feat/message-archive-review-ui`. This branch adds a 30-day local message archive, edit-review workflow, four archive tools and two public-channel/username tools, bringing the branch to 40 tools and D1 schema version 11. These changes are not part of the published `v2.1.0` release.
+The corrective pre-merge branch is `fix/remove-browser-message-review`. It retains the 30-day local message archive, four archive tools and two public-channel/username tools, bringing the branch to 40 MCP tools and D1 schema version 11, while removing the browser message-review workflow and making send/edit operations direct. These changes are not part of the published `v2.1.0` release.
 
 Phase 4 code-level work now includes a guarded D1 SQL export with a 14-day manifest, checksum/schema/migration/table-count metadata, an isolated empty-database restore verifier, and the [D1 recovery runbook](RECOVERY-RUNBOOK.md). These are implementation and mock-test capabilities only: a real D1 export/restore, Worker application compatibility check and Worker rollback remain unverified.
 
@@ -47,7 +47,7 @@ Detailed agent instructions and acceptance gates are in [Agent Handoff: Phases 3
 
 ## Next release
 
-`v2.1.0` remains the latest published release and its tag is immutable. The owner has resumed pre-merge implementation on `feat/message-archive-review-ui`. Latest application-code HEAD `e987256376314dd2f732c0a318b30e5199d5e019` passed Push CI run 52609283506 and PR CI run 52609295482. The follow-up documentation-only HEAD `1c754f108fa21682ae5fb6f496d2c0bd375ee46a` also passed Push CI run 52698495194 and PR CI run 52698500866. Both pairs reported 186 unit tests, 33 compatibility checks, zero npm audit vulnerabilities and no Gitleaks findings. Secret scanning, broader security review, retry/admin-continuity work and release-candidate review remain outstanding. Live Telegram, real D1 and Worker verification are explicitly deferred until after merge and separate authorization. PR creation, merge, production deployment and a new release/tag each remain separate approval gates.
+`v2.1.0` remains the latest published release and its tag is immutable. The corrective pre-merge implementation is tracked on `fix/remove-browser-message-review`. The successful CI runs on `feat/message-archive-review-ui` (186 unit tests, 33 compatibility checks, zero npm audit vulnerabilities and no Gitleaks findings) are historical evidence for the prior review workflow, not for the current correction. Current corrective-branch CI is pending. Secret scanning, broader security review, retry/admin-continuity work and release-candidate review remain outstanding. Live Telegram, real D1 and Worker verification are explicitly deferred until after merge and separate authorization. Opening the corrective PR is authorized for this task; merge, production deployment and a new release/tag remain separate approval gates.
 
 ## Scope boundaries
 

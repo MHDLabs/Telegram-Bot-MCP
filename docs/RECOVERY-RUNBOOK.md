@@ -4,7 +4,7 @@ This runbook applies to the \`feat/message-archive-review-ui\` branch, which cur
 
 ## Data sensitivity and backup policy
 
-A full D1 export contains private operational data. Depending on the rows present, it can include OAuth client/grant metadata, Telegram chat and user identifiers, archived message text and captions, structured message content, pre-edit snapshots, review action payloads, and temporary upload bytes. OAuth access and refresh tokens are stored as hashes, but that does not make the export non-sensitive.
+A full D1 export contains private operational data. Depending on the rows present, it can include OAuth client/grant metadata, Telegram chat and user identifiers, archived message text and captions, structured message content, pre-edit snapshots, and (only if leftover rows exist from older deployments) legacy message-review action payloads and temporary upload bytes. OAuth access and refresh tokens are stored as hashes, but that does not make the export non-sensitive.
 
 Recommended baseline:
 

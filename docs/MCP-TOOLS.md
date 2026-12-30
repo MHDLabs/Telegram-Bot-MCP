@@ -45,12 +45,12 @@ arguments. Without it, the call fails and nothing is sent or changed.
 | `send_media_group` | `sendMediaGroup` | Album of 2–10 existing photo/video/document/audio file IDs. Document and audio albums must be homogeneous. |
 | `send_location` | `sendLocation` | Latitude/longitude; supports forum topic and reply parameters. |
 | `send_poll` | `sendPoll` | Poll with 2–10 options; supports forum topic and reply parameters. |
-| `forward_message` | `forwardMessage` | Forward an archived message; source IDs remain explicit while destination defaults to the registered admin private chat. |
-| `copy_message` | `copyMessage` | Copy an archived message without forward attribution; supports a replacement caption, caption entities or HTML parse mode, caption placement, and an explicit inline keyboard. |
+| `forward_message` | `forwardMessage` | Forward an existing message accessible to the bot; source IDs remain explicit while destination defaults to the registered admin private chat. |
+| `copy_message` | `copyMessage` | Copy an existing message accessible to the bot without forward attribution; supports a replacement caption, caption entities or HTML parse mode, caption placement, and an explicit inline keyboard. |
 | `answer_callback_query` | `answerCallbackQuery` | Acknowledge a callback query, optionally showing a short notification or alert. |
-| `upload_document` | `sendDocument` multipart | Upload base64 content as a document; maximum decoded size 8 MiB. Bytes are held in temporary D1 chunks while review is pending, then deleted on a final decision or scheduled expiry cleanup. |
+| `upload_document` | `sendDocument` multipart | Upload base64 content as a document; maximum decoded size 8 MiB. Bytes are sent directly in the Telegram multipart request and are not persisted to D1 for review. |
 
-The `copy_message` preview and archive are reconstructed from the locally archived source because Telegram returns only a `MessageId`, not the complete destination `Message`. The destination archive is marked as a partial snapshot: source media metadata and file IDs are retained only under `copied_from` provenance and are not indexed as destination media. The source album identifier is cleared and only an explicitly supplied keyboard is stored. A `message_id` of zero is reported as successful but is not archived because it is not addressable yet.
+The `copy_message` destination archive is reconstructed from the locally archived source because Telegram returns only a `MessageId`, not the complete destination `Message`. The destination archive is marked as a partial snapshot: source media metadata and file IDs are retained only under `copied_from` provenance and are not indexed as destination media. The source album identifier is cleared and only an explicitly supplied keyboard is stored. A `message_id` of zero is reported as successful but is not archived because it is not addressable yet.
 
 All send tools require explicit user intent. If chat_id is omitted, the server resolves the registered admin's private chat as the default destination. Use get_admin_info to inspect the registered admin; the admin must first start the bot privately with /start. Supply an explicit numeric chat_id only when the user chooses another recipient, group or channel. Never guess or invent chat IDs. A bot cannot initiate a private conversation with a
 user who has not started it.
@@ -163,7 +163,7 @@ The runtime tool descriptions include the corresponding operating instructions. 
 | forward_message | optional destination chat_id; source from_chat_id; positive message_id; optional destination message_thread_id | Keeps forward attribution. |
 | copy_message | optional destination chat_id; source from_chat_id; positive message_id; optional caption max 1024, parse_mode='HTML', message_thread_id | Copies without forward attribution. |
 | answer_callback_query | callback_query_id; optional text max 200; show_alert; cache_time 0-86400 | Acknowledges MCP-namespaced callback; does not execute associated business action. |
-| upload_document | optional chat_id; filename; content_base64; optional content_type/caption/thread/reply/reply_markup | Filename 1-128 ASCII letters/digits/dot/underscore/space/hyphen; decoded max 8 MiB; multipart sendDocument after review. |
+| upload_document | optional chat_id; filename; content_base64; optional content_type/caption/thread/reply/reply_markup | Filename 1-128 ASCII letters/digits/dot/underscore/space/hyphen; decoded max 8 MiB; multipart sendDocument immediately; upload bytes are not retained in D1. |
 
 Common thread/reply fields where shown:
 - message_thread_id: optional positive forum/private-topic integer.
@@ -174,9 +174,9 @@ Common thread/reply fields where shown:
 
 | Tool | Arguments | Constraints |
 |---|---|---|
-| edit_message_text | chat_id; positive message_id; text 1-4096; optional parse_mode='HTML'; optional inline reply_markup; confirm=true | Original must be in local archive; creates preview/edit lock and pre-edit snapshot; browser approval still required. |
-| edit_message_caption | chat_id; positive message_id; optional caption max 1024; optional parse_mode='HTML'; optional inline reply_markup; confirm=true | Original must be archived; browser approval required. |
-| edit_message_reply_markup | chat_id; positive message_id; optional reply_markup.inline_keyboard; confirm=true | Up to 100 rows and 8 buttons per row; empty array removes inline buttons; original must be archived; browser approval required. |
+| edit_message_text | chat_id; positive message_id; text 1-4096; optional parse_mode='HTML'; optional inline reply_markup; confirm=true | Original must be in local archive; the edit is applied immediately after confirm=true and a pre-edit snapshot is preserved. |
+| edit_message_caption | chat_id; positive message_id; optional caption max 1024; optional parse_mode='HTML'; optional inline reply_markup; confirm=true | Original must be archived; the edit is applied immediately after confirm=true and a pre-edit snapshot is preserved. |
+| edit_message_reply_markup | chat_id; positive message_id; optional reply_markup.inline_keyboard; confirm=true | Up to 100 rows and 8 buttons per row; empty array removes inline buttons; original must be archived; the change is applied immediately after confirm=true. |
 | delete_message | chat_id; positive message_id; confirm=true | Direct destructive mutation; Telegram time/permission restrictions apply. |
 | pin_message | chat_id; positive message_id; optional disable_notification; confirm=true | Requires bot pin rights/admin permission. |
 | unpin_message | chat_id; positive message_id; confirm=true | Requires explicit message_id; unpins exactly one message. |
@@ -188,6 +188,10 @@ Common thread/reply fields where shown:
 | set_webhook | HTTPS url; optional allowed_updates array max 30; confirm=true | URL must equal this Worker's exact origin and /webhook/telegram route; Worker secret must already be configured and is injected server-side. |
 | delete_webhook | optional drop_pending_updates; confirm=true | false/omitted retains pending updates; true discards them. |
 
-## Review and confirmation distinction
+## Direct-send and confirmation behavior
 
-A send/edit tool that creates a review returns pending_approval and review_url. The actual Telegram operation occurs only after the browser review is approved. confirm=true is additionally required by the edit schema but does not replace browser approval. delete/pin/unpin/webhook operations are direct mutations gated by confirm=true and explicit user intent.
+All telegram:send tools execute the requested Bot API operation immediately when invoked. They do not create a browser preview, a pending approval request, or an admin callback. Tool invocation is the send action, so the agent must verify the user's explicit intent, exact destination and payload before calling it.
+
+The three message-edit tools also apply their change immediately, but retain their required confirm: true argument, require an archived bot message, preserve a pre-edit snapshot, and use a short-lived lock to prevent concurrent edits. Delete, pin, unpin and webhook operations remain direct mutations with their own confirm: true gates and permission checks.
+
+The OAuth authorization flow is separate: a browser waiting page may still poll for an explicit approval or denial from the registered Telegram admin when an MCP client connects. Read-only public-channel preview is also independent of message sending.

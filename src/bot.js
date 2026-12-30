@@ -5,7 +5,6 @@ import { nowSeconds } from "./db.js";
 import { escapeHtml } from "./http.js";
 import { telegramRequest } from "./telegram.js";
 import { authorizeErrorRedirect, issueAuthorizationCode } from "./oauth-server.js";
-import { handleMessageReviewAdminDecision } from "./message-review.js";
 import {
   claimTelegramAdmin,
   getTelegramAdmin,
@@ -16,7 +15,6 @@ import {
   finishPendingAuthorization,
   resetPendingAuthorization,
   createTelegramMenuAction,
-  deleteMessageReviewMenuActions,
   getTelegramMenuAction,
   deleteTelegramMenuAction,
   listClients,
@@ -454,9 +452,6 @@ async function decideOAuthRequest(db, env, callback, id, action) {
 async function runMenuAction(db, env, callback, id) {
   const action = await getTelegramMenuAction(db, id);
   if (!action || action.expires_at <= nowSeconds()) {
-    if (action?.action?.startsWith("message_review_")) {
-      await deleteMessageReviewMenuActions(db, action.target).catch(() => {});
-    }
     await deleteTelegramMenuAction(db, id);
     await answerCallback(env, callback, "این دکمه منقضی شده است.");
     return;
@@ -480,22 +475,6 @@ async function runMenuAction(db, env, callback, id) {
     await clearAuditEvents(db);
     await answerCallback(env, callback, "تاریخچه پاک شد.");
     if (callback.message) await editMessage(env, callback.message, "✅ تاریخچهٔ رویدادها پاک شد.", backKeyboard());
-  } else if (["message_review_approve", "message_review_reject", "message_review_changes"].includes(action.action)) {
-    const decision = action.action.slice("message_review_".length);
-    const result = await handleMessageReviewAdminDecision(
-      db,
-      env,
-      action.target,
-      decision,
-      { chatId: callback.message?.chat?.id, userId: callback.from?.id },
-    );
-    const callbackText = result.status === "approved" ? "تأیید و اجرا شد ✅"
-      : result.status === "rejected" ? "رد شد ❌"
-        : result.status === "changes_requested" ? "درخواست تغییر ثبت شد ✏️"
-          : "این درخواست دیگر قابل اجرا نیست.";
-    const alert = ["failed", "unauthorized", "forbidden"].includes(result.status);
-    await answerCallback(env, callback, callbackText, alert);
-    if (callback.message) await editMessage(env, callback.message, result.message, backKeyboard());
   } else {
     await answerCallback(env, callback, "عملیات ناشناخته است.", true);
   }

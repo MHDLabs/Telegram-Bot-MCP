@@ -26,9 +26,8 @@ import {
   getPendingAuthorization,
   expirePendingAuthorization,
   cleanupExpired,
-  cleanupExpiredMessageReviewUploads,
-} from "./store.js";
-import { handleMessageReview, handleMessageReviewMedia } from "./message-review.js";
+  cleanupLegacyMessageReviews,
+} from "./store.js;
 
 function methodNotAllowed(allowed) {
   return new Response("Method Not Allowed", {
@@ -61,7 +60,7 @@ export default {
     const cleanup = (async () => {
       await applyMigrations(db);
       if (controller?.cron === "*/15 * * * *") {
-        return cleanupExpiredMessageReviewUploads(db, nowSeconds());
+        return cleanupLegacyMessageReviews(db, nowSeconds());
       }
       return cleanupExpired(db, nowSeconds());
     })();
@@ -89,28 +88,6 @@ export default {
         status: 200,
         headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
       });
-    }
-
-    if (pathname.startsWith("/review/")) {
-      const parts = pathname.split("/").filter(Boolean);
-      const token = parts[1] ?? "";
-      const decision = parts.length === 3 && parts[2] === "decision";
-      const media = parts.length === 4 && parts[2] === "media";
-      if (parts.length > 4 ||
-          (parts.length === 3 && !decision) ||
-          (parts.length === 4 && !media)) {
-        return new Response("Not Found", { status: 404 });
-      }
-      if (decision && request.method !== "POST") return methodNotAllowed(["POST"]);
-      if ((!decision || media) && request.method !== "GET") return methodNotAllowed(["GET"]);
-      const db = requireDb(env);
-      if (!db) return errorResponse("server_error",503,"Database is not configured.");
-      await applyMigrations(db);
-      if (media) {
-        const mediaIndex = /^\d{1,2}$/u.test(parts[3]) ? Number(parts[3]) : -1;
-        return handleMessageReviewMedia(request, env, token, mediaIndex);
-      }
-      return handleMessageReview(request,env,token,decision);
     }
 
     if (pathname === "/internal/setup-telegram") {

@@ -9,6 +9,10 @@ All notable public changes to this project are documented here. Published releas
 - Add guarded D1 export and isolated-restore verification commands with schema/migration manifests, table row counts and SHA-256 integrity checks.
 - Add a D1 recovery runbook covering backup confidentiality, retention, isolated restore and explicit production recovery checkpoints.
 
+### Changed
+- Remove the browser-based message-review flow from outbound Telegram sends and supported message edits; MCP send tools now call Telegram directly.
+- Preserve `confirm: true` on message-edit tools and destructive/admin operations, and keep pre-edit message snapshots.
+- Retain legacy review migrations/tables unchanged for append-only compatibility; scheduled cleanup only handles leftover rows from older deployments.
 
 ## [2.1.0] - 2026-12-20
 
