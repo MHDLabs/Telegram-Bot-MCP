@@ -27,7 +27,7 @@ import {
   expirePendingAuthorization,
   cleanupExpired,
   cleanupLegacyMessageReviews,
-} from "./store.js;
+} from "./store.js";
 
 function methodNotAllowed(allowed) {
   return new Response("Method Not Allowed", {
