@@ -255,7 +255,7 @@ test("webhook archives message text and indexes every photo file_id", async () =
     "SELECT file_id FROM telegram_message_files WHERE chat_id = ? AND message_id = ? ORDER BY ordinal",
   ).bind("-10051", 51).all();
   assert.deepEqual(indexed.results.map((item) => item.file_id), [
-    "photo-small", "photo-medium", "photo-large",
+    "photo-small", "photo-medium", "photo-large", "rich-block-photo",
   ]);
   const { findTelegramMessageByFileId } = await import("../src/store.js");
   const foundRichBlockMedia = await findTelegramMessageByFileId(env.DB, "rich-block-photo");
