@@ -20,7 +20,12 @@ function telegramStub(calls, webhookState = null) {
     if (init?.body instanceof FormData) {
       for (const [key, value] of init.body.entries()) {
         if (typeof value === "string") {
-          try { body[key] = JSON.parse(value); } catch { body[key] = value; }
+          const trimmed = value.trim();
+          if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+            try { body[key] = JSON.parse(value); } catch { body[key] = value; }
+          } else {
+            body[key] = value;
+          }
         }
       }
     } else {

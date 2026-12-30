@@ -15,7 +15,12 @@ function telegramStub(calls, resultOverride = null) {
     if (options?.body instanceof FormData) {
       for (const [key, value] of options.body.entries()) {
         if (typeof value === "string") {
-          try { body[key] = JSON.parse(value); } catch { body[key] = value; }
+          const trimmed = value.trim();
+          if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+            try { body[key] = JSON.parse(value); } catch { body[key] = value; }
+          } else {
+            body[key] = value;
+          }
         } else {
           files.push({ field: key, name: value.name, type: value.type, size: value.size });
         }
@@ -56,6 +61,21 @@ function telegramStub(calls, resultOverride = null) {
           reply_markup: body.reply_markup ?? null,
           rich_message: body.rich_message ?? null,
         };
+        const mediaField = {
+          sendPhoto: "photo",
+          sendVideo: "video",
+          sendDocument: "document",
+          sendAudio: "audio",
+          sendVoice: "voice",
+          sendAnimation: "animation",
+          sendSticker: "sticker",
+        }[method];
+        if (mediaField) {
+          const mediaId = body[mediaField] ?? "uploaded-" + mediaField;
+          result[mediaField] = mediaField === "photo"
+            ? [{ file_id: mediaId, file_unique_id: "unique-" + mediaId, file_size: 100 }]
+            : { file_id: mediaId, file_unique_id: "unique-" + mediaId };
+        }
       }
     }
     return new Response(JSON.stringify({ ok: true, result }), { headers: { "content-type": "application/json" } });
@@ -343,6 +363,7 @@ test("unpin_message requires confirmation and only unpins the requested message"
   assert.deepEqual(calls[0], {
     method: "unpinChatMessage",
     body: { chat_id: "-100123", message_id: 60883 },
+    files: [],
   });
 });
 
@@ -775,7 +796,7 @@ test("upload_document sends bounded bytes directly as multipart without persisti
   assert.equal(result.isError, undefined, result.content?.[0]?.text);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].method, "sendDocument");
-  assert.equal(calls[0].body.chat_id, "123");
+  assert.equal(String(calls[0].body.chat_id), "123");
   assert.equal(calls[0].files[0].field, "document");
   assert.equal(calls[0].files[0].name, "note.txt");
   assert.equal(calls[0].files[0].type, "text/plain");
