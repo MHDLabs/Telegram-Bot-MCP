@@ -96,7 +96,10 @@ test("Rich Message nested block media file IDs are retained in the archive index
     assert.equal((await findTelegramMessageByFileId(db,fileId))?.message_id,18,fileId);
   }
   const indexed=await db.prepare("SELECT file_id, media_type FROM telegram_message_files WHERE chat_id = ? AND message_id = ? ORDER BY file_id").bind("-1008",18).all();
-  assert.deepEqual(indexed.results,[
+  assert.deepEqual(indexed.results.map((row) => ({
+    file_id: row.file_id,
+    media_type: row.media_type,
+  })),[
     {file_id:"rich-audio",media_type:"audio"},
     {file_id:"rich-photo-large",media_type:"photo"},
     {file_id:"rich-photo-small",media_type:"photo"},
