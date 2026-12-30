@@ -60,6 +60,8 @@ The local message archive retains supported messages seen by the webhook and mes
 
 Webhook setup excludes `shipping_query` and `pre_checkout_query` because this MCP does not implement `answerShippingQuery` or `answerPreCheckoutQuery`. The manual `set_webhook` tool also rejects unsupported update types. Do not use this bot for Telegram payment checkout.
 
+Telegram's `copyMessage` response contains only a `MessageId`. The local destination archive is therefore a partial reconstruction, marks this limitation explicitly, and keeps source media identifiers as provenance rather than claiming they are destination file IDs.
+
 ## Features not exposed as MCP tools
 
 Do not infer that every Bot API method is available because upstream Telegram supports it. Examples not exposed by current typed tools include arbitrary Bot API method proxying, full chat history, global user discovery, general contact/venue messaging, inline query answering, payments, chat/member administration, arbitrary upload for every media method, bulk delete/copy operations, Rich Markdown input, explicit Rich Blocks input, Rich Message streaming drafts, and full Rich Message editing. Add a dedicated typed tool only after separate implementation and testing.
