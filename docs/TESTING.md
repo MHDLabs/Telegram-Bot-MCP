@@ -138,7 +138,7 @@ The owner-reported live matrix of 33 tools applies to the previously deployed `v
 
 ## Direct-send corrective branch validation
 
-The corrective branch removes the browser message-review HTTP route, review-token creation, admin send-approval callbacks and temporary D1 review uploads. Its focused unit coverage now checks immediate Bot API execution for all outbound tool families, default and explicit destinations, multipart animation/sticker/Rich Message/document uploads, albums, copy/forward, direct edits with `confirm: true`, pre-edit snapshots, legacy-review cleanup, and 404 responses from the removed review routes. Results will be recorded here only after the branch's GitHub Actions workflow completes.
+The corrective branch removes the browser message-review HTTP route, review-token creation, admin send-approval callbacks and temporary D1 review uploads. Its focused unit coverage checks direct Bot API execution, default and explicit destinations, multipart media/Rich Message uploads, albums, copy/forward, direct edits with `confirm: true`, pre-edit snapshots, legacy-review cleanup and 404 responses from removed review routes. Follow-up tests cover Telegram `InputPollOption` serialization, shared weighted send-rate limiting, and `failed` versus `unknown` delivery outcomes. Push CI run 52723909890 and PR CI run 52723918613 both passed on `109669ead2991264657a9607d46cbce3ac3a6419`: 175 unit tests, 33 compatibility checks, zero npm audit vulnerabilities and no Gitleaks findings. All external API calls in these tests are stubbed; no live Telegram or production D1 operation was performed.
 
 ### Direct-send regression additions
 
