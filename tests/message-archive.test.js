@@ -7,12 +7,32 @@ import {
   upsertTelegramMessage,
   findTelegramMessageByFileId,
   listTelegramMessageVersions,
-  createMessageReviewRequest,
-  finishMessageReviewRequest,
-  cleanupExpiredMessageReviewUploads,
+  cleanupLegacyMessageReviews,
   cleanupExpired,
   deleteObservedData,
 } from "../src/store.js";
+
+async function seedLegacyReview(db, {
+  tokenHash,
+  createdAt,
+  expiresAt,
+  status = "pending",
+  decidedAt = null,
+  uploadBase64 = "AQID",
+} = {}) {
+  await db.prepare(
+    "INSERT INTO message_review_requests (token_hash, grant_id, required_scope, action, payload_json, status, created_at, expires_at, decided_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  ).bind(
+    tokenHash, "legacy-test-grant", "telegram:send", "upload_document",
+    JSON.stringify({ telegram: { uploads: [{ field: "document", chunk_count: 1 }] } }),
+    status, createdAt, expiresAt, decidedAt,
+  ).run();
+  if (uploadBase64 !== null) {
+    await db.prepare(
+      "INSERT INTO message_review_upload_chunks (token_hash, upload_index, chunk_index, content_base64, created_at) VALUES (?, 0, 0, ?, ?)",
+    ).bind(tokenHash, uploadBase64, createdAt).run();
+  }
+}
 
 test("message edit locks are exclusive, owner-bound and recover after expiry", async () => {
   const db = await freshDb();
@@ -52,14 +72,11 @@ test("observed-data cleanup removes archive, media index, locks and pending revi
     content: { ...original.content, text: "edited" },
   }, 101);
   assert.equal(await claimMessageEditLock(db, "-1002", 7, "lock-token", "grant", 101), true);
-  await createMessageReviewRequest(db, {
+  await seedLegacyReview(db, {
     tokenHash: "review-token-hash",
-    grantId: "grant",
-    requiredScope: "telegram:send",
-    action: "send_message",
-    payload: { method: "sendMessage", payload: { chat_id: "-1002", text: "pending" } },
     createdAt: 101,
     expiresAt: 1000,
+    uploadBase64: null,
   });
 
   await deleteObservedData(db);
@@ -177,51 +194,57 @@ test("expired message revisions are excluded even before scheduled row cleanup",
   db.close();
 });
 
-test("review upload chunks are deleted atomically at final decision", async () => {
+test("legacy cleanup removes abandoned pending review uploads and reclaims stale processing rows", async () => {
   const db = await freshDb();
   const now = Math.floor(Date.now() / 1000);
-  await createMessageReviewRequest(db, {
-    tokenHash: "terminal-review-token",
-    grantId: "grant",
-    requiredScope: "telegram:send",
-    action: "upload_document",
-    payload: { telegram: { uploads: [{ field: "document", chunk_count: 1 }] } },
-    createdAt: now,
-    expiresAt: now + 1200,
-    uploadChunks: [{ uploadIndex: 0, chunkIndex: 0, contentBase64: "AQID" }],
+  await seedLegacyReview(db, {
+    tokenHash: "expired-pending", createdAt: now - 1800, expiresAt: now - 1,
+  });
+  await seedLegacyReview(db, {
+    tokenHash: "active-pending", createdAt: now - 300, expiresAt: now + 600,
+  });
+  await seedLegacyReview(db, {
+    tokenHash: "stale-processing", createdAt: now - 1800, expiresAt: now - 600,
+    status: "processing", decidedAt: now - 1801,
   });
 
-  const before = await db.prepare(
-    "SELECT COUNT(*) AS n FROM message_review_upload_chunks WHERE token_hash = ?",
-  ).bind("terminal-review-token").first();
-  assert.equal(before.n, 1);
+  const removed = await cleanupLegacyMessageReviews(db, now);
+  assert.equal(removed, 2);
 
-  assert.equal(await finishMessageReviewRequest(db, "terminal-review-token", "rejected", now + 1), true);
-
-  const after = await db.prepare(
-    "SELECT COUNT(*) AS n FROM message_review_upload_chunks WHERE token_hash = ?",
-  ).bind("terminal-review-token").first();
-  assert.equal(after.n, 0);
-
-  const request = await db.prepare(
+  const expired = await db.prepare(
     "SELECT status FROM message_review_requests WHERE token_hash = ?",
-  ).bind("terminal-review-token").first();
-  assert.equal(request.status, "rejected");
+  ).bind("expired-pending").first();
+  const expiredChunks = await db.prepare(
+    "SELECT COUNT(*) AS n FROM message_review_upload_chunks WHERE token_hash = ?",
+  ).bind("expired-pending").first();
+  const active = await db.prepare(
+    "SELECT status FROM message_review_requests WHERE token_hash = ?",
+  ).bind("active-pending").first();
+  const activeChunks = await db.prepare(
+    "SELECT COUNT(*) AS n FROM message_review_upload_chunks WHERE token_hash = ?",
+  ).bind("active-pending").first();
+  const stale = await db.prepare(
+    "SELECT status FROM message_review_requests WHERE token_hash = ?",
+  ).bind("stale-processing").first();
+  const staleChunks = await db.prepare(
+    "SELECT COUNT(*) AS n FROM message_review_upload_chunks WHERE token_hash = ?",
+  ).bind("stale-processing").first();
+
+  assert.equal(expired.status, "expired");
+  assert.equal(expiredChunks.n, 0);
+  assert.equal(active.status, "pending");
+  assert.equal(activeChunks.n, 1);
+  assert.equal(stale.status, "failed");
+  assert.equal(staleChunks.n, 0);
   db.close();
 });
-
-test("general retention preserves in-flight reviews until the processing lease expires", async () => {
+test("general retention preserves in-flight legacy records until the processing lease expires", async () => {
   const db = await freshDb();
   const now = Math.floor(Date.now() / 1000);
-  await createMessageReviewRequest(db, {
+  await seedLegacyReview(db, {
     tokenHash: "in-flight-review-token",
-    grantId: "grant",
-    requiredScope: "telegram:send",
-    action: "upload_document",
-    payload: { telegram: { uploads: [{ field: "document", chunk_count: 1 }] } },
     createdAt: now - 1800,
     expiresAt: now - 600,
-    uploadChunks: [{ uploadIndex: 0, chunkIndex: 0, contentBase64: "AQID" }],
   });
   await db.prepare(
     "UPDATE message_review_requests SET status = 'processing', decided_at = ? WHERE token_hash = ?",
@@ -237,7 +260,7 @@ test("general retention preserves in-flight reviews until the processing lease e
   assert.equal(processing.status, "processing");
   assert.equal(chunks.n, 1);
 
-  await cleanupExpiredMessageReviewUploads(db, now + 1801);
+  await cleanupLegacyMessageReviews(db, now + 1801);
   const expired = await db.prepare(
     "SELECT status FROM message_review_requests WHERE token_hash = ?",
   ).bind("in-flight-review-token").first();
@@ -249,30 +272,23 @@ test("general retention preserves in-flight reviews until the processing lease e
   db.close();
 });
 
-test("scheduled review cleanup expires abandoned pending uploads and preserves active ones", async () => {
+test("scheduled legacy review cleanup expires abandoned pending uploads and preserves active ones", async () => {
   const db = await freshDb();
   const now = Math.floor(Date.now() / 1000);
-  const create = (tokenHash, expiresAt) => createMessageReviewRequest(db, {
-    tokenHash,
-    grantId: "grant",
-    requiredScope: "telegram:send",
-    action: "upload_document",
-    payload: { telegram: { uploads: [{ field: "document", chunk_count: 1 }] } },
-    createdAt: now - 1800,
-    expiresAt,
-    uploadChunks: [{ uploadIndex: 0, chunkIndex: 0, contentBase64: "AQID" }],
+  await seedLegacyReview(db, {
+    tokenHash: "expired-pending", createdAt: now - 1800, expiresAt: now - 1,
   });
-  await create("expired-pending", now - 1);
-  await create("active-pending", now + 600);
+  await seedLegacyReview(db, {
+    tokenHash: "active-pending", createdAt: now - 1800, expiresAt: now + 600,
+  });
 
-  const removed = await cleanupExpiredMessageReviewUploads(db, now);
+  const removed = await cleanupLegacyMessageReviews(db, now);
   assert.equal(removed, 1);
 
   const expired = await db.prepare(
     "SELECT status FROM message_review_requests WHERE token_hash = ?",
   ).bind("expired-pending").first();
   assert.equal(expired.status, "expired");
-
   const expiredChunks = await db.prepare(
     "SELECT COUNT(*) AS n FROM message_review_upload_chunks WHERE token_hash = ?",
   ).bind("expired-pending").first();

@@ -357,27 +357,25 @@ async function main() {
       toolNames.includes("get_admin_info") && toolNames.includes("unpin_message") && toolNames.includes("list_archived_messages"));
 
     // 14. Tool call through the real MCP transport.
-    const telegramCallsBeforeReview = telegramCalls.length;
+    const telegramCallsBeforeSend = telegramCalls.length;
     const called = await rpc(tokens.access_token, {
       jsonrpc: "2.0", id: 3, method: "tools/call",
       params: { name: "send_message", arguments: { chat_id: "123", text: "compat hello" } },
     });
     const callText = called.data?.result?.content?.[0]?.text ?? "";
-    let review = null;
-    try { review = JSON.parse(callText); } catch {}
-    const reviewToken = review?.review_url
-      ? new URL(review.review_url).pathname.split("/")[2]
-      : "";
-    const reviewRow = reviewToken
-      ? await db.prepare("SELECT status FROM message_review_requests WHERE token_hash = ?")
-          .bind(await sha256Hex(reviewToken)).first()
-      : null;
-    check("14 send_message creates a browser review before Telegram delivery",
+    let delivery = null;
+    try { delivery = JSON.parse(callText); } catch {}
+    const lastTelegramCall = telegramCalls.at(-1);
+    check("14 send_message executes directly through the authenticated MCP transport",
       called.status === 200 &&
-      review?.status === "pending_approval" &&
-      reviewRow?.status === "pending" &&
       !called.data?.result?.isError &&
-      telegramCalls.length === telegramCallsBeforeReview, called.raw);
+      delivery?.ok === true &&
+      delivery?.method === "sendMessage" &&
+      delivery?.message_id === 7 &&
+      telegramCalls.length === telegramCallsBeforeSend + 1 &&
+      lastTelegramCall?.method === "sendMessage" &&
+      String(lastTelegramCall?.body?.chat_id) === "123" &&
+      lastTelegramCall?.body?.text === "compat hello", called.raw);
 
     // 15. Denial path.
     const deniedVerifier = randomToken(32);

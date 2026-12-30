@@ -101,7 +101,7 @@ A criterion is complete only when its implementation, tests and evidence support
 
 The following items describe `feat/message-archive-review-ui`, not the immutable published `v2.1.0` release. Live verification is intentionally deferred until after merge and separate owner authorization.
 
-- [x] Feature branch exposes 40 typed MCP tools and D1 schema version 11 (migrations `0001`–`0011`). Migration 0011 adds an admin-review request marker without changing existing request status values.
+- [x] Feature branch exposes 40 typed MCP tools and D1 schema version 11 (migrations `0001`–`0011`). Migrations 0007, 0010 and 0011 remain append-only legacy schema; the current code creates no new message-review rows or upload chunks.
 - [x] A guarded D1 export utility verifies the configured database ID and pinned Wrangler version, checks ordered migration history, records schema objects/table row counts, exports SQL outside the repository, and writes a SHA-256 manifest with a 14-day retention expiry.
 - [x] A guarded isolated-restore verifier checks the backup hash, source ID, target database name/ID, empty target, migration history, schema objects, row counts and foreign-key integrity; it never deletes a failed target.
 - [x] A recovery runbook documents backup confidentiality, retention, isolated restore and production approval checkpoints.
@@ -113,7 +113,7 @@ The following items describe `feat/message-archive-review-ui`, not the immutable
 - [x] Branch-only behavior tests cover archive reads, historical `file_id` lookup, message revisions, observed/public username resolution and public-channel preview parsing/request boundaries.
 - [x] The owner explicitly requested that inline-keyboard `callback_data` remain in the 30-day message archive on 29 December 2026; the existing 30-day retention policy is unchanged.
 - [x] The owner acknowledged that merging PR #2 triggers the `main` deployment workflow (D1 migrations, Worker deployment, Telegram webhook configuration and deployed smoke tests). This records awareness and does not authorize an independent merge or manual deployment.
-- [x] Edit previews show the effective `reply_markup`; omitted markup preserves the archived keyboard, and all three edit tools enforce `confirm: true`.
+- [x] Direct edits apply immediately after `confirm: true`, preserve pre-edit snapshots, and retain the existing keyboard when `reply_markup` is omitted.
 - [x] Hardening CI run 52579770235 passed on SHA `6f39e548844e3447ca6adc8d41eea1b26fd62b`: 174 unit tests, 33 compatibility checks, npm audit with zero vulnerabilities and Gitleaks with no leaks found.
 - [x] Earlier hardening CI run 52580381552 passed on SHA `8b10b4a3a7b8ce256bf9727240c38128ca9f06eb`: 175 unit tests, 33 compatibility checks, npm audit with zero vulnerabilities and Gitleaks with no leaks found.
 - [x] Push and PR CI runs 52609283506 and 52609295482 passed on code-bearing SHA `e987256376314dd2f732c0a318b30e5199d5e019`: 186 unit tests, 33 compatibility checks, zero npm audit vulnerabilities and no Gitleaks findings.
@@ -127,7 +127,7 @@ The following items describe `feat/message-archive-review-ui`, not the immutable
 - [x] Gitleaks 8.30.0 scanned the current source and fetched Git history on feature-branch HEAD `6f39e3e`; CI reported `no leaks found`.
 - [ ] OAuth, MCP, Telegram, webhook, HTTP, data-retention and CI/CD security review is recorded.
 - [ ] Verified findings are fixed with regression tests; remaining risks are explicitly accepted by the owner.
-- [x] CI on code-bearing HEAD `e987256` and documentation-sync HEAD `1c754f1` includes the regression test `browser review token only queues a request; only the registered Telegram admin callback can execute it`.
+- [x] Historical CI on code-bearing HEAD `e987256` and documentation-sync HEAD `1c754f1` covered the then-current browser-review boundary; that workflow is removed by the corrective branch.
 - [x] Current `main` branch protection and its required Node.js 24 status check are documented from a read-only GitHub lookup.
 - [ ] A separate protected GitHub Environment approval gate for production deployment is configured and tested.
 
@@ -148,3 +148,7 @@ The following items describe `feat/message-archive-review-ui`, not the immutable
 - [x] `v2.1.0` was tagged and published on 20 December 2026; the release workflow built the Worker bundle and attached its SHA-256 checksum.
 - [ ] Recovery, broader security assurance and production governance items remain open; they are not claimed complete by this minor release preparation.
 - [ ] A subsequent release is not ready until the remaining Phase 3–6 criteria are satisfied and the owner approves publication.
+
+## Direct-send corrective branch — 30 December 2026
+
+The corrective branch fix/remove-browser-message-review removes the browser message-review route and admin send-approval callbacks. All outbound MCP tools call Telegram directly; message edits remain gated by confirm: true and preserve archived pre-edit snapshots. The 30-day archive, Rich Messages, public-channel read previews, OAuth admin approvals and destructive/admin confirmation gates remain in scope. Migrations 0007, 0010 and 0011 are retained unchanged for append-only compatibility; their tables are legacy-only. Push CI run 52723909890 and PR CI run 52723918613 passed on corrective-branch commit `109669ead2991264657a9607d46cbce3ac3a6419`: 175 unit tests, 33 compatibility checks, zero npm audit vulnerabilities and no Gitleaks findings. Live Telegram, real D1 and production Worker verification are deferred until after merge and separate owner authorization.

@@ -20,11 +20,11 @@ The test suite includes coverage for:
 - Private-chat message inspection and group `/id` / `/fileid` reply commands, including photo/document identifiers and HTML escaping.
 - MCP tool schemas, scope checks, confirmation requirements, rate limits, Telegram method allowlisting, media `file_id` aliases, keyboard/reply markup validation, callback query capture/acknowledgement, media albums, file upload/download bounds and caption validation.
 - Observed-contact search, chat/contact/callback-query pagination, webhook update outcome states, namespaced callback payload retention, preservation of configured webhook update types and scheduled retention cleanup.
-- Telegram API request handling, upstream errors, timeouts, rate limits and bot-token redaction.
+- Telegram API request handling, definitive upstream rejections, ambiguous network/timeouts/HTTP 5xx delivery outcomes, shared weighted send-rate limits and bot-token redaction.
 - D1 schema creation, numbered migrations, idempotency, SQL statement handling and persistence.
 - Feature-branch message archive reads, historical media `file_id` lookup, pre-edit version listing, observed/public username resolution, public-channel HTML parsing, pagination, redirect rejection, network/HTTP failure handling and the 1 MiB preview-response bound.
 - Fail-closed D1 deployment validation for missing/ambiguous databases, malformed UUIDs, mismatched configured IDs and missing credentials.
-- Edit-review previews for changed and omitted inline keyboards, `confirm: true` enforcement on all three edit tools, and archived `callback_data` retrieval.
+- Historical tests on the previous feature branch covered edit-review previews and the browser approval boundary. The corrective branch replaces those tests with immediate edit execution, `confirm: true` enforcement, pre-edit snapshots and preservation of archived `callback_data`.
 - Webhook ingestion preserves inline-keyboard `callback_data` in the 30-day archive; general D1 cleanup preserves active review-processing rows until the 30-minute lease expires.
 - Stale-processing cleanup with a 30-minute grace period and bounded streaming of public-channel HTML, including cancellation after the 1 MiB response limit.
 - Webhook secret checks, request limits, duplicate updates, retryable processing and safe stored metadata.
@@ -80,7 +80,7 @@ The application-code test evidence applies to feature-branch HEAD `e987256376314
 - [Push CI run 52609283506](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52609283506) and [Pull Request CI run 52609295482](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52609295482) both completed successfully using the `Node.js 24 / unit + compatibility` job.
 - Syntax/unit tests: **186 passed, 0 failed**. MCP/Worker compatibility: **33 passed, 0 failed**.
 - `npm audit --audit-level=high`: **0 vulnerabilities**. Gitleaks 8.30.0 scanned fetched Git history: **no leaks found**.
-- The suite passed `browser review token only queues a request; only the registered Telegram admin callback can execute it`, confirming that a browser review token can request a decision but cannot finalize the operation without the registered Telegram admin callback.
+- This historical run passed `browser review token only queues a request; only the registered Telegram admin callback can execute it`. That test covered the former message-review implementation, which is removed by `fix/remove-browser-message-review`.
 - These are automated CI checks using fixtures, a SQLite-backed D1 adapter and stubbed Telegram/network calls. They do not prove live Telegram integration, real D1 export/restore, production deployment, restored-Worker smoke testing, rollback or a broader independent security review.
 
 [The documentation-only synchronization commit `1c754f108fa21682ae5fb6f496d2c0bd375ee46a`](https://github.com/MHDLabs/Telegram-Bot-MCP/commit/1c754f108fa21682ae5fb6f496d2c0bd375ee46a) also passed [Push CI run 52698495194](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52698495194) and [PR CI run 52698500866](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52698500866), each with 186 unit tests, 33 compatibility checks, zero npm audit vulnerabilities and no Gitleaks findings.
@@ -135,3 +135,13 @@ The owner later reported successful live `send_photo` and `send_video` delivery 
 
 The owner-reported live matrix of 33 tools applies to the previously deployed `v2.1.0` baseline, not the 39-tool feature branch. New/branch-only tools must be live-tested only after merge and separate approval. This is separate from unit/compatibility testing; see [EVIDENCE.md](../EVIDENCE.md) for per-tool outcomes and caveats.
 
+
+## Direct-send corrective branch validation
+
+The corrective branch removes the browser message-review HTTP route, review-token creation, admin send-approval callbacks and temporary D1 review uploads. Its focused unit coverage checks direct Bot API execution, default and explicit destinations, multipart media/Rich Message uploads, albums, copy/forward, direct edits with `confirm: true`, pre-edit snapshots, legacy-review cleanup and 404 responses from removed review routes. Follow-up tests cover Telegram `InputPollOption` serialization, shared weighted send-rate limiting, and `failed` versus `unknown` delivery outcomes. Push CI run 52723909890 and PR CI run 52723918613 both passed on `109669ead2991264657a9607d46cbce3ac3a6419`: 175 unit tests, 33 compatibility checks, zero npm audit vulnerabilities and no Gitleaks findings. All external API calls in these tests are stubbed; no live Telegram or production D1 operation was performed.
+
+### Direct-send regression additions
+
+- Poll requests keep the simple string-array MCP interface and are serialized as Telegram `InputPollOption` objects.
+- All `telegram:send` tools share one 30-unit-per-minute OAuth-grant bucket; media-group calls consume one unit per item.
+- Direct send/upload errors return machine-readable `delivery_status` values: explicit rejections are `failed`; network, timeout, unreadable response and HTTP 5xx cases are `unknown` and must not be retried automatically.

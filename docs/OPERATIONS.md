@@ -78,14 +78,14 @@ Callback-query identifiers are retained for at most 24 hours. Only callback data
 
 Cloudflare Cron Triggers run two scheduled maintenance tasks:
 
-- Every 15 minutes (`*/15 * * * *`), the Worker expires abandoned message-review requests and removes their temporary upload chunks.
+- Every 15 minutes (`*/15 * * * *`), the Worker expires and removes legacy message-review requests/upload chunks left by older versions. The current code creates no new message-review requests.
 - Daily at 03:17 UTC (`17 3 * * *`), the Worker removes expired OAuth records, stale rate-limit rows, old audit/update records, expired menu actions, and observed chats/contacts beyond their retention window.
 
-OAuth endpoints also perform opportunistic cleanup. The 15-minute task is limited to expired review uploads; archived message history follows its own retention period. The scheduled handler does not require Queues, Durable Objects, KV or R2.
+OAuth endpoints also perform opportunistic cleanup. The 15-minute task is backward-compatibility cleanup for old review uploads only; current direct sends do not persist pending-review uploads. Archived message history follows its own retention period. The scheduled handler does not require Queues, Durable Objects, KV or R2.
 
 ## Database migration
 
-The `feat/message-archive-review-ui` branch uses schema version 11. Migrations `0001`–`0005` establish the OAuth, Telegram admin, webhook and callback state; `0006` adds the bounded message archive and pre-edit snapshots; `0007` adds short-lived message-review requests; `0008` adds per-message edit locks; `0009` indexes reusable media file IDs; `0010` stores temporary review uploads in bounded chunks; and `0011` adds the nullable `admin_requested_at` marker used to record a browser-requested decision without changing the existing review status constraint. The runtime migration registry and SQL files must remain aligned. The published `v2.1.0` release remains at schema version 5.
+The corrective `fix/remove-browser-message-review` branch uses schema version 11. Migrations `0001`–`0005` establish the OAuth, Telegram admin, webhook and callback state; `0006` adds the bounded message archive and pre-edit snapshots; `0007` and `0010` created the legacy message-review/request-upload tables, while `0011` added the legacy `admin_requested_at` marker. The current runtime does not create review requests or upload chunks. Migration `0008` provides the per-message edit lock used during direct edits, and `0009` indexes reusable media file IDs. The runtime migration registry and SQL files must remain aligned. The runtime migration registry and SQL files must remain aligned. The published `v2.1.0` release remains at schema version 5.
 
 Migrations are append-only. Do not edit an applied migration. Back up D1 before making manual database changes. The branch includes guarded D1 export and isolated-restore verification commands; see [Recovery runbook](RECOVERY-RUNBOOK.md). Automated tests use a mocked Wrangler runner. They do not prove a real export, isolated D1 restore, application-level recovery or Worker rollback.
 

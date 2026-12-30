@@ -3,6 +3,13 @@
 // messages, logs, or tool results. Timeouts bound every call and Telegram
 // 429 responses surface retry_after instead of being blindly retried.
 const TELEGRAM_API = "https://api.telegram.org";
+
+function telegramRequestError(message, deliveryStatus = "failed") {
+  const error = new Error(message);
+  error.deliveryStatus = deliveryStatus;
+  return error;
+}
+
 export const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
 export const MAX_UPLOAD_BASE64_LENGTH = Math.ceil(MAX_UPLOAD_BYTES / 3) * 4;
 export function decodeBase64Upload(value, maxBytes = MAX_UPLOAD_BYTES) {
@@ -94,9 +101,9 @@ export async function telegramRequest(env, method, payload = {}, fetchFn = fetch
     );
   } catch (error) {
     if (error?.name === "TimeoutError" || error?.name === "AbortError") {
-      throw new Error("Telegram request timed out.");
+      throw telegramRequestError("Telegram request timed out.", "unknown");
     }
-    throw new Error("Telegram request failed: network error.");
+    throw telegramRequestError("Telegram request failed: network error.", "unknown");
   }
 
   if (response.status === 429) {
@@ -109,9 +116,10 @@ export async function telegramRequest(env, method, payload = {}, fetchFn = fetch
     } catch {
       // Fall through to the generic rate-limit error.
     }
-    throw new Error(
+    throw telegramRequestError(
       "Telegram rate limit exceeded." +
         (retryAfter !== null ? " Retry after " + retryAfter + " seconds." : ""),
+      "failed",
     );
   }
 
@@ -119,7 +127,8 @@ export async function telegramRequest(env, method, payload = {}, fetchFn = fetch
   try {
     result = await response.json();
   } catch {
-    throw new Error("Telegram returned an unreadable response.");
+    const deliveryStatus = response.status >= 400 && response.status < 500 ? "failed" : "unknown";
+    throw telegramRequestError("Telegram returned an unreadable response.", deliveryStatus);
   }
 
   if (!response.ok || result?.ok !== true) {
@@ -128,7 +137,10 @@ export async function telegramRequest(env, method, payload = {}, fetchFn = fetch
       : "Unknown Telegram API error.";
     // Strip any echoed token-like material defensively.
     const safeDescription = description.split(env.TELEGRAM_BOT_TOKEN).join("[redacted]");
-    throw new Error("Telegram " + method + " failed: " + safeDescription);
+    throw telegramRequestError(
+      "Telegram " + method + " failed: " + safeDescription,
+      response.status >= 500 ? "unknown" : "failed",
+    );
   }
 
   return result.result;
@@ -194,19 +206,30 @@ export async function telegramUpload(env, method, fields, files, fetchFn = fetch
       signal: AbortSignal.timeout(20000),
     });
   } catch (error) {
-    if (error?.name === "TimeoutError" || error?.name === "AbortError") throw new Error("Telegram upload timed out.");
-    throw new Error("Telegram upload failed: network error.");
+    if (error?.name === "TimeoutError" || error?.name === "AbortError") {
+      throw telegramRequestError("Telegram upload timed out.", "unknown");
+    }
+    throw telegramRequestError("Telegram upload failed: network error.", "unknown");
   }
   let result;
   try { result = await response.json(); }
-  catch { throw new Error("Telegram returned an unreadable upload response."); }
+  catch {
+    const deliveryStatus = response.status >= 400 && response.status < 500 ? "failed" : "unknown";
+    throw telegramRequestError("Telegram returned an unreadable upload response.", deliveryStatus);
+  }
   if (response.status === 429) {
     const retry = result?.parameters?.retry_after;
-    throw new Error("Telegram rate limit exceeded." + (typeof retry === "number" ? " Retry after " + retry + " seconds." : ""));
+    throw telegramRequestError(
+      "Telegram rate limit exceeded." + (typeof retry === "number" ? " Retry after " + retry + " seconds." : ""),
+      "failed",
+    );
   }
   if (!response.ok || result?.ok !== true) {
     const description = typeof result?.description === "string" ? result.description : "Unknown Telegram API error.";
-    throw new Error("Telegram " + method + " failed: " + description.split(env.TELEGRAM_BOT_TOKEN).join("[redacted]"));
+    throw telegramRequestError(
+      "Telegram " + method + " failed: " + description.split(env.TELEGRAM_BOT_TOKEN).join("[redacted]"),
+      response.status >= 500 ? "unknown" : "failed",
+    );
   }
   return result.result;
 }

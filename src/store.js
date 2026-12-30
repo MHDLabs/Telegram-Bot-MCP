@@ -77,12 +77,6 @@ export async function createTelegramMenuAction(db, { id, action, target, created
   ).bind(id, action, target ?? null, createdAt, expiresAt).run();
 }
 
-export async function deleteMessageReviewMenuActions(db, tokenHash) {
-  await db.prepare(
-    "DELETE FROM telegram_menu_actions WHERE target = ? AND action IN ('message_review_approve', 'message_review_reject', 'message_review_changes')",
-  ).bind(tokenHash).run();
-}
-
 export async function getTelegramMenuAction(db, id) {
   return db.prepare("SELECT * FROM telegram_menu_actions WHERE id = ?").bind(id).first();
 }
@@ -92,20 +86,21 @@ export async function deleteTelegramMenuAction(db, id) {
 }
 
 // Fixed-window counter shared by registration and MCP request paths.
-export async function checkRateLimit(db, key, limit, windowSeconds, now) {
+export async function checkRateLimit(db, key, limit, windowSeconds, now, cost = 1) {
+  if (!Number.isSafeInteger(cost) || cost < 1 || cost > limit) return false;
   await db.prepare("DELETE FROM rate_limits WHERE window_start < ?")
     .bind(now - 86400).run();
   const result = await db.prepare(
-    "INSERT INTO rate_limits (key, window_start, count) VALUES (?, ?, 1) " +
+    "INSERT INTO rate_limits (key, window_start, count) VALUES (?, ?, ?) " +
     "ON CONFLICT(key) DO UPDATE SET " +
     "window_start = CASE WHEN rate_limits.window_start + ? <= ? THEN excluded.window_start ELSE rate_limits.window_start END, " +
-    "count = CASE WHEN rate_limits.window_start + ? <= ? THEN 1 ELSE rate_limits.count + 1 END " +
-    "WHERE rate_limits.window_start + ? <= ? OR rate_limits.count < ?",
+    "count = CASE WHEN rate_limits.window_start + ? <= ? THEN excluded.count ELSE rate_limits.count + ? END " +
+    "WHERE rate_limits.window_start + ? <= ? OR rate_limits.count + ? <= ?",
   ).bind(
-    key, now,
+    key, now, cost,
     windowSeconds, now,
-    windowSeconds, now,
-    windowSeconds, now, limit,
+    windowSeconds, now, cost,
+    windowSeconds, now, cost, limit,
   ).run();
   return (result.meta?.changes ?? 0) === 1;
 }
@@ -608,6 +603,18 @@ export async function upsertTelegramMessage(db, message, now, source = "webhook"
   return { revision: nextRevision, changed: true };
 }
 
+export async function recordTelegramMessageSnapshot(db, current, now) {
+  if (!current?.chat_id || !Number.isInteger(Number(current.message_id)) ||
+      typeof current.content_json !== "string" || !Number.isInteger(Number(current.revision))) {
+    return false;
+  }
+  await db.prepare(
+    "INSERT OR IGNORE INTO telegram_message_versions (chat_id, message_id, revision, content_json, snapshot_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)",
+  ).bind(String(current.chat_id), Number(current.message_id), Number(current.revision),
+    current.content_json, now, now + MESSAGE_RETENTION_SECONDS).run();
+  return true;
+}
+
 export async function recordTelegramMessageVersion(db, chatId, messageId, now) {
   const current = await getTelegramMessage(db, chatId, messageId);
   if (!current) return null;
@@ -646,94 +653,12 @@ export async function releaseMessageEditLock(db, chatId, messageId, tokenHash) {
   return (result.meta?.changes ?? 0) === 1;
 }
 
-export async function createMessageReviewRequest(db, request) {
-  const statements = [
-    db.prepare(
-      "INSERT INTO message_review_requests (token_hash, grant_id, required_scope, action, payload_json, status, created_at, expires_at) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)",
-    ).bind(request.tokenHash, request.grantId, request.requiredScope, request.action,
-      JSON.stringify(request.payload), request.createdAt, request.expiresAt),
-  ];
-  for (const chunk of request.uploadChunks ?? []) {
-    statements.push(db.prepare(
-      "INSERT INTO message_review_upload_chunks (token_hash, upload_index, chunk_index, content_base64, created_at) VALUES (?, ?, ?, ?, ?)",
-    ).bind(request.tokenHash, chunk.uploadIndex, chunk.chunkIndex, chunk.contentBase64, request.createdAt));
-  }
-  await db.batch(statements);
-}
+// Legacy review rows created by older deployments may still be processing.
+// Retain a bounded grace period before their compatibility cleanup reclaims them.
+const LEGACY_MESSAGE_REVIEW_PROCESSING_LEASE_SECONDS = 30 * 60;
 
-export async function getMessageReviewRequest(db, tokenHash, includeUploads = true) {
-  const row = await db.prepare("SELECT * FROM message_review_requests WHERE token_hash = ?")
-    .bind(tokenHash).first();
-  if (!row || !includeUploads) return row;
-
-  let payload;
-  try { payload = JSON.parse(row.payload_json); } catch { return row; }
-  const uploads = payload?.telegram?.uploads;
-  if (!Array.isArray(uploads) || !uploads.some((upload) => Number.isSafeInteger(upload?.chunk_count))) {
-    return row;
-  }
-
-  const stored = await db.prepare(
-    "SELECT upload_index, chunk_index, content_base64 FROM message_review_upload_chunks WHERE token_hash = ? ORDER BY upload_index, chunk_index",
-  ).bind(tokenHash).all();
-  const grouped = new Map();
-  for (const chunk of stored.results ?? []) {
-    if (!grouped.has(chunk.upload_index)) grouped.set(chunk.upload_index, []);
-    grouped.get(chunk.upload_index)[chunk.chunk_index] = chunk.content_base64;
-  }
-
-  for (const [uploadIndex, upload] of uploads.entries()) {
-    if (!Number.isSafeInteger(upload?.chunk_count)) continue;
-    const parts = grouped.get(uploadIndex) ?? [];
-    const expectedParts = Array.from({ length: upload.chunk_count }, (_item, index) => parts[index]);
-    if (parts.length !== upload.chunk_count ||
-        expectedParts.some((part) => typeof part !== "string" || part.length === 0)) {
-      throw new Error("Stored review upload is incomplete.");
-    }
-    upload.content_base64 = expectedParts.join("");
-  }
-  return { ...row, payload_json: JSON.stringify(payload) };
-}
-
-export async function awaitMessageReviewAdmin(db, tokenHash, feedback, now) {
-  const result = await db.prepare(
-    "UPDATE message_review_requests SET admin_requested_at = ?, feedback = ? WHERE token_hash = ? AND status = 'pending' AND admin_requested_at IS NULL AND expires_at > ?",
-  ).bind(now, feedback || null, tokenHash, now).run();
-  return (result.meta?.changes ?? 0) === 1;
-}
-
-export async function resetMessageReviewAdmin(db, tokenHash) {
-  await db.prepare(
-    "UPDATE message_review_requests SET admin_requested_at = NULL, feedback = NULL WHERE token_hash = ? AND status = 'pending' AND admin_requested_at IS NOT NULL",
-  ).bind(tokenHash).run();
-}
-
-export async function claimMessageReviewRequest(db, tokenHash, now) {
-  const result = await db.prepare(
-    "UPDATE message_review_requests SET status = 'processing', decided_at = ? WHERE token_hash = ? AND status = 'pending' AND admin_requested_at IS NOT NULL AND expires_at > ?",
-  ).bind(now, tokenHash, now).run();
-  return (result.meta?.changes ?? 0) === 1;
-}
-
-export async function finishMessageReviewRequest(db, tokenHash, status, now, options = {}) {
-  const results = await db.batch([
-    db.prepare(
-      "UPDATE message_review_requests SET status = ?, decided_at = ?, feedback = ?, result_json = ? WHERE token_hash = ? AND status IN ('pending', 'processing')",
-    ).bind(status, now, options.feedback ?? null,
-      options.result ? JSON.stringify(options.result) : null, tokenHash),
-    db.prepare(
-      "DELETE FROM message_review_upload_chunks WHERE token_hash = ? AND EXISTS (SELECT 1 FROM message_review_requests WHERE token_hash = ? AND status IN ('approved', 'rejected', 'changes_requested', 'failed', 'expired'))",
-    ).bind(tokenHash, tokenHash),
-  ]);
-  return (results?.[0]?.meta?.changes ?? 0) === 1;
-}
-
-// Approval processing performs bounded D1 work and Telegram requests. Keep
-// a 30-minute stale-processing grace period so scheduled cleanup does not
-// reclaim an ordinary in-flight approval.
-const MESSAGE_REVIEW_PROCESSING_LEASE_SECONDS = 30 * 60;
-
-export async function cleanupExpiredMessageReviewUploads(db, now) {
+// Legacy cleanup only: expire and remove pending review uploads created by older deployments.
+export async function cleanupLegacyMessageReviews(db, now) {
   const results = await db.batch([
     db.prepare(
       "UPDATE message_review_requests SET status = 'expired', decided_at = ? WHERE status = 'pending' AND expires_at <= ?",
@@ -742,7 +667,7 @@ export async function cleanupExpiredMessageReviewUploads(db, now) {
       "UPDATE message_review_requests SET status = 'failed', decided_at = ?, feedback = " +
       "'Approval processing timed out; create a fresh review request.' " +
       "WHERE status = 'processing' AND decided_at IS NOT NULL AND decided_at <= ?",
-    ).bind(now, now - MESSAGE_REVIEW_PROCESSING_LEASE_SECONDS),
+    ).bind(now, now - LEGACY_MESSAGE_REVIEW_PROCESSING_LEASE_SECONDS),
     db.prepare(
       "DELETE FROM message_review_upload_chunks WHERE NOT EXISTS (SELECT 1 FROM message_review_requests r WHERE r.token_hash = message_review_upload_chunks.token_hash) OR EXISTS (SELECT 1 FROM message_review_requests r WHERE r.token_hash = message_review_upload_chunks.token_hash AND r.status IN ('approved', 'rejected', 'changes_requested', 'failed', 'expired'))",
     ),
@@ -819,9 +744,8 @@ export async function cleanupExpired(db, now) {
     ["DELETE FROM telegram_callback_queries WHERE received_at < ?", [now - 86400]],
     ["DELETE FROM telegram_updates WHERE received_at < ?", [now - 2592000]],
     ["DELETE FROM telegram_message_versions WHERE expires_at <= ?", [now]],
-    // Pending requests expire at expires_at. Processing requests are handled
-    // by cleanupExpiredMessageReviewUploads after their 30-minute lease;
-    // never remove an in-flight approval merely because its review URL expired.
+    // Legacy message-review requests and upload chunks are retained only for
+    // backward-compatible cleanup of data left by older deployments.
     ["DELETE FROM message_review_requests WHERE (status = 'pending' AND expires_at <= ?) OR (status IN ('approved', 'rejected', 'changes_requested', 'failed', 'expired') AND decided_at < ?)", [now, now - 86400]],
     ["DELETE FROM message_review_upload_chunks WHERE NOT EXISTS (SELECT 1 FROM message_review_requests r WHERE r.token_hash = message_review_upload_chunks.token_hash)", []],
     ["DELETE FROM telegram_message_edit_locks WHERE expires_at <= ?", [now]],
