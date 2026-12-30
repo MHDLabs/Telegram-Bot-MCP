@@ -86,20 +86,21 @@ export async function deleteTelegramMenuAction(db, id) {
 }
 
 // Fixed-window counter shared by registration and MCP request paths.
-export async function checkRateLimit(db, key, limit, windowSeconds, now) {
+export async function checkRateLimit(db, key, limit, windowSeconds, now, cost = 1) {
+  if (!Number.isSafeInteger(cost) || cost < 1 || cost > limit) return false;
   await db.prepare("DELETE FROM rate_limits WHERE window_start < ?")
     .bind(now - 86400).run();
   const result = await db.prepare(
-    "INSERT INTO rate_limits (key, window_start, count) VALUES (?, ?, 1) " +
+    "INSERT INTO rate_limits (key, window_start, count) VALUES (?, ?, ?) " +
     "ON CONFLICT(key) DO UPDATE SET " +
     "window_start = CASE WHEN rate_limits.window_start + ? <= ? THEN excluded.window_start ELSE rate_limits.window_start END, " +
-    "count = CASE WHEN rate_limits.window_start + ? <= ? THEN 1 ELSE rate_limits.count + 1 END " +
-    "WHERE rate_limits.window_start + ? <= ? OR rate_limits.count < ?",
+    "count = CASE WHEN rate_limits.window_start + ? <= ? THEN excluded.count ELSE rate_limits.count + ? END " +
+    "WHERE rate_limits.window_start + ? <= ? OR rate_limits.count + ? <= ?",
   ).bind(
-    key, now,
+    key, now, cost,
     windowSeconds, now,
-    windowSeconds, now,
-    windowSeconds, now, limit,
+    windowSeconds, now, cost,
+    windowSeconds, now, cost, limit,
   ).run();
   return (result.meta?.changes ?? 0) === 1;
 }

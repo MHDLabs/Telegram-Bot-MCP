@@ -483,21 +483,88 @@ test("get_bot_info and get_webhook_info never expose secrets", async () => {
   assert.match(hook.content[0].text, /has_url/u);
 });
 
-test("send rate limiting allows at most 30 direct API calls per minute", async () => {
+test("send rate limiting is shared per OAuth grant and charges every media-group item", async () => {
   clearRateLimits();
   const env = await testEnv();
   const calls = [];
-  let blocked = 0;
-  for (let i = 0; i < 31; i += 1) {
+  for (let i = 0; i < 20; i += 1) {
     const result = await executeTool("send_message", env, sendAuth, {
       chat_id: "123", text: "hi",
     }, telegramStub(calls));
-    if (result.isError) blocked += 1;
+    assert.equal(result.isError, undefined, result.content?.[0]?.text);
   }
-  assert.equal(blocked, 1);
-  assert.equal(calls.length, 30);
+  const album = await executeTool("send_media_group", env, sendAuth, {
+    chat_id: "123",
+    media: Array.from({ length: 10 }, (_, index) => ({
+      type: "photo", media: "file-" + index,
+    })),
+  }, telegramStub(calls));
+  assert.equal(album.isError, undefined, album.content?.[0]?.text);
+  assert.equal(calls.length, 21);
+
+  const blockedPoll = await executeTool("send_poll", env, sendAuth, {
+    chat_id: "123", question: "Choose?", options: ["A", "B"],
+  }, telegramStub(calls));
+  assert.equal(blockedPoll.isError, true);
+  assert.match(blockedPoll.content[0].text, /rate limit/i);
+  assert.equal(calls.length, 21);
   env.DB.close();
 });
+test("write tools return delivery_status unknown and do not retry after network or HTTP 5xx failures", async () => {
+  clearRateLimits();
+  const env = await testEnv();
+  let networkAttempts = 0;
+  const network = await executeTool("send_message", env, sendAuth, {
+    chat_id: "123", text: "network uncertain",
+  }, async () => {
+    networkAttempts += 1;
+    throw new Error("socket closed");
+  });
+  assert.equal(network.isError, true);
+  const networkResult = JSON.parse(network.content[0].text);
+  assert.equal(networkResult.delivery_status, "unknown");
+  assert.match(networkResult.retry_guidance, /Do not retry automatically/u);
+  assert.equal(networkAttempts, 1);
+
+  let serverAttempts = 0;
+  const serverError = await executeTool("send_message", env, sendAuth, {
+    chat_id: "123", text: "server uncertain",
+  }, async () => {
+    serverAttempts += 1;
+    return new Response(JSON.stringify({
+      ok: false, description: "Internal server error",
+    }), { status: 500, headers: { "content-type": "application/json" } });
+  });
+  assert.equal(serverError.isError, true);
+  assert.equal(JSON.parse(serverError.content[0].text).delivery_status, "unknown");
+  assert.equal(serverAttempts, 1);
+
+  let uploadAttempts = 0;
+  const upload = await executeTool("upload_document", env, sendAuth, {
+    chat_id: "123", filename: "note.txt", content_base64: "SGk=",
+  }, async () => {
+    uploadAttempts += 1;
+    throw new Error("socket closed");
+  });
+  assert.equal(upload.isError, true);
+  assert.equal(JSON.parse(upload.content[0].text).delivery_status, "unknown");
+  assert.equal(uploadAttempts, 1);
+  env.DB.close();
+});
+
+test("write tools report a definitive failed delivery for Telegram 4xx responses", async () => {
+  clearRateLimits();
+  const env = await testEnv();
+  const result = await executeTool("send_message", env, sendAuth, {
+    chat_id: "123", text: "rejected",
+  }, async () => new Response(JSON.stringify({
+    ok: false, description: "Bad Request: chat not found",
+  }), { status: 400, headers: { "content-type": "application/json" } }));
+  assert.equal(result.isError, true);
+  assert.equal(JSON.parse(result.content[0].text).delivery_status, "failed");
+  env.DB.close();
+});
+
 test("arbitrary Telegram methods are not allowlisted", () => {
   assert.equal(isAllowedTelegramMethod("sendMessage"), true);
   assert.equal(isAllowedTelegramMethod("getMe"), true);
@@ -826,7 +893,9 @@ test("send_location and send_poll execute directly with validated Telegram paylo
   assert.equal(poll.isError, undefined, poll.content?.[0]?.text);
   assert.equal(calls[1].method, "sendPoll");
   assert.deepEqual(calls[1].body, {
-    chat_id: "123", question: "Choose?", options: ["A", "B"],
+    chat_id: "123",
+    question: "Choose?",
+    options: [{ text: "A" }, { text: "B" }],
   });
   assert.equal(calls.length, 2);
   env.DB.close();

@@ -106,17 +106,24 @@ user who has not started it.
 
 ## Failure handling
 
+- All `telegram:send` tools share a fixed 60-second limit of 30 weighted units
+  per OAuth grant, regardless of tool name. Each `send_media_group` item
+  consumes one unit; other send-scope tool calls consume one unit.
 - Telegram `429` responses surface `retry_after`; the server does not retry
-  blindly.
+  blindly. A Telegram `4xx` rejection is reported as a definitive
+  `delivery_status: "failed"`.
+- Timeouts, network failures, unreadable successful/5xx responses and HTTP
+  `5xx` responses return `delivery_status: "unknown"`: Telegram may already
+  have accepted the operation. Agents must not retry automatically; inspect
+  the destination before retrying.
 - Telegram API errors are reported without the bot token or tokenized file URL.
 - Validation failures, missing scopes and missing confirmation fail before
   any Telegram call.
 - Successful message sends return the Telegram message ID.
 - Telegram does not provide a general-purpose remote file deletion method.
   `get_file_info` and `download_file` provide metadata and retrieval.
-  `upload_document` stores its bytes temporarily in D1 for the approval
-  window (maximum 20 minutes); bytes are removed when the request reaches a
-  final state, or by the 15-minute expiry sweep for abandoned pending reviews.
+  `upload_document` sends its bytes directly in the Telegram multipart request;
+  upload bytes are not staged in D1 for review.
 
 
 ## Full argument reference
@@ -159,7 +166,7 @@ The runtime tool descriptions include the corresponding operating instructions. 
 | send_sticker | optional chat_id; exactly one sticker/file_id/content_base64; upload filename + content_type; thread/reply/reply_markup | No caption. Upload content_type image/webp, application/x-tgsticker or video/webm; max 8 MiB. |
 | send_media_group | optional chat_id; media array 2-10 of type photo/video/document/audio and reusable media file_id; optional caption max 1024 and parse_mode='HTML' per item; optional message_thread_id/reply_parameters | No URL or upload path; document/audio groups must be homogeneous. |
 | send_location | optional chat_id; latitude -90..90; longitude -180..180; optional thread/reply/reply_markup | Use grounded coordinates only. |
-| send_poll | optional chat_id; question 1-300; 2-10 options of 1-100 each; optional thread/reply/reply_markup | Basic poll schema only. |
+| send_poll | optional chat_id; question 1-300; 2-10 string options of 1-100 each; optional thread/reply/reply_markup | The server converts each string into an `InputPollOption` object with a `text` field. Basic poll schema only. |
 | forward_message | optional destination chat_id; source from_chat_id; positive message_id; optional destination message_thread_id | Keeps forward attribution. |
 | copy_message | optional destination chat_id; source from_chat_id; positive message_id; optional caption max 1024, parse_mode='HTML', message_thread_id | Copies without forward attribution. |
 | answer_callback_query | callback_query_id; optional text max 200; show_alert; cache_time 0-86400 | Acknowledges MCP-namespaced callback; does not execute associated business action. |

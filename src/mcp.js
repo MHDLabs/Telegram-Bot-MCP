@@ -215,7 +215,15 @@ async function performTelegramWrite(env, method, payload, fetchFn, uploads = [],
       ? await telegramUpload(env, method, payload, uploads, fetchFn)
       : await telegramRequest(env, method, payload, fetchFn);
   } catch (error) {
-    return errorResult("Telegram operation failed: " + String(error?.message ?? "unknown error"));
+    const deliveryStatus = error?.deliveryStatus === "unknown" ? "unknown" : "failed";
+    return errorResult(JSON.stringify({
+      ok: false,
+      delivery_status: deliveryStatus,
+      error: String(error?.message ?? "Telegram operation failed."),
+      ...(deliveryStatus === "unknown" ? {
+        retry_guidance: "Do not retry automatically. Telegram may already have accepted the request; inspect the destination before any retry.",
+      } : {}),
+    }));
   }
   const now = nowSeconds();
   try {
@@ -742,7 +750,7 @@ export const TOOL_DEFS = [
   {
     name: "send_poll",
     scope: "telegram:send",
-    description: "Send a poll. If chat_id is omitted, the registered admin private chat is the default. The question is 1-300 characters; provide 2-10 options of 1-100 characters each.",
+    description: "Send a poll. If chat_id is omitted, the registered admin private chat is the default. The question is 1-300 characters; provide 2-10 options of 1-100 characters each. Text options are converted to Telegram InputPollOption objects.",
     inputSchema: z.object({
       chat_id: chatIdSchema.optional(),
       question: z.string().min(1).max(300),
@@ -753,7 +761,9 @@ export const TOOL_DEFS = [
       const destination = await resolveDestinationChatId(env.DB, args.chat_id);
       if (destination.error) return errorResult(destination.error);
       const payload = {
-        chat_id: destination.chatId, question: args.question, options: args.options,
+        chat_id: destination.chatId,
+        question: args.question,
+        options: args.options.map((text) => ({ text })),
         ...Object.fromEntries(["message_thread_id", "reply_parameters", "reply_markup"].filter((key) => args[key] !== undefined).map((key) => [key, args[key]])),
       };
       return performTelegramWrite(env, "sendPoll", payload, fetchFn);
@@ -1176,13 +1186,22 @@ export async function executeTool(name, env, auth, rawArgs, fetchFn = fetch, con
       "Insufficient scope: this tool requires " + def.scope + ".",
     );
   }
-  const limit = def.scope === "telegram:send" ? 30 : 120;
-  if (!env?.DB || !(await checkRateLimit(env.DB, "mcp:" + auth.grantId + ":" + name, limit, 60, nowSeconds()))) {
-    return errorResult("Rate limit exceeded for this tool. Try again later.");
-  }
   const parsed = def.inputSchema.safeParse(rawArgs ?? {});
   if (!parsed.success) {
     return errorResult("Invalid tool arguments: " + parsed.error.issues.map((i) => i.path.join(".") + " " + i.message).join("; "));
+  }
+  const isSendScope = def.scope === "telegram:send";
+  const limit = isSendScope ? 30 : 120;
+  const rateLimitKey = isSendScope
+    ? "mcp:" + auth.grantId + ":telegram:send"
+    : "mcp:" + auth.grantId + ":" + name;
+  const rateLimitCost = isSendScope && name === "send_media_group"
+    ? parsed.data.media.length
+    : 1;
+  if (!env?.DB || !(await checkRateLimit(
+    env.DB, rateLimitKey, limit, 60, nowSeconds(), rateLimitCost,
+  ))) {
+    return errorResult("Rate limit exceeded for this tool or OAuth grant. Wait for the 60-second window to reset.");
   }
   return def.handler(env, auth, parsed.data, fetchFn, context);
 }
@@ -1193,10 +1212,12 @@ export function createMcpServer(env, auth, options = {}) {
     version: env.APP_VERSION ?? "2.1.0",
   });
   const fetchFn = options.fetchFn ?? fetch;
+  const sendScopeGuidance =
+    "Delivery status is returned by the tool. If delivery_status is unknown, Telegram may already have accepted the request: do not retry automatically; inspect the destination before any retry. All telegram:send tools share a limit of 30 weighted units per OAuth grant per 60 seconds; each send_media_group item consumes one unit.";
   for (const def of TOOL_DEFS) {
     server.registerTool(
       def.name,
-      { description: [def.description, TOOL_GUIDANCE[def.name]].filter(Boolean).join("\n\nAgent usage guide:\n"), inputSchema: def.inputSchema },
+      { description: [def.description, TOOL_GUIDANCE[def.name], ...(def.scope === "telegram:send" ? [sendScopeGuidance] : [])].filter(Boolean).join("\n\nAgent usage guide:\n"), inputSchema: def.inputSchema },
       async (args) => executeTool(def.name, env, auth, args, fetchFn, options),
     );
   }

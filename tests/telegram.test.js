@@ -27,6 +27,7 @@ test("Telegram API error descriptions redact the bot token", async () => {
     telegramRequest({ TELEGRAM_BOT_TOKEN: TOKEN }, "sendMessage", {}, stub),
     (error) => {
       assert.match(error.message, /\[redacted\]/u);
+      assert.equal(error.deliveryStatus, "failed");
       assert.equal(error.message.includes(TOKEN), false);
       return true;
     },
@@ -41,6 +42,7 @@ test("Telegram network errors are mapped without exposing request details", asyn
     telegramRequest({ TELEGRAM_BOT_TOKEN: TOKEN }, "sendMessage", {}, stub),
     (error) => {
       assert.match(error.message, /network error/u);
+      assert.equal(error.deliveryStatus, "unknown");
       assert.equal(error.message.includes(TOKEN), false);
       return true;
     },
@@ -61,6 +63,23 @@ test("Telegram 429 responses expose retry_after without retrying", async () => {
     /Retry after 11 seconds/u,
   );
   assert.equal(calls, 1);
+});
+
+test("Telegram HTTP 5xx responses carry an indeterminate delivery status", async () => {
+  await assert.rejects(
+    telegramRequest(
+      { TELEGRAM_BOT_TOKEN: TOKEN },
+      "sendMessage",
+      {},
+      async () => new Response(JSON.stringify({
+        ok: false, description: "Internal server error",
+      }), { status: 500, headers: { "content-type": "application/json" } }),
+    ),
+    (error) => {
+      assert.equal(error.deliveryStatus, "unknown");
+      return true;
+    },
+  );
 });
 
 test("unreadable Telegram responses fail with a generic error", async () => {

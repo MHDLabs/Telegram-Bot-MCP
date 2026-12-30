@@ -20,7 +20,7 @@ The test suite includes coverage for:
 - Private-chat message inspection and group `/id` / `/fileid` reply commands, including photo/document identifiers and HTML escaping.
 - MCP tool schemas, scope checks, confirmation requirements, rate limits, Telegram method allowlisting, media `file_id` aliases, keyboard/reply markup validation, callback query capture/acknowledgement, media albums, file upload/download bounds and caption validation.
 - Observed-contact search, chat/contact/callback-query pagination, webhook update outcome states, namespaced callback payload retention, preservation of configured webhook update types and scheduled retention cleanup.
-- Telegram API request handling, upstream errors, timeouts, rate limits and bot-token redaction.
+- Telegram API request handling, definitive upstream rejections, ambiguous network/timeouts/HTTP 5xx delivery outcomes, shared weighted send-rate limits and bot-token redaction.
 - D1 schema creation, numbered migrations, idempotency, SQL statement handling and persistence.
 - Feature-branch message archive reads, historical media `file_id` lookup, pre-edit version listing, observed/public username resolution, public-channel HTML parsing, pagination, redirect rejection, network/HTTP failure handling and the 1 MiB preview-response bound.
 - Fail-closed D1 deployment validation for missing/ambiguous databases, malformed UUIDs, mismatched configured IDs and missing credentials.
@@ -139,3 +139,9 @@ The owner-reported live matrix of 33 tools applies to the previously deployed `v
 ## Direct-send corrective branch validation
 
 The corrective branch removes the browser message-review HTTP route, review-token creation, admin send-approval callbacks and temporary D1 review uploads. Its focused unit coverage now checks immediate Bot API execution for all outbound tool families, default and explicit destinations, multipart animation/sticker/Rich Message/document uploads, albums, copy/forward, direct edits with `confirm: true`, pre-edit snapshots, legacy-review cleanup, and 404 responses from the removed review routes. Results will be recorded here only after the branch's GitHub Actions workflow completes.
+
+### Direct-send regression additions
+
+- Poll requests keep the simple string-array MCP interface and are serialized as Telegram `InputPollOption` objects.
+- All `telegram:send` tools share one 30-unit-per-minute OAuth-grant bucket; media-group calls consume one unit per item.
+- Direct send/upload errors return machine-readable `delivery_status` values: explicit rejections are `failed`; network, timeout, unreadable response and HTTP 5xx cases are `unknown` and must not be retried automatically.

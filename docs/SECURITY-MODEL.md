@@ -47,6 +47,8 @@ The implemented authorization server includes:
 - Ordinary webhook observation telemetry retains metadata/provenance rather than the raw webhook request body. The active feature branch separately archives selected message content under the bounded retention policy documented below.
 - Telegram API methods, destinations and method-specific payloads are validated.
 - Telegram 429 responses surface `retry_after`; non-idempotent operations are not blindly retried.
+- All `telegram:send` tool calls share a 30-unit/60-second fixed window per OAuth grant; media-group requests consume one unit per item.
+- Direct writes distinguish definitive Telegram rejections (`delivery_status: failed`) from ambiguous network/timeout/HTTP 5xx outcomes (`delivery_status: unknown`); unknown outcomes explicitly prohibit automatic retries.
 - Upload/download sizes are bounded. The current mainline limits document upload to 8 MiB and file download to 4 MiB.
 - Callback query records expire after 24 hours. Only callback data prefixed with `mcp:` and no larger than 64 UTF-8 bytes is retained. Secrets must never be placed in callback data.
 - Bot tokens are redacted from errors/logging paths.

@@ -36,7 +36,8 @@ All outbound send tools and the three supported message-edit tools call Telegram
 1. Confirm the user's explicit intent, exact recipient and full payload before invoking a write tool.
 2. Treat the tool invocation as the actual send/edit action; never call a send tool merely to create a draft or preview.
 3. Report delivery only from the tool's returned Telegram result. If the result says Telegram accepted the operation but archiving failed, do not retry automatically; inspect Telegram first.
-4. Uploaded bytes are sent in the direct multipart request and are not staged in D1 for later approval.
+4. If the tool returns `delivery_status: "unknown"`, Telegram may already have accepted the request. Do not retry automatically; inspect the destination in Telegram and the local archive before deciding whether a manual retry is safe.
+5. Uploaded bytes are sent in the direct multipart request and are not staged in D1 for later approval.
 
 There is no browser preview for message sends. Before invocation, inspect the user's original Rich HTML and media descriptors for validity; do not silently rewrite the requested format. A successful send is determined by the direct Telegram API response, not by an intermediate review state.
 
@@ -121,7 +122,7 @@ delete_message, pin_message and unpin_message are direct mutations guarded by co
 - upload_document sends new document bytes up to 8 MiB. Rich Message media uploads share the 8 MiB cap.
 - download_file returns base64 and is limited to 4 MiB. Use it only when the user explicitly requested the file.
 - get_file_info reads file metadata; never expose hidden download URLs or bot tokens.
-- send_poll exposes only a basic question and 2-10 options. Do not invent quiz/multiple-answer/anonymity/close-time fields.
+- send_poll exposes only a basic question and 2-10 string options. The server converts each option to Telegram's `InputPollOption` object. Do not invent quiz/multiple-answer/anonymity/close-time fields.
 - send_location requires grounded latitude and longitude in valid coordinate ranges.
 
 ## 10. Archives and retention boundaries
@@ -134,7 +135,9 @@ A separate callback telemetry table stores only callback_query records whose dat
 
 - Validation, insufficient OAuth scope and missing confirm errors fail before the relevant Telegram request.
 - Telegram 429 responses expose retry_after. Respect it; do not retry in a tight loop.
-- Telegram API errors are not proof that an external operation succeeded.
+- A `delivery_status: "failed"` result represents an explicit Telegram rejection. Correct the cause before trying again.
+- A `delivery_status: "unknown"` result means the request may have been accepted. Do not retry automatically; inspect the destination first.
+- The server shares 30 weighted send units per 60 seconds across all `telegram:send` tools for one OAuth grant; each item in a media group consumes one unit.
 - If the result is ambiguous, tell the user and inspect state before retrying. Avoid duplicate sends.
 - Do not silently downgrade Rich HTML to regular HTML. Ask before changing the requested format.
 - Do not claim success based only on the creation of a review URL.
