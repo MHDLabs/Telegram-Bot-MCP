@@ -27,8 +27,10 @@ function mockFetch(calls, options = {}) {
   const {
     existing = false, sha = SHA, manifest404 = false, badRedirect = false,
     versions404Once = false,
-    boundDatabaseId = "existing-db", boundDatabaseName = "telegram-bot-mcp",
-    namedDatabaseId = boundDatabaseId, namedDatabaseName = "telegram-bot-mcp",
+    boundDatabaseId = existing ? "existing-db" : null,
+    boundDatabaseName = existing ? "telegram-bot-mcp" : null,
+    namedDatabaseId = boundDatabaseId,
+    namedDatabaseName = boundDatabaseName,
     existingSchedules = [], otherWorkers = [], otherWorkerDatabaseIds = [],
     migrationPending = 0, migrationSchema = 12,
     scriptSearchMissingPagination = false,
