@@ -14,12 +14,9 @@ arguments. Without it, the call fails and nothing is sent or changed.
 | Tool | Bot API / source | Description |
 | --- | --- | --- |
 | `get_bot_info` | `getMe` | Bot identity. |
+| `get_admin_info` | D1 | Registered admin identity and default private destination. |
 | `get_webhook_info` | `getWebhookInfo` | Webhook status without exposing the URL or secret. |
 | `get_chat_info` | `getChat` | Chat metadata for a numeric chat ID. |
-| `list_archived_messages` | D1 | Paginated messages observed in one numeric chat during the 30-day local retention window. |
-| `get_archived_message` | D1 | Read one archived message and its stored content metadata. |
-| `find_archived_message_by_file_id` | D1 | Find the latest archived message whose retained history referenced a reusable Telegram media `file_id`, including earlier revisions. |
-| `list_archived_message_versions` | D1 | List retained pre-edit snapshots for one archived message. |
 | `resolve_username_to_id` | Telegram `getChat` + D1 | Resolve public channel/supergroup usernames or exact previously observed usernames. |
 | `list_public_channel_posts` | Public `t.me/s` preview | Read recent public channel post previews without bot membership. |
 | `get_chat_member_count` | `getChatMemberCount` | Chat member count. |
@@ -28,6 +25,17 @@ arguments. Without it, the call fails and nothing is sent or changed.
 | `list_observed_callback_queries` | D1 | Unacknowledged MCP-namespaced callback IDs/data from the last 24 hours. |
 | `get_file_info` | `getFile` | File metadata without exposing the tokenized download URL or server path. |
 | `download_file` | `getFile` + file endpoint | Returns base64 content for files up to 4 MiB. The bot token and download URL are never returned. |
+
+## Archive tools — scope `telegram:archive`
+
+| Tool | Source | Description |
+| --- | --- | --- |
+| `list_archived_messages` | D1 | Paginated messages observed in one numeric chat during the 30-day local retention window. |
+| `get_archived_message` | D1 | Read one archived message and its stored content metadata. |
+| `find_archived_message_by_file_id` | D1 | Find the latest archived message whose retained history referenced a reusable Telegram media `file_id`, including earlier revisions. |
+| `list_archived_message_versions` | D1 | List retained pre-edit snapshots for one archived message. |
+
+Existing OAuth grants do not include `telegram:archive`. A client must reconnect and approve it before reading archive content.
 
 ## Send tools — scope `telegram:send`
 
@@ -138,10 +146,6 @@ The runtime tool descriptions include the corresponding operating instructions. 
 | get_admin_info | None | Registered Telegram admin user_id/chat_id and default private destination; read-only. |
 | get_webhook_info | None | Safe webhook status, pending count and last error metadata; never exposes webhook URL/secret. |
 | get_chat_info | chat_id: numeric ID or public @username | getChat metadata. Does not resolve arbitrary private user usernames. |
-| list_archived_messages | chat_id required; limit 1-100 default 50; offset 0-10000 default 0 | Chat-scoped archive page with has_more and next_offset. 30-day local coverage only. |
-| get_archived_message | chat_id numeric; message_id positive integer | One archived message with selected text/caption/media/reply_markup metadata. |
-| find_archived_message_by_file_id | file_id required | Finds latest archived message state whose retained history referenced that reusable file_id. |
-| list_archived_message_versions | chat_id; positive message_id; limit 1-50 default 20 | Retained pre-edit snapshots for 30 days. |
 | resolve_username_to_id | username 5-32 alphanumeric/underscore, optional @ | Public channel/supergroup resolution or exact observed username match; not arbitrary private users. |
 | list_public_channel_posts | channel_username without @; limit 1-20 default 10; optional before_message_id | Public t.me/s HTML preview only; returns available post text/metadata and links. |
 | get_chat_member_count | numeric chat_id | Current member count only. |
@@ -150,6 +154,17 @@ The runtime tool descriptions include the corresponding operating instructions. 
 | list_observed_callback_queries | limit 1-100 default 50; offset 0-10000 default 0 | Unacknowledged callback IDs/data only for callback_data beginning mcp:, retained up to 24 hours. |
 | get_file_info | reusable file_id | getFile metadata; no tokenized download URL/path. |
 | download_file | reusable file_id | Base64 bytes up to 4 MiB; do not expose unless requested. |
+
+### Archive tools
+
+| Tool | Arguments | Behavior / output |
+|---|---|---|
+| list_archived_messages | chat_id required; limit 1-100 default 50; offset 0-10000 default 0 | Chat-scoped archive page with has_more and next_offset. 30-day local coverage only. |
+| get_archived_message | chat_id numeric; message_id positive integer | One archived message with selected text/caption/media/reply_markup metadata. |
+| find_archived_message_by_file_id | file_id required | Finds latest archived message state whose retained history referenced that reusable file_id. |
+| list_archived_message_versions | chat_id; positive message_id; limit 1-50 default 20 | Retained pre-edit snapshots for 30 days. |
+
+All four archive tools require telegram:archive. Existing OAuth grants must be renewed with that scope approved before these calls can succeed.
 
 ### Send tools
 
