@@ -32,6 +32,7 @@ function mockFetch(calls, options = {}) {
     namedDatabaseId = boundDatabaseId,
     namedDatabaseName = boundDatabaseName,
     existingSchedules = [], otherWorkers = [], otherWorkerDatabaseIds = [],
+    extraScriptEntries = [],
     migrationPending = 0, migrationSchema = 12,
     scriptSearchMissingPagination = false,
     databaseDeleteFailOnce = false,
@@ -89,8 +90,9 @@ function mockFetch(calls, options = {}) {
     if (/\/accounts\/b{32}$/u.test(u)) return cf({ id: "b".repeat(32), name: "Owner" });
     if (u.includes("/workers/scripts-search")) {
       const scripts = [
-        ...(existing && !workerDeleted ? [{ script_name: CONFIG.workerName }] : []),
-        ...otherWorkers.map((script_name) => ({ script_name })),
+        ...(existing && !workerDeleted ? [{ script_name: CONFIG.workerName, environment_name: "production", environment_is_default: true }] : []),
+        ...otherWorkers.map((script_name) => ({ script_name, environment_name: "production", environment_is_default: true })),
+        ...extraScriptEntries,
       ];
       const body = {
         success: true,
@@ -580,6 +582,45 @@ test("Delete retry treats an already-removed D1 as completed", async () => {
   assert.equal(deletion.body.ok, true, JSON.stringify(deletion.body));
   assert.equal(deletion.body.result.deletedWorker, false);
   assert.equal(deletion.body.result.deletedDatabase, false);
+  assert.equal(calls.some((call) => call.method === "DELETE"), false);
+});
+
+test("D1 reuse/delete fails closed when Cloudflare lists a non-default Worker environment", async () => {
+  const calls = [];
+  const fetchFn = mockFetch(calls, {
+    existing: true,
+    extraScriptEntries: [{
+      script_name: "another-worker",
+      service_name: "another-worker",
+      environment_name: "staging",
+      environment_is_default: false,
+    }],
+  });
+  const validation = await step(fetchFn, "validate");
+  const deletion = await step(fetchFn, "delete", { state: validation.body.state });
+  assert.equal(deletion.body.ok, false);
+  assert.equal(deletion.body.error.code, "database_reference_check");
+  assert.match(deletion.body.error.message, /non-default Worker environment/u);
+  assert.equal(calls.some((call) => call.method === "DELETE"), false);
+  assert.equal(calls.some((call) =>
+    call.url.endsWith("/workers/scripts/another-worker/settings")), false);
+});
+
+test("D1 deletion also fails closed for a non-default environment of the target script", async () => {
+  const calls = [];
+  const fetchFn = mockFetch(calls, {
+    existing: true,
+    extraScriptEntries: [{
+      script_name: CONFIG.workerName,
+      service_name: CONFIG.workerName,
+      environment_name: "staging",
+      environment_is_default: false,
+    }],
+  });
+  const validation = await step(fetchFn, "validate");
+  const deletion = await step(fetchFn, "delete", { state: validation.body.state });
+  assert.equal(deletion.body.ok, false);
+  assert.equal(deletion.body.error.code, "database_reference_check");
   assert.equal(calls.some((call) => call.method === "DELETE"), false);
 });
 

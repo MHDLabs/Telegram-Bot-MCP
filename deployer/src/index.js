@@ -901,6 +901,21 @@ async function findOtherWorkersUsingDatabase(ctx, databaseId) {
     }
   }
 
+  // The legacy script-settings endpoint only exposes the default script
+  // settings. Cloudflare lists non-default environments separately; until
+  // their bindings can be verified through a supported endpoint, refuse the
+  // operation rather than risk deleting/reusing a D1 attached to staging.
+  const hasUninspectableEnvironment = scripts.some((script) =>
+    script?.environment_is_default === false ||
+    (typeof script?.environment_name === "string" &&
+      script.environment_name.length > 0 &&
+      script.environment_name !== "production"));
+  if (hasUninspectableEnvironment) {
+    throw new StepError("database_reference_check",
+      "Cloudflare reports a non-default Worker environment whose D1 bindings cannot be verified safely. " +
+      "No resources were changed.", 409);
+  }
+
   const names = [...new Set(scripts
     .map((script) => script?.script_name)
     .filter((name) => typeof name === "string" && name.length > 0 &&
