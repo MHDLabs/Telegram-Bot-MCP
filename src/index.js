@@ -1,6 +1,7 @@
 import { createMcpHandler } from "agents/mcp/server";
 import { createMcpServer } from "./mcp.js";
 import { applyMigrations, nowSeconds, requireDb, SCHEMA_VERSION } from "./db.js";
+import { sha256Hex, timingSafeEqual } from "./crypto.js";
 import {
   canonicalResource,
   errorResponse,
@@ -139,6 +140,55 @@ export default {
         app_version: env.APP_VERSION ?? "unversioned",
         schema: SCHEMA_VERSION,
       });
+    }
+
+    // Installer-only verification. The existing webhook secret authenticates
+    // the request; the endpoint applies pending migrations and then checks the
+    // actual D1 migration registry rather than trusting the source constant.
+    if (pathname === "/internal/verify-installation") {
+      if (request.method !== "POST") return methodNotAllowed(["POST"]);
+      const expected = env.TELEGRAM_WEBHOOK_SECRET ?? "";
+      const supplied = request.headers.get("x-telegram-setup-secret") ?? "";
+      if (!expected || !supplied ||
+          !timingSafeEqual(await sha256Hex(supplied), await sha256Hex(expected))) {
+        return errorResponse("unauthorized", 401, "Invalid setup secret.");
+      }
+      const db = requireDb(env);
+      if (!db) return errorResponse("server_error", 503, "Database is not configured.");
+      try {
+        await applyMigrations(db);
+        const rows = await db.prepare(
+          "SELECT version FROM _migrations ORDER BY version",
+        ).all();
+        const appliedVersions = (rows.results ?? [])
+          .map((row) => Number(row.version))
+          .filter((version) => Number.isInteger(version));
+        const expectedVersions = Array.from(
+          { length: SCHEMA_VERSION }, (_, index) => index + 1,
+        );
+        const missingVersions = expectedVersions.filter(
+          (version) => !appliedVersions.includes(version),
+        );
+        const unexpectedVersions = appliedVersions.filter(
+          (version) => !expectedVersions.includes(version),
+        );
+        const ok = missingVersions.length === 0 &&
+          unexpectedVersions.length === 0;
+        return jsonResponse({
+          ok,
+          schema: SCHEMA_VERSION,
+          applied: appliedVersions.length,
+          pending: missingVersions.length,
+          ...(ok ? {} : {
+            missing_versions: missingVersions,
+            unexpected_versions: unexpectedVersions,
+          }),
+        }, ok ? 200 : 409);
+      } catch {
+        return errorResponse(
+          "server_error", 503, "Could not apply or verify D1 migrations.",
+        );
+      }
     }
 
     // The browser root is informational only. All administration lives in Telegram.

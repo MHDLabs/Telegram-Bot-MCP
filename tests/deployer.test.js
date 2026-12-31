@@ -23,25 +23,35 @@ const CONFIG = {
   autoUpdate: true,
 };
 
-function mockFetch(calls, { existing = false, sha = SHA, manifest404 = false, badRedirect = false, versions404Once = false } = {}) {
+function mockFetch(calls, options = {}) {
+  const {
+    existing = false, sha = SHA, manifest404 = false, badRedirect = false,
+    versions404Once = false,
+    boundDatabaseId = "existing-db", boundDatabaseName = "telegram-bot-mcp",
+    namedDatabaseId = boundDatabaseId, namedDatabaseName = "telegram-bot-mcp",
+    existingSchedules = [], otherWorkers = [], otherWorkerDatabaseIds = [],
+    migrationPending = 0, migrationSchema = 12,
+    scriptSearchMissingPagination = false,
+    databaseDeleteFailOnce = false,
+  } = options;
   let versions404Pending = versions404Once;
+  let databaseDeleted = Boolean(options.databaseAlreadyMissing);
+  let databaseDeleteFailed = false;
+  let workerDeleted = false;
+
   return async (url, init = {}) => {
-    const u = String(url);
-    const method = init.method ?? "GET";
+    const u = String(url), method = init.method ?? "GET";
     calls.push({ url: u, method, init });
     const json = (body, status = 200) => new Response(JSON.stringify(body), {
       status, headers: { "content-type": "application/json" },
     });
     const cf = (result, status = 200) => json({ success: status < 400, result }, status);
+
     if (u.endsWith("/releases/latest")) {
       if (badRedirect) return new Response("nope", { status: 403 });
-      // Redirects are followed: final response.url is the tag page.
-      return finalUrlResponse(
-        "https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v2.3.0");
+      return finalUrlResponse("https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v2.3.0");
     }
-    if (u.endsWith("/worker.js.sha256")) {
-      return new Response(sha + "  worker.js\n", { status: 200 });
-    }
+    if (u.endsWith("/worker.js.sha256")) return new Response(sha + "  worker.js\n");
     if (u.endsWith("/manifest.json")) {
       if (manifest404) return new Response("not found", { status: 404 });
       return json({
@@ -52,66 +62,105 @@ function mockFetch(calls, { existing = false, sha = SHA, manifest404 = false, ba
         worker: { file: "worker.js", sha256: sha, size: BUNDLE.byteLength },
       });
     }
-    if (u.endsWith("/worker.js")) return new Response(BUNDLE, { status: 200 });
+    if (u.endsWith("/worker.js")) return new Response(BUNDLE);
+
     if (new URL(u).hostname === "api.telegram.org") {
       const tgMethod = u.split("/").pop();
-      if (tgMethod === "getMe") {
-        return json({ ok: true, result: { id: 123456789, username: "mcp_bot" } });
-      }
+      if (tgMethod === "getMe") return json({ ok: true, result: { id: 123456789, username: "mcp_bot" } });
       if (tgMethod === "setWebhook") return json({ ok: true, result: true });
-      if (tgMethod === "getWebhookInfo") {
-        return json({ ok: true, result: {
-          url: "https://telegram-bot-mcp.example.workers.dev/webhook/telegram",
-          pending_update_count: 0,
-        } });
-      }
+      if (tgMethod === "getWebhookInfo") return json({ ok: true, result: {
+        url: "https://telegram-bot-mcp.example.workers.dev/webhook/telegram",
+        pending_update_count: 0,
+      } });
     }
-    if (u.endsWith("/health")) {
-      return json({ ok: true, service: "telegram-bot-mcp",
-        version: "2.3.0", app_version: "2.3.0", schema: 12 });
-    }
-    // Cloudflare
+    if (u.endsWith("/health")) return json({
+      ok: true, service: "telegram-bot-mcp", version: "2.3.0",
+      app_version: "2.3.0", schema: 12,
+    });
+    if (u.endsWith("/internal/verify-installation")) return json({
+      ok: migrationPending === 0,
+      schema: migrationSchema,
+      applied: migrationSchema - migrationPending,
+      pending: migrationPending,
+    }, migrationPending === 0 ? 200 : 409);
+
     if (/\/accounts\/b{32}$/u.test(u)) return cf({ id: "b".repeat(32), name: "Owner" });
+    if (u.includes("/workers/scripts-search")) {
+      const scripts = [
+        ...(existing && !workerDeleted ? [{ script_name: CONFIG.workerName }] : []),
+        ...otherWorkers.map((script_name) => ({ script_name })),
+      ];
+      const body = {
+        success: true,
+        result: scripts,
+        result_info: {
+          page: 1, per_page: 100, total_pages: 1, total_count: scripts.length,
+        },
+      };
+      if (scriptSearchMissingPagination) delete body.result_info;
+      return json(body);
+    }
     if (u.includes("/d1/database?")) {
-      return cf(existing ? [{ uuid: "existing-db", name: "telegram-bot-mcp" }] : []);
+      return cf(!databaseDeleted && namedDatabaseId
+        ? [{ uuid: namedDatabaseId, name: namedDatabaseName }] : []);
     }
     if (u.endsWith("/d1/database") && method === "POST") {
       return cf({ uuid: "new-db", name: "telegram-bot-mcp" });
     }
-    if (u.endsWith("/settings")) {
-      if (!existing) {
-        return json({ success: false, errors: [{ message: "not found" }] }, 404);
-      }
-      return cf({ bindings: [
-        { type: "d1", name: "DB", id: "existing-db" },
-        { type: "secret_text", name: "TELEGRAM_BOT_TOKEN" },
-        { type: "plain_text", name: "APP_VERSION", text: "2.1.0" },
-      ] });
+    if (u.includes("/d1/database/") && method === "GET") {
+      const id = decodeURIComponent(u.split("/d1/database/").pop());
+      if (id === boundDatabaseId && !databaseDeleted) return cf({ uuid: boundDatabaseId, name: boundDatabaseName });
+      if (id === namedDatabaseId && !databaseDeleted) return cf({ uuid: namedDatabaseId, name: namedDatabaseName });
+      return json({ success: false, errors: [{ message: "database not found" }] }, 404);
     }
+    if (u.endsWith("/settings")) {
+      const match = /\/workers\/scripts\/([^/]+)\/settings$/u.exec(new URL(u).pathname);
+      const name = match ? decodeURIComponent(match[1]) : "";
+      if (name === CONFIG.workerName) {
+        if (!existing || workerDeleted) return json({ success: false, errors: [{ message: "not found" }] }, 404);
+        return cf({ bindings: [
+          { type: "d1", name: "DB", id: boundDatabaseId },
+          { type: "secret_text", name: "TELEGRAM_BOT_TOKEN" },
+          { type: "plain_text", name: "APP_VERSION", text: "2.1.0" },
+        ] });
+      }
+      const otherIndex = otherWorkers.indexOf(name);
+      if (otherIndex >= 0) {
+        const otherId = otherWorkerDatabaseIds[otherIndex];
+        return cf({ bindings: otherId ? [{ type: "d1", name: "DB", id: otherId }] : [] });
+      }
+      return json({ success: false, errors: [{ message: "not found" }] }, 404);
+    }
+
     if (u.endsWith("/versions")) {
       if (versions404Pending) {
         versions404Pending = false;
-        return json({ success: false, errors: [{ message:
-          "This Worker does not exist on your account." }] }, 404);
+        return json({ success: false, errors: [{ message: "This Worker does not exist on your account." }] }, 404);
       }
       return cf({ id: "version-1" });
     }
-    if (method === "PUT" && u.endsWith("/workers/scripts/telegram-bot-mcp")) {
-      return cf({ id: "script-1" });
-    }
+    if (method === "PUT" && u.endsWith("/workers/scripts/telegram-bot-mcp")) return cf({ id: "script-1" });
     if (method === "DELETE" && u.endsWith("/workers/scripts/telegram-bot-mcp")) {
-      return existing ? cf({}) :
-        json({ success: false, errors: [{ message: "not found" }] }, 404);
+      if (!existing || workerDeleted) return json({ success: false, errors: [{ message: "not found" }] }, 404);
+      workerDeleted = true;
+      return cf({});
     }
-    if (method === "DELETE" && u.includes("/d1/database/")) {
-      return existing ? cf({}) :
-        json({ success: false, errors: [{ message: "not found" }] }, 404);
+    if (u.includes("/d1/database/") && method === "DELETE") {
+      if (databaseDeleteFailOnce && !databaseDeleteFailed) {
+        databaseDeleteFailed = true;
+        return json({ success: false, errors: [{ message: "temporary delete failure" }] }, 500);
+      }
+      databaseDeleted = true;
+      return cf({});
     }
     if (u.endsWith("/deployments")) return cf({ id: "deployment-1" });
     if (u.endsWith("/subdomain") && method === "POST") return cf({ enabled: true });
     if (u.endsWith("/workers/subdomain")) return cf({ subdomain: "example" });
     if (u.endsWith("/secrets")) return cf({ name: JSON.parse(init.body).name });
-    if (u.endsWith("/schedules")) return cf([]);
+    if (u.endsWith("/schedules")) {
+      if (method === "GET") return cf({ schedules: existingSchedules.map((cron) => ({ cron })) });
+      if (method === "PUT") return cf({ schedules: JSON.parse(init.body) });
+    }
     return json({ success: false, errors: [{ message: "unexpected " + u }] }, 404);
   };
 }
@@ -130,7 +179,9 @@ test("health, release and CORS preflight", async () => {
   const fetchFn = mockFetch(calls);
   const health = await handleRequest(
     new Request("https://deployer.example/health"), {}, fetchFn);
-  assert.equal((await health.json()).service, "telegram-bot-mcp-deployer");
+  const healthBody = await health.json();
+  assert.equal(healthBody.service, "telegram-bot-mcp-deployer");
+  assert.equal(healthBody.version, "2.3.1");
   assert.equal(health.headers.get("access-control-allow-origin"), "*");
 
   const preflight = await handleRequest(new Request("https://deployer.example/api/step", {
@@ -247,8 +298,12 @@ test("full install step sequence with mocked upstreams", async () => {
   ]);
   assert.deepEqual(results.cron.crons,
     ["*/15 * * * *", "17 3 * * *", "23 */6 * * *"]);
+  assert.deepEqual(results.cron.preservedCustomCrons, []);
   assert.equal(results.verify.health.appVersion, "2.3.0");
   assert.equal(results.verify.webhook.matches, true);
+  assert.deepEqual(results.verify.database, {
+    verified: true, schema: 12, applied: 12, pending: 0,
+  });
 
   const versionCall = calls.find((c) => c.url.endsWith("/versions"));
   const metadata = JSON.parse(await versionCall.init.body.get("metadata").text());
@@ -258,7 +313,7 @@ test("full install step sequence with mocked upstreams", async () => {
   assert.equal(byName.AUTO_UPDATE.text, "1");
   assert.equal(byName.TELEGRAM_ADMIN_ID.text, "424242");
 
-  const schedules = calls.find((c) => c.url.endsWith("/schedules"));
+  const schedules = calls.find((c) => c.url.endsWith("/schedules") && c.method === "PUT");
   assert.deepEqual(JSON.parse(schedules.init.body), [
     { cron: "*/15 * * * *" }, { cron: "17 3 * * *" }, { cron: "23 */6 * * *" },
   ]);
@@ -379,7 +434,8 @@ test("validate detects existing Worker and database for the warning flow", async
   assert.equal(body.ok, true);
   assert.equal(body.result.existingWorker.name, "telegram-bot-mcp");
   assert.deepEqual(body.result.existingDatabase,
-    { name: "telegram-bot-mcp", databaseId: "existing-db" });
+    { name: "telegram-bot-mcp", databaseId: "existing-db",
+      bindingName: "DB", boundToWorker: true });
   assert.equal(body.state.databaseId, "existing-db");
 });
 
@@ -410,6 +466,7 @@ test("force install overwrites existing Worker, reuses D1, sets secrets", async 
   }
   assert.equal(results.database.databaseId, "existing-db");
   assert.equal(results.database.reused, true);
+  assert.equal(results.database.boundToWorker, true);
   assert.deepEqual(results.secrets.secretsSet, [
     "TELEGRAM_BOT_TOKEN", "TELEGRAM_WEBHOOK_SECRET",
     "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID",
@@ -423,6 +480,153 @@ test("force install overwrites existing Worker, reuses D1, sets secrets", async 
   assert.deepEqual(byName.DB, { type: "d1", name: "DB", id: "existing-db" });
   assert.deepEqual(byName.TELEGRAM_BOT_TOKEN,
     { type: "inherit", name: "TELEGRAM_BOT_TOKEN" });
+});
+
+test("Force Deploy reuses the D1 actually bound to the Worker, not a same-name decoy", async () => {
+  const calls = [];
+  const fetchFn = mockFetch(calls, {
+    existing: true,
+    boundDatabaseId: "bound-db",
+    boundDatabaseName: "existing-production-data",
+    namedDatabaseId: "decoy-db",
+    namedDatabaseName: "telegram-bot-mcp",
+  });
+  const validation = await step(fetchFn, "validate");
+  assert.equal(validation.body.ok, true);
+  assert.deepEqual(validation.body.result.existingDatabase, {
+    name: "existing-production-data", databaseId: "bound-db",
+    bindingName: "DB", boundToWorker: true,
+  });
+  assert.deepEqual(validation.body.result.databaseNameConflict, {
+    name: "telegram-bot-mcp", databaseId: "decoy-db",
+  });
+  const database = await step(fetchFn, "database", { state: validation.body.state });
+  assert.equal(database.body.result.databaseId, "bound-db");
+  assert.equal(database.body.result.databaseName, "existing-production-data");
+  assert.equal(database.body.result.boundToWorker, true);
+  assert.equal(calls.some((call) => call.method === "POST" && call.url.endsWith("/d1/database")), false);
+  const deployed = await step(fetchFn, "deploy", { state: database.body.state });
+  assert.equal(deployed.body.ok, true, JSON.stringify(deployed.body));
+  const versionCall = calls.find((call) => call.url.endsWith("/versions"));
+  const metadata = JSON.parse(await versionCall.init.body.get("metadata").text());
+  assert.deepEqual(metadata.bindings.find((binding) => binding.name === "DB"),
+    { type: "d1", name: "DB", id: "bound-db" });
+  const deletion = await step(fetchFn, "delete", { state: database.body.state });
+  assert.equal(deletion.body.ok, false);
+  assert.equal(deletion.body.error.code, "delete_database_mismatch");
+  assert.equal(calls.some((call) => call.method === "DELETE"), false);
+});
+
+test("Cron update preserves custom schedules and adds only missing project schedules", async () => {
+  const calls = [];
+  const fetchFn = mockFetch(calls, {
+    existingSchedules: ["0 12 * * *", "17 3 * * *", "5 4 * * 1"],
+  });
+  const { body } = await step(fetchFn, "cron");
+  assert.equal(body.ok, true);
+  assert.deepEqual(body.result.crons, [
+    "0 12 * * *", "17 3 * * *", "5 4 * * 1",
+    "*/15 * * * *", "23 */6 * * *",
+  ]);
+  assert.deepEqual(body.result.addedCrons, ["*/15 * * * *", "23 */6 * * *"]);
+  assert.deepEqual(body.result.preservedCustomCrons, ["0 12 * * *", "5 4 * * 1"]);
+  const getIndex = calls.findIndex((call) => call.url.endsWith("/schedules") && call.method === "GET");
+  const putIndex = calls.findIndex((call) => call.url.endsWith("/schedules") && call.method === "PUT");
+  assert.ok(getIndex >= 0 && putIndex > getIndex);
+});
+
+test("Delete refuses to remove a D1 database shared by another Worker", async () => {
+  const calls = [];
+  const fetchFn = mockFetch(calls, {
+    existing: true,
+    otherWorkers: ["another-worker"],
+    otherWorkerDatabaseIds: ["existing-db"],
+  });
+  const validation = await step(fetchFn, "validate");
+  const deletion = await step(fetchFn, "delete", { state: validation.body.state });
+  assert.equal(deletion.body.ok, false);
+  assert.equal(deletion.body.error.code, "database_in_use");
+  assert.equal(calls.some((call) => call.method === "DELETE"), false);
+});
+
+test("Delete can safely retry after the Worker was removed but D1 deletion failed", async () => {
+  const calls = [];
+  const fetchFn = mockFetch(calls, { existing: true, databaseDeleteFailOnce: true });
+  const validation = await step(fetchFn, "validate");
+  const first = await step(fetchFn, "delete", { state: validation.body.state });
+  assert.equal(first.body.ok, false);
+  assert.equal(first.body.error.code, "cloudflare");
+  const retry = await step(fetchFn, "delete", { state: validation.body.state });
+  assert.equal(retry.body.ok, true, JSON.stringify(retry.body));
+  assert.equal(retry.body.result.deletedWorker, false);
+  assert.equal(retry.body.result.deletedDatabase, true);
+});
+
+test("Delete retry treats an already-removed D1 as completed", async () => {
+  const calls = [];
+  const fetchFn = mockFetch(calls, {
+    existing: false,
+    databaseAlreadyMissing: true,
+    boundDatabaseId: "removed-db",
+    boundDatabaseName: "former-db",
+    namedDatabaseId: "removed-db",
+    namedDatabaseName: "former-db",
+  });
+  const deletion = await step(fetchFn, "delete", {
+    state: { databaseId: "removed-db", databaseName: "former-db" },
+  });
+  assert.equal(deletion.body.ok, true, JSON.stringify(deletion.body));
+  assert.equal(deletion.body.result.deletedWorker, false);
+  assert.equal(deletion.body.result.deletedDatabase, false);
+  assert.equal(calls.some((call) => call.method === "DELETE"), false);
+});
+
+test("Delete fails closed when Worker search pagination metadata is missing", async () => {
+  const calls = [];
+  const fetchFn = mockFetch(calls, {
+    existing: true,
+    scriptSearchMissingPagination: true,
+  });
+  const validation = await step(fetchFn, "validate");
+  const deletion = await step(fetchFn, "delete", { state: validation.body.state });
+  assert.equal(deletion.body.ok, false);
+  assert.equal(deletion.body.error.code, "database_reference_check");
+  assert.equal(calls.some((call) => call.method === "DELETE"), false);
+});
+
+test("Existing Worker without a D1 binding cannot silently attach a same-name D1", async () => {
+  const fetchFn = async (url) => {
+    const u = String(url);
+    if (new URL(u).hostname === "api.telegram.org") {
+      return new Response(JSON.stringify({ ok: true, result: { id: 123456789, username: "mcp_bot" } }));
+    }
+    if (u.includes("/accounts/") && !u.includes("/workers/") && !u.includes("/d1/")) {
+      return new Response(JSON.stringify({ success: true, result: { name: "Owner" } }));
+    }
+    if (u.endsWith("/settings")) {
+      return new Response(JSON.stringify({ success: true, result: { bindings: [] } }));
+    }
+    if (u.includes("/d1/database?")) {
+      return new Response(JSON.stringify({ success: true, result: [
+        { uuid: "orphan-db", name: "telegram-bot-mcp" },
+      ] }));
+    }
+    return new Response(JSON.stringify({ success: false, errors: [{ message: "unexpected" }] }), { status: 404 });
+  };
+  const validation = await step(fetchFn, "validate");
+  assert.equal(validation.body.ok, true);
+  const database = await step(fetchFn, "database", { state: validation.body.state });
+  assert.equal(database.body.ok, false);
+  assert.equal(database.body.error.code, "existing_worker_database_binding_missing");
+});
+
+test("Installer verify rejects an incomplete live D1 migration registry", async () => {
+  const fetchFn = mockFetch([], { migrationPending: 1 });
+  const verified = await step(fetchFn, "verify", {
+    state: { workerUrl: "https://telegram-bot-mcp.example.workers.dev" },
+  });
+  assert.equal(verified.body.ok, false);
+  assert.equal(verified.body.error.code, "verify_database");
 });
 
 test("delete step removes Worker and D1, tolerating 404s", async () => {
