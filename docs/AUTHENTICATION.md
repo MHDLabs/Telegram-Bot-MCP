@@ -13,7 +13,7 @@ The initial first-`/start` registration is a bootstrap mechanism, not a complete
 ## Approval flow
 
 1. An MCP client opens `/oauth/authorize`.
-2. The Worker validates the OAuth parameters and sends the app name, requested scopes and redirect target to the registered admin chat.
+2. The Worker validates the OAuth parameters and sends the app name, human-readable requested-scope descriptions and redirect target to the registered admin chat.
 3. The browser shows a small waiting page.
 4. When the owner taps **Approve** or **Deny**, the Worker immediately acknowledges the inline-button callback.
 5. The Worker completes the consent decision and updates the Telegram message. On approval, it creates the authorization code and the browser automatically redirects to the client's registered callback. On denial, the client receives `access_denied`.
@@ -30,5 +30,6 @@ The admin identity is stored in the `telegram_admin` D1 row. This is a one-admin
 
 - Every administrative callback must verify both the registered Telegram chat and user identity.
 - OAuth approval is owner-controlled; MCP clients cannot approve themselves or silently expand their scopes.
+- The four archive-content tools require `telegram:archive`, separate from `telegram:read`. Existing clients must reconnect and request explicit owner approval for that scope.
 - Admin actions do not bypass tool validation, scope checks or explicit confirmation.
 - Never expose the bot token, webhook secret, OAuth tokens or authorization codes in menu text or audit records.
