@@ -236,7 +236,6 @@
 
   $("generateSecretBtn").addEventListener("click", function () {
     $("webhookSecret").value = generateSecret();
-    $("webhookSecret").type = "text";
     generatedSecret = true;
   });
   $("copySecretBtn").addEventListener("click", function () {

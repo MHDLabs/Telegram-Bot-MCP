@@ -123,6 +123,10 @@ test("validation rejects bad config without echoing secrets", async () => {
   assert.ok(validateConfig({ ...CONFIG, workerName: "Bad_Name" }, "install").length);
   assert.ok(validateConfig({ ...CONFIG, cloudflareAccountId: "xyz" }, "install").length);
   assert.equal(validateConfig(CONFIG, "install").length, 0);
+  // Webhook secret is optional at validate time (installer generates it
+  // before installing); a malformed provided value is still rejected.
+  assert.equal(validateConfig({ ...CONFIG, webhookSecret: "" }, "install").length, 0);
+  assert.ok(validateConfig({ ...CONFIG, webhookSecret: "bad secret!" }, "install").length);
   assert.equal(validateConfig(
     { ...CONFIG, telegramBotToken: "", webhookSecret: "" }, "adopt").length, 0);
 

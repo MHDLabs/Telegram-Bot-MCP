@@ -96,8 +96,10 @@ export function validateConfig(config, mode) {
       !/^\d+:[A-Za-z0-9_-]{30,}$/u.test(c.telegramBotToken ?? "")) {
     errors.push("telegramBotToken format is invalid (expected <bot-id>:<token>).");
   }
-  if ((telegramRequired || c.webhookSecret) &&
-      !/^[A-Za-z0-9_-]{1,256}$/u.test(c.webhookSecret ?? "")) {
+  // Optional: the installer generates one before the install sequence;
+  // only validate the format when a value was actually provided.
+  if (c.webhookSecret &&
+      !/^[A-Za-z0-9_-]{1,256}$/u.test(c.webhookSecret)) {
     errors.push("webhookSecret must be 1-256 characters of A-Za-z0-9_-.");
   }
   if (c.adminId !== undefined && c.adminId !== null && c.adminId !== "" &&
