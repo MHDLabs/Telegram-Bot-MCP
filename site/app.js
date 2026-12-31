@@ -240,6 +240,9 @@
     if (!forceAllowed) {
       warning += " این Worker اتصال D1 قابل‌تأییدی ندارد؛ فورس دیپلوی تا زمان اصلاح اتصال غیرفعال است.";
     }
+    if (!result.existingWorker && database && !database.boundToWorker) {
+      warning += " این D1 فعلاً به Worker هدف متصل نیست؛ پیش از استفاده، Deployer بررسی می‌کند که Worker دیگری از آن استفاده نکند.";
+    }
     if (deleteAllowed) {
       warning += " حذف و نصب تازه فقط پس از تأیید دومرحله‌ای انجام می‌شود و در سرور هم بررسی خواهد شد که D1 به Worker دیگری متصل نباشد.";
     } else {

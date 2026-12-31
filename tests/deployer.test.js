@@ -610,7 +610,31 @@ test("Delete stops safely when the account has more Workers than the Free-plan s
   assert.equal(deletion.body.error.code, "database_reference_check");
   assert.match(deletion.body.error.message, /more than 40 other Workers/u);
   assert.equal(calls.some((call) => call.method === "DELETE"), false);
-  assert.equal(calls.filter((call) => call.url.endsWith("/settings")).length, 1);
+  assert.equal(calls.some((call) =>
+    call.url.endsWith("/workers/scripts/other-worker-0/settings")), false);
+});
+
+test("Fresh install refuses to reuse a same-name D1 already bound to another Worker", async () => {
+  const calls = [];
+  const fetchFn = mockFetch(calls, {
+    existing: false,
+    namedDatabaseId: "shared-db",
+    namedDatabaseName: "telegram-bot-mcp",
+    otherWorkers: ["another-worker"],
+    otherWorkerDatabaseIds: ["shared-db"],
+  });
+  const validation = await step(fetchFn, "validate");
+  assert.equal(validation.body.ok, true);
+  assert.equal(validation.body.result.existingWorker, null);
+  assert.equal(validation.body.result.existingDatabase.databaseId, "shared-db");
+
+  const database = await step(fetchFn, "database", { state: validation.body.state });
+  assert.equal(database.body.ok, false);
+  assert.equal(database.body.error.code, "database_in_use");
+  assert.equal(calls.some((call) =>
+    call.method === "POST" && call.url.endsWith("/d1/database")), false);
+  assert.equal(calls.some((call) =>
+    call.method === "PUT" && call.url.endsWith("/workers/scripts/telegram-bot-mcp")), false);
 });
 
 test("Existing Worker without a D1 binding cannot silently attach a same-name D1", async () => {

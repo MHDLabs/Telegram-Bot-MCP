@@ -487,6 +487,10 @@ async function stepDatabase(ctx) {
 
   const match = await findDatabase(ctx);
   if (match?.databaseId) {
+    // A same-name D1 may already belong to another Worker. Do not attach it
+    // to a new Worker unless the account-wide reference check proves it is
+    // currently unbound. The check fails closed on errors or large accounts.
+    await findOtherWorkersUsingDatabase(ctx, match.databaseId);
     return {
       result: {
         databaseId: match.databaseId,
