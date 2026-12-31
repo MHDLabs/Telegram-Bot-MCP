@@ -2,9 +2,20 @@
 
 All notable public changes to this project are documented here. Published release entries describe the exact tagged source; subsequent changes remain under Unreleased until a new version is prepared.
 
-## [2.3.0] - Unreleased
+## [2.3.1] - 2026-12-31
 
-> Source candidate on the `feat/self-service-platform` branch. v2.3.0 is not published and not deployed. The latest published release remains v2.1.0 (D1 schema version 5, 33 tools). Installer and deployer URLs are pending publication.
+### Fixed
+- Release discovery no longer uses the rate-limited unauthenticated GitHub API: the latest stable release is resolved through the `releases/latest` redirect and assets are downloaded from `releases/download/<tag>/...` with SHA-256 verification unchanged.
+- Remove the `fetch_redirect_error` compatibility flag (it made every redirecting fetch throw in Workers) and filter it out of older release manifests during install and OTA.
+- Wrap the global `fetch` everywhere it is passed as a callback; calling it detached threw `Illegal invocation` in Workers.
+- Fresh installation no longer fails when the Worker does not exist yet (settings/Versions 404 is treated as "create it").
+
+### Changed
+- Installer is fully automatic: deployment names are hardcoded (`telegram-bot-mcp`), there is no deployment-settings section, no validate button and no install/adopt mode toggle. If a Worker or D1 database with the hardcoded name already exists, the installer warns before changing anything and offers force deploy (replace Worker, keep database) or delete-and-reinstall.
+
+## [2.3.0] - 2026-12-31
+
+> Published as the first self-service platform release. Installer: https://mhdlabs.github.io/Telegram-Bot-MCP/ — Deployer: https://telegram-bot-mcp-deployer.mhdlab.workers.dev
 
 ### Added
 - Add a self-service installation platform: a GitHub Pages installer (`site/`), a stateless central Deployer Worker (`deployer/`, `telegram-bot-mcp-deployer`), and independent per-user Workers. Each installation remains one owner, one Telegram bot, one Worker and one D1 database, on the Cloudflare Workers + D1 free tier only.
@@ -26,7 +37,7 @@ All notable public changes to this project are documented here. Published releas
 - Schema version moves from 11 to 12 through append-only migration 0012. Existing migrations are unchanged.
 - Security-deferred by design in this phase: a broad Cloudflare API token is stored as a Worker secret so OTA updates can run autonomously. Use a dedicated token scoped to Workers Scripts Edit, D1 Edit and Account Settings Read, and rotate or revoke it if exposure is suspected. Tokens are sent per request to the deployer and are not stored or logged by the deployer or the installer page. See [docs/SELF-SERVICE.md](docs/SELF-SERVICE.md).
 - The maintainer's existing GitHub Actions production deployment is unchanged for now: a push to `main` still triggers it until the self-service replacement is published and verified.
-- Existing published tags and release assets are unchanged. v2.3.0, the installer and the deployer have not been published or deployed yet, and no live self-service installation or OTA update has been verified.
+- No live self-service installation or OTA update had been verified at publication time; see 2.3.1 for the fixes found by the first real install attempts.
 
 ## [2.2.0] - Unreleased
 
