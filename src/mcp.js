@@ -1212,7 +1212,7 @@ export async function executeTool(name, env, auth, rawArgs, fetchFn = fetch, con
 export function createMcpServer(env, auth, options = {}) {
   const server = new McpServer({
     name: "telegram-bot-mcp",
-    version: env.APP_VERSION ?? "2.2.0",
+    version: env.APP_VERSION ?? "2.3.0",
   });
   const fetchFn = options.fetchFn ?? fetch;
   const sendScopeGuidance =

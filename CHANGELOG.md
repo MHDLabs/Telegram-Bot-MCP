@@ -2,6 +2,32 @@
 
 All notable public changes to this project are documented here. Published release entries describe the exact tagged source; subsequent changes remain under Unreleased until a new version is prepared.
 
+## [2.3.0] - Unreleased
+
+> Source candidate on the `feat/self-service-platform` branch. v2.3.0 is not published and not deployed. The latest published release remains v2.1.0 (D1 schema version 5, 33 tools). Installer and deployer URLs are pending publication.
+
+### Added
+- Add a self-service installation platform: a GitHub Pages installer (`site/`), a stateless central Deployer Worker (`deployer/`, `telegram-bot-mcp-deployer`), and independent per-user Workers. Each installation remains one owner, one Telegram bot, one Worker and one D1 database, on the Cloudflare Workers + D1 free tier only.
+- Add an installer workflow that performs one real step per `POST /api/step` call to the deployer: `validate`, `database`, `release`, `deploy`, `secrets`, `cron`, `webhook` and `verify`.
+- Add adopt mode for existing installations: the existing Worker, D1 database, OAuth state and message archive are preserved, nothing is deleted, and secrets are only written when the user provides them.
+- Add over-the-air (OTA) updates: the user Worker checks GitHub Releases of `MHDLabs/Telegram-Bot-MCP` every 6 hours (cron `23 */6 * * *`), verifies `manifest.json`, `worker.js` and its SHA-256 checksum, and updates through the Cloudflare Worker Versions and Deployments APIs while preserving bindings, secrets and cron triggers.
+- Add a Telegram Update Center menu (🔄 آپدیت‌ها) with update check, manual update and an auto-update toggle. The admin is notified once per available version.
+- Add D1 migration 0012 with an `update_state` table (schema version 12) to persist OTA state.
+- Add in-Worker migrations 1–12 that run automatically for both fresh and existing databases, so no Wrangler run is needed to create or upgrade tables.
+- Add `scripts/build-manifest.mjs` to build the release manifest consumed by the installer and OTA updater.
+- Add user-Worker plain variables `APP_VERSION`, `SERVICE_VERSION`, `WORKER_NAME`, `AUTO_UPDATE` and optional `TELEGRAM_ADMIN_ID` (when set, it restricts which Telegram account may claim the admin role), plus Worker secrets `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+
+### Changed
+- Installation and updates no longer require each user to fork the repository or run GitHub Actions; once published, the installer is the primary path for new users and the adopt path for existing installations.
+- The scheduled handler gains the 6-hourly OTA check. The existing 15-minute legacy cleanup (`*/15`) and the daily retention cleanup (`17 3`) are unchanged.
+
+### Compatibility and data
+- Existing installations keep their Worker, D1 data, OAuth clients/grants and 30-day archive when adopted or updated; adoption never deletes resources.
+- Schema version moves from 11 to 12 through append-only migration 0012. Existing migrations are unchanged.
+- Security-deferred by design in this phase: a broad Cloudflare API token is stored as a Worker secret so OTA updates can run autonomously. Use a dedicated token scoped to Workers Scripts Edit, D1 Edit and Account Settings Read, and rotate or revoke it if exposure is suspected. Tokens are sent per request to the deployer and are not stored or logged by the deployer or the installer page. See [docs/SELF-SERVICE.md](docs/SELF-SERVICE.md).
+- The maintainer's existing GitHub Actions production deployment is unchanged for now: a push to `main` still triggers it until the self-service replacement is published and verified.
+- Existing published tags and release assets are unchanged. v2.3.0, the installer and the deployer have not been published or deployed yet, and no live self-service installation or OTA update has been verified.
+
 ## [2.2.0] - Unreleased
 
 ### Added
