@@ -2,81 +2,54 @@
 
 ## Product objective
 
-Provide a personal Telegram Bot API controller and OAuth-protected MCP server for one owner and one bot, running on Cloudflare Workers + D1. Telegram is the only owner administration interface. A browser page is used only while an OAuth request waits for the owner's Telegram decision.
+Maintain a single-owner Telegram Bot API controller exposed as a typed, OAuth-protected MCP server on Cloudflare Workers and D1. Preserve least-privilege scopes, Telegram owner consent, bounded data handling and a small operational footprint.
 
 ## Published release baseline
 
-- `v2.0.0` was published on 14 December 2026.
-- The immutable tag points to `e93689d686550f24181b155a30946a552170b3e1`.
-- The release contains 18 typed MCP tools and includes the OAuth-protected architecture and security controls described in [Security Model](SECURITY-MODEL.md), [Security Requirements](SECURITY-REQUIREMENTS.md) and [OAuth Architecture](OAUTH-ARCHITECTURE.md).
-- `v1.0.0` is the older unauthenticated prototype. It must not be used for public or sensitive access.
-- The published `v2.1.0` release contains 33 tools and D1 schema version 5, including migration 0005 and `unpin_message`. These post-v2.0.0 changes are part of the v2.1.0 release artifact, not the immutable v2.0.0 release.
+The latest published release is v2.1.0, with 33 MCP tools and D1 schema version 5. The earlier immutable v2.0.0 release contains 18 tools. v1.0.0 is an unauthenticated prototype and must not be deployed for public or sensitive use.
 
-## Delivered v2.0.0 milestones
+## Current source candidate: v2.2.0
 
-| Milestone | Delivered scope | Status at v2.0.0 |
+The release/v2.2.0 branch carries the following work:
+
+1. Enforce authenticated client identity and token ownership on OAuth revocation.
+2. Invalidate grant-related access tokens when a refresh-token family is revoked.
+3. Add telegram:archive as a separate permission for the four archive-content tools, and explain scope meaning in the Telegram owner consent prompt.
+4. Return machine-readable state when Telegram accepts an operation but D1 archive persistence fails.
+5. Run Gitleaks and npm audit before production deployment and release build; use Node.js 24 throughout the release workflow.
+6. Align source/package/Worker metadata and docs to 40 tools and D1 schema v11.
+7. Remove the unused D1 backup/restore CLI, tests and runbook, plus the stale phase handoff document.
+
+No new D1 migration or data deletion is included. Migrations 0007, 0010 and 0011 remain append-only compatibility schema. The 15-minute cleanup for legacy rows remains enabled.
+
+## Automated validation
+
+The final documentation-and-deletion candidate commit 9d598f9547daed892bdcd15cc625f88b1759172b passed GitHub Actions run 52942309571 on 31 December 2026: 165 unit tests, 33 compatibility checks, Gitleaks with no findings and npm audit with no high-severity findings. The preceding source-only candidate commit 0984457920649ff8600faf4cc285bfe61f293dc5 passed run 52941010672 with 180 unit tests before the backup/restore test suite was removed. This automated evidence does not prove live Telegram, third-party client or production D1 behavior.
+
+## Remaining acceptance work
+
+| Area | Goal | Gate |
 | --- | --- | --- |
-| M0 — Foundation | Reproducible npm install, D1 schema/migrations, CI, deployment and smoke checks | Released |
-| M1 — Telegram administration | Single admin identity, `/start`, `/menu`, interactive owner controls and OAuth approval callbacks | Released |
-| M2 — OAuth | Discovery, client registration, PKCE S256, state validation, Telegram consent, token rotation and revocation | Released; third-party live interoperability remained a follow-up |
-| M3 — MCP resource server | OAuth-protected Streamable HTTP endpoint, 18 typed tools, scopes, validation and confirmation gates | Released |
-| M4 — Webhook | Secret validation, configured update types, bounded bodies, deduplication and observed metadata | Released |
-| M5 — Telegram tools | Read, send, manage and admin tool groups over an allowlisted Bot API adapter | Released |
-| M6 — Persistence and operations | D1 persistence, audit events, retention, migrations and deployment diagnostics | Released |
-| M7 — Release readiness | Tests, compatibility checks, documentation and production smoke tests | Released with follow-up verification gates |
-
-## Post-release mainline delivery
-
-### Phase one
-
-- Enforce Telegram's 1024-code-point caption limit before calling the Bot API.
-- Accept `file_id` as a direct alias for media identifiers and raise the defensive identifier ceiling.
-- Add searchable, paginated observed-contact results and offset pagination for observed chats.
-- Preserve custom Telegram `allowed_updates` when deployment reconfigures the webhook.
-- Distinguish handled admin updates from merely observed supported updates.
-- Schedule daily D1 retention cleanup and align the advertised MCP server version with v2.
-
-### Phase two
-
-- Typed send tools for audio, voice, animation, stickers and media albums.
-- Inline and reply keyboards, callback-query discovery/acknowledgement, reply parameters and forum topic IDs.
-- Message copying, caption editing and inline-keyboard editing/removal.
-- Multipart document upload with an 8 MiB cap; file metadata lookup and download with a 4 MiB cap.
-- D1 migration 0004 stores callback-query identifiers and minimal routing metadata for at most 24 hours; only callback data prefixed with `mcp:` (up to 64 UTF-8 bytes) is retained.
-- The mainline now exposes 33 typed MCP tools and uses D1 schema version 5. Migration 0005 persists namespaced callback payloads for existing databases.
-
-The phase-one and phase-two changes are present on `main`, not in the published v2.0.0 tag. See [Evidence](../EVIDENCE.md) and [Changelog](../CHANGELOG.md).
-
-## Post-release execution phases
-
-Continue the remaining acceptance work in [Agent Handoff: Phases 3–6](AGENT-HANDOFF-PHASES.md) in order. Some Phase 4 recovery tooling and Phase 5 dependency-audit automation are now implemented on the active feature branch; real-world verification gates remain separate.
-
-| Phase | Objective | Main deliverables | Gate |
-| --- | --- | --- | --- |
-| 3 — Real integration | After merge, prove OAuth/MCP interoperability with a supported client and live Telegram Bot API behavior across all 40 tools | Updated 40-tool live matrix, token lifecycle, media/file evidence, callback and webhook results | Live positive operations and separate negative/permission cases recorded after merge |
-| 4 — Recovery | Prove D1 backup/restore and Worker rollback without risking production data | Backup policy, sanitized manifest, isolated restore drill, known-good Worker rollback drill, recovery runbook | Isolated restore and rollback pass with schema/application compatibility |
-| 5 — Security assurance | Audit the existing security baseline and supply chain; close verified gaps | Dependency and secret scans, security review, regression tests, deployment-protection decision | No untriaged critical/high exploitable finding; controls remain enforced |
-| 6 — Reliability and release | Make retries safe, provide secure admin continuity, prepare a new release | Retry matrix, transfer/recovery workflow, incident runbooks, release-candidate evidence and approved artifacts | All earlier gates pass on one SHA and owner approves publication |
-
-`v2.1.0` was published on 20 December 2026. Its tag and release are immutable. The earlier feature branch `feat/message-archive-review-ui` introduced 40 MCP tools and D1 schema version 11. The corrective branch `fix/remove-browser-message-review` retains the 40-tool scope and schema version while replacing browser message review with direct Telegram sends and confirmed direct edits. Code-bearing HEAD `e987256376314dd2f732c0a318b30e5199d5e019` passed Push CI run 52609283506 and PR CI run 52609295482. The following documentation-only HEAD `1c754f108fa21682ae5fb6f496d2c0bd375ee46a` also passed Push CI run 52698495194 and PR CI run 52698500866. Both pairs reported 186 unit tests, 33 compatibility checks, zero npm audit vulnerabilities and no Gitleaks findings. The browser-review approval-boundary regression test passed on the previous branch only. These are historical automated pre-merge results; live Telegram, real D1 and Worker verification remain deferred until after merge and separate authorization. Opening the corrective PR is authorized for this task; merge, production deployment and release publication remain separate approval gates. Preserve both v2.0.0 and v2.1.0 tags and releases unchanged.
+| PR review | Inspect the exact source/docs diff and final PR text | Owner approves complete PR preview |
+| Production deployment | Merge to main and verify automatic Worker/D1/webhook flow | Separate owner authorization; main is unprotected |
+| Live interoperability | Test OAuth and all 40 tools with a supported MCP client and dedicated Telegram test chat | Separate authorization and exact test destinations |
+| Security assurance | Independent review of OAuth, scopes, webhook, archive retention and CI/CD | Findings and regression tests documented |
+| Operational continuity | Safe admin transfer/recovery, credential rotation and retry policy | Threat model, tests and runbooks |
 
 ## Current architecture
 
-- One Cloudflare Worker and one D1 database per installation.
-- One Telegram bot and one private admin chat.
-- Telegram menus handle management and OAuth approve/deny decisions.
-- The browser waiting page polls the short-lived authorization request and redirects after a decision.
-- The MCP endpoint requires OAuth and enforces scopes per tool.
-- The Telegram adapter exposes only typed allowlisted Bot API calls; it is not a generic method proxy.
+- Telegram is the only owner administration surface.
+- OAuth Authorization Code + PKCE S256 protects the MCP endpoint.
+- Scope checks and input validation run before Telegram operations.
+- D1 stores OAuth state, webhook metadata, audit events, rate limits and a bounded message archive.
+- GitHub Actions owns project builds, tests and deployment checks.
+- Production deployment runs automatically on pushes to main.
 
 ## Engineering rules
 
-1. Keep the product single-owner and single-bot unless the owner explicitly approves a scope change.
-2. Do not add a web admin dashboard, browser owner login or password flow.
-3. Do not expose an unrestricted Telegram Bot API proxy.
-4. Keep secrets in Worker or CI secret storage; never commit credential values.
-5. Add focused tests for every behavior and update the documentation to match shipped code.
-6. Separate unit, compatibility, deployed smoke and real third-party integration evidence.
-7. Never claim a test, audit, deployment or Telegram integration passed unless it actually ran and its result is recorded.
-8. Keep migrations append-only and preserve release tags.
-9. Do not publish a tag or release without explicit owner approval.
+- Keep the implementation small and focused.
+- Use Node.js 24 for repository tooling.
+- Keep SQL migrations append-only and preserve old migrations.
+- Do not add new Cloudflare products or non-requested features.
+- Distinguish automated checks from live verification.
+- Never modify published tags or release assets.

@@ -21,15 +21,25 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       TAG_NAME: ${{ github.ref_name }}
     steps:
-      - name: Checkout
+      - name: Checkout full Git history
         uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
+      - name: Install pinned Gitleaks scanner
+        uses: gacts/gitleaks@1a456184353648d3c8ccab6453fee4355b53759b # v1
+        with:
+          version: 8.30.0
+          run: false
+          generate-summary: false
+
+      - name: Scan all fetched Git history for secrets
+        run: gitleaks git --log-opts="--all" --redact=100 --no-banner .
+
       - name: Set up Node.js
         uses: actions/setup-node@v6
         with:
-          node-version: "22"
+          node-version: "24"
           cache: npm
 
       - name: Validate release tag and package versions
@@ -69,6 +79,9 @@ jobs:
 
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
+
+      - name: Audit production and development dependencies
+        run: npm audit --audit-level=high
 
       - name: Run syntax checks and unit tests
         run: npm run check
@@ -128,9 +141,9 @@ jobs:
           ## Features
           - Telegram-only administration for one owner and one bot.
           - OAuth approval and denial through the Telegram admin chat.
-          - OAuth-protected MCP endpoint with 33 typed, scoped Telegram tools.
-          - Advanced media, albums, callback routing, bounded file upload/download, message copy/edit, pin and message-specific unpin operations.
-          - D1 schema v5, webhook validation and automated deployment support.
+          - OAuth-protected MCP endpoint with 40 typed, scoped Telegram tools, including a dedicated telegram:archive scope for the 30-day local message archive.
+          - Rich Messages, advanced media, albums, callback routing, bounded file upload/download, message copy/edit, pin and message-specific unpin operations.
+          - D1 schema v11, webhook validation and automated deployment support.
 
           ## Deployment
           The worker.js file is a build artifact, not a complete standalone deployment. Deploy from the full source archive or a Git checkout and follow docs/OPERATIONS.md so the D1 database, migrations, Worker secrets and Telegram webhook are configured correctly. After deployment, send /start to the bot in a private chat and use /menu for administration.

@@ -13,7 +13,7 @@ One Cloudflare Worker serves one Telegram bot, one D1 database and one Telegram 
 - **MCP resource server:** validates the OAuth access token and its grant scopes before serving a tool.
 - **Telegram adapter:** typed calls to the official Bot API.
 - **Webhook receiver:** accepts Telegram messages and inline-button callbacks.
-- **D1:** stores OAuth data, Telegram admin identity, pending approvals, menu actions, observed updates and audit events.
+- **D1:** stores OAuth data, Telegram admin identity, pending approvals, menu actions, observed updates, audit events, rate limits and selected message content/media metadata in the bounded 30-day archive.
 
 ## Data flow
 
@@ -27,7 +27,7 @@ The browser opens `/oauth/authorize`. After validation, the Worker stores a five
 
 ### MCP
 
-Every MCP request passes through OAuth token validation and the required scope checks before tool execution.
+Every MCP request passes through OAuth token validation and the required scope checks before tool execution. Archive-content tools require the separate telegram:archive scope; telegram:read does not grant archive access.
 
 ## Storage
 

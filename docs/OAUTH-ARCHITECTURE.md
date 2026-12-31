@@ -16,7 +16,8 @@ Follow the current MCP authorization specification and applicable OAuth security
 - Authorization code is short-lived, single-use and bound to client, redirect URI, PKCE challenge, resource and approved scopes.
 - Access tokens are short-lived bearer tokens.
 - Refresh tokens rotate on every use. Reuse of an already rotated refresh token revokes the token family and raises an audit event.
-- Token revocation is supported.
+- Token revocation requires authenticated client identity and verifies that the presented token belongs to that client.
+- Revoking a refresh token invalidates access tokens issued under the same authorization grant.
 - TLS is required outside local development.
 
 ## Client registration
@@ -43,11 +44,12 @@ Start with the smallest practical scope set:
 | Scope | Intended permission |
 | --- | --- |
 | `telegram:read` | Read bot identity, health, observed chats and permitted event summaries |
+| `telegram:archive` | Read selected content, media references and pre-edit snapshots in the local 30-day message archive |
 | `telegram:send` | Send messages and supported media to explicit destinations |
 | `telegram:manage` | Edit/delete/pin messages and perform other non-broadcast management operations |
 | `telegram:admin` | Change bot/webhook settings and perform high-impact administrative actions |
 
-A tool must declare the scope it requires. A token must contain the required scope and the corresponding grant must still be active. `telegram:admin` must not implicitly bypass validation or confirmation requirements. Do not issue broad default scopes.
+A tool must declare the scope it requires. A token must contain the required scope and the corresponding grant must still be active. The four archive-content tools require `telegram:archive`; `telegram:read` does not grant access to archived message bodies or snapshots. Existing grants do not receive the new scope automatically; the client must request it and the owner must approve it in a new consent flow. `telegram:admin` must not implicitly bypass validation or confirmation requirements. Do not issue broad default scopes.
 
 ## Token handling
 
@@ -61,7 +63,7 @@ A tool must declare the scope it requires. A token must contain the required sco
 
 ## Consent
 
-Show the client identity, redirect target, requested scopes and human-readable consequences. Default to deny. Require an explicit owner action to approve. Persist the grant before issuing tokens. A client must not be able to silently expand an existing grant.
+Show the client identity, redirect target, requested scopes and human-readable consequences for every scope, including the archive-content permission. Default to deny. Require an explicit owner action to approve. Persist the grant before issuing tokens. A client must not be able to silently expand an existing grant.
 
 ## Required tests
 

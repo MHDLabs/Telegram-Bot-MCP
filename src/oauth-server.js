@@ -45,6 +45,7 @@ import {
   markRefreshTokenReused,
   rotateRefreshToken,
   revokeAccessToken,
+  revokeAccessTokensForGrant,
   revokeGrant,
   revokeRefreshTokenFamily,
   touchClient,
@@ -732,24 +733,26 @@ export async function handleRevokeRequest(db, request) {
   if (typeof token !== "string" || !token) {
     return oauthError("invalid_request", 400, "token is required.");
   }
-  // Client authentication is required when the client has a secret.
-  // Unknown tokens still return 200 so token existence is not leaked.
-  if (typeof body.client_id === "string" && body.client_id) {
-    const auth = await authenticateClient(db, request, body);
-    if (auth.error) {
-      return oauthError("invalid_client", 401, "Client authentication failed.");
-    }
+  // Every revocation request must identify and authenticate its client.
+  // Public clients authenticate with client_id; confidential clients must
+  // present the credential configured at registration. Unknown or foreign
+  // tokens still return 200 after authentication to avoid leaking existence.
+  const auth = await authenticateClient(db, request, body);
+  if (auth.error) {
+    return oauthError("invalid_client", 401, "Client authentication failed.");
   }
+  const clientId = auth.client.client_id;
   const tokenHash = await sha256Hex(token);
   const hint = body.token_type_hint;
   const tryAccessFirst = hint !== "refresh_token";
   if (tryAccessFirst) {
     const access = await getAccessToken(db, tokenHash);
     if (access) {
+      if (access.client_id !== clientId) return jsonResponse({});
       await revokeAccessToken(db, tokenHash, now);
       await logAudit(db, {
         eventType: "oauth.token_revoked",
-        actor: "client:" + access.client_id,
+        actor: "client:" + clientId,
         target: access.grant_id,
         outcome: "success",
         createdAt: now,
@@ -759,17 +762,21 @@ export async function handleRevokeRequest(db, request) {
   }
   const refresh = await getRefreshToken(db, tokenHash);
   if (refresh) {
+    if (refresh.client_id !== clientId) return jsonResponse({});
     await revokeRefreshTokenFamily(db, refresh.family_id, now);
+    await revokeAccessTokensForGrant(db, refresh.grant_id, now);
     await logAudit(db, {
       eventType: "oauth.token_revoked",
-      actor: "client:" + refresh.client_id,
+      actor: "client:" + clientId,
       target: refresh.grant_id,
       outcome: "success",
       createdAt: now,
     });
   } else if (!tryAccessFirst) {
     const access = await getAccessToken(db, tokenHash);
-    if (access) await revokeAccessToken(db, tokenHash, now);
+    if (access && access.client_id === clientId) {
+      await revokeAccessToken(db, tokenHash, now);
+    }
   }
   return jsonResponse({});
 }

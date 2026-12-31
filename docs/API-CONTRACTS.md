@@ -1,53 +1,53 @@
 # HTTP and MCP API contracts
 
-This document defines the route families and behavior expected from the completed product. Exact implementation details must remain compatible with the current MCP authorization specification and Telegram Bot API.
+This document describes the routes and behavior implemented by the current Telegram Bot MCP service. It does not define the removed browser-owner dashboard or bootstrap routes.
 
 ## General HTTP behavior
 
 - Use HTTPS in production.
-- Route by exact path and allowed method. Reject unsupported methods with `405` and an `Allow` header.
-- Return `application/json; charset=utf-8` for JSON responses.
-- Apply `Cache-Control: no-store` to authentication, OAuth, MCP and owner data.
+- Route by exact path and allowed method. Reject unsupported methods with 405 and an Allow header.
+- Return application/json; charset=utf-8 for JSON responses.
+- Apply Cache-Control: no-store to authentication, OAuth, MCP and owner data.
 - Apply request-body size limits before parsing.
 - Validate content type, JSON shape and all user-controlled values.
 - Return stable, non-sensitive error codes. Never include secrets, stack traces or raw Telegram error payloads.
-- Set appropriate security headers on panel responses, including a restrictive Content Security Policy, `X-Content-Type-Options`, `Referrer-Policy` and frame protection.
-- CORS must be disabled by default. If MCP interoperability requires CORS, allow only the required headers/methods and never combine credentialed CORS with wildcard origins.
+- Set appropriate security headers on waiting-page responses, including a restrictive Content Security Policy, X-Content-Type-Options, Referrer-Policy and frame protection.
+- CORS is disabled by default. If MCP interoperability requires CORS, allow only the required headers/methods and never combine credentialed CORS with wildcard origins.
 
-## Public endpoints
+## Public and discovery endpoints
 
 | Route | Method | Contract |
 | --- | --- | --- |
-| `/health` | GET | Minimal service status; no token, owner, chat or configuration secret disclosure |
-| `/.well-known/oauth-authorization-server` | GET | OAuth authorization server metadata |
-| `/.well-known/oauth-protected-resource` | GET | Protected resource metadata |
-| `/setup` | GET, POST | One-time bootstrap only while setup is incomplete |
-| `/login` | GET, POST | Owner login |
-| `/oauth/authorize` | GET, POST | Validate authorization request, render consent, issue one-time code after owner approval |
-| `/oauth/token` | POST | Authorization-code exchange and refresh-token grant |
-| `/oauth/revoke` | POST | Token revocation |
-| `/webhook/telegram` | POST | Secret-validated Telegram updates |
+| / | GET | Minimal service information; no secrets or private account data |
+| /health | GET | Minimal service status and D1 schema version |
+| /.well-known/oauth-authorization-server | GET | OAuth authorization-server metadata, including supported scopes and client registration capabilities |
+| /.well-known/oauth-protected-resource | GET | Protected-resource metadata and canonical MCP resource identifier |
+| /oauth/authorize | GET | Validate an OAuth authorization request and begin Telegram owner consent |
+| /oauth/poll/{id} | GET | Return the state of one short-lived pending Telegram approval |
+| /oauth/token | POST | Authorization-code exchange or refresh-token grant |
+| /oauth/revoke | POST | Authenticate the requesting client and revoke only its own access or refresh token |
+| /oauth/register | POST | Dynamic Client Registration fallback |
+| /webhook/telegram | POST | Secret-validated Telegram updates and bot-menu callbacks |
+| /mcp | POST, GET, DELETE | OAuth-protected Streamable HTTP MCP transport, subject to transport-specific method rules |
 
-## Owner-only endpoints
+## OAuth and consent behavior
 
-The dashboard API must require a valid owner session and CSRF protection on mutations. It covers:
-
-- Owner status and bot identity.
-- Webhook configuration and health.
-- Registered OAuth clients, redirect URIs, grants and revocation.
-- Observed chats and contacts with provenance.
-- Event and audit history with redaction.
-- Safe bot configuration supported by the Bot API.
-
-Do not return the bot token or raw OAuth/session credentials in any owner API response.
+- Authorization Code with PKCE S256 is required.
+- Redirect URIs, client identity, state and MCP resource audience are validated.
+- Consent is sent to the registered Telegram admin. The browser waiting page polls the pending request and redirects after approval or denial.
+- The consent message explains each requested scope. Archive-content tools require telegram:archive, separate from telegram:read.
+- Existing grants do not receive new scopes silently; a client must request the scope and the owner must approve it.
+- Access-token revocation is client-authenticated and client-bound. Foreign or unknown tokens do not disclose token existence after client authentication.
+- Revoking a refresh token also revokes access tokens issued under the same grant.
 
 ## MCP endpoint
 
-- `/mcp` is protected by OAuth access-token validation.
+- /mcp is protected by OAuth access-token validation.
 - Unauthenticated requests must not reach tool handlers.
-- Validate token issuer, audience, expiry, revocation, client grant and tool scope on every request.
+- Validate issuer, audience, expiry, revocation, client grant and tool scope on every request.
 - Use protocol-compliant errors and metadata challenges.
 - Expose only typed tools with explicit schemas. Never proxy arbitrary Telegram Bot API method names or arbitrary request bodies.
+- The current v2.2.0 source candidate exposes 40 tools. The published v2.1.0 release remains at 33 tools.
 
 ## Tool contract rules
 
@@ -64,6 +64,8 @@ Every tool specification must document:
 9. Focused positive and negative tests.
 
 Read-only tools must not cause side effects. Write tools must use explicit destinations and validated payloads. Ordinary user-requested sends execute directly after explicit user intent. Broadcast, destructive and administrative operations require an explicit target and their applicable confirmation controls; destructive/admin tools keep confirm=true where declared.
+
+When Telegram accepts a write but local D1 archive persistence fails, return a structured result stating that delivery succeeded while archival failed. Clients must not automatically retry that operation, because doing so could duplicate the Telegram message.
 
 ## Health contract
 

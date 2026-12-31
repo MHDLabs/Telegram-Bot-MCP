@@ -2,17 +2,27 @@
 
 All notable public changes to this project are documented here. Published release entries describe the exact tagged source; subsequent changes remain under Unreleased until a new version is prepared.
 
-## [Unreleased]
+## [2.2.0] - Unreleased
 
 ### Added
-- Add `list_archived_messages`, a read-only MCP tool for bounded, chat-scoped pagination over the 30-day local message archive.
-- Add guarded D1 export and isolated-restore verification commands with schema/migration manifests, table row counts and SHA-256 integrity checks.
-- Add a D1 recovery runbook covering backup confidentiality, retention, isolated restore and explicit production recovery checkpoints.
+- Add a dedicated telegram:archive OAuth scope for the four tools that read locally archived message content and pre-edit snapshots.
+- Add human-readable permission descriptions to the Telegram owner consent prompt.
+- Add focused OAuth revocation, archive-scope and send/archive-failure regression tests.
 
 ### Changed
-- Remove the browser-based message-review flow from outbound Telegram sends and supported message edits; MCP send tools now call Telegram directly.
-- Preserve `confirm: true` on message-edit tools and destructive/admin operations, and keep pre-edit message snapshots.
-- Retain legacy review migrations/tables unchanged for append-only compatibility; scheduled cleanup only handles leftover rows from older deployments.
+- Authenticate OAuth token-revocation clients and enforce client-token ownership.
+- Revoke access tokens associated with a grant when its refresh-token family is revoked.
+- Return structured delivery state when Telegram accepts a write but D1 archive persistence fails.
+- Run Gitleaks and npm audit before production deployment and release builds; use Node.js 24 for release tooling.
+- Align package, lockfile, Worker metadata and documentation with 40 tools and D1 schema v11.
+
+### Removed
+- Remove the unused D1 backup/restore CLI, its tests and runbook, and the obsolete phase handoff document.
+
+### Compatibility and data
+- Existing OAuth grants do not include telegram:archive; clients must reconnect and approve it to read archive content.
+- No new D1 migration or data deletion is introduced. Existing migrations remain append-only and the 15-minute legacy-row cleanup remains enabled.
+- Existing published tags and release assets are unchanged.
 
 ## [2.1.0] - 2026-12-20
 

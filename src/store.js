@@ -282,6 +282,15 @@ export async function revokeAccessToken(db, tokenHash, now) {
     .run();
 }
 
+export async function revokeAccessTokensForGrant(db, grantId, now) {
+  await db
+    .prepare(
+      "UPDATE oauth_access_tokens SET revoked_at = ? WHERE grant_id = ? AND revoked_at IS NULL",
+    )
+    .bind(now, grantId)
+    .run();
+}
+
 export async function createRefreshToken(db, token) {
   await db.prepare("INSERT INTO oauth_refresh_tokens (token_hash, grant_id, client_id, family_id, audience, scopes, issued_at, expires_at, revoked_at, replaced_by_hash, reused_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL)")
     .bind(token.tokenHash, token.grantId, token.clientId, token.familyId, token.audience, token.scopes, token.issuedAt, token.expiresAt).run();

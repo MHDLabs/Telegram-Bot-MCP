@@ -177,12 +177,11 @@ This code-test evidence applies to `feat/message-archive-review-ui` at code-bear
 - The unit suite includes the regression test `browser review token only queues a request; only the registered Telegram admin callback can execute it`. Browser possession of the review token can queue a decision request, but cannot itself finalize the operation.
 - These are automated CI results using test fixtures, a SQLite-backed D1 adapter and stubbed Telegram/network calls. No live Telegram API operation, real D1 export/restore, production Worker test, production deployment, production smoke test or Worker rollback was performed for these runs. The broader independent security review remains open.
 
-### Main-branch protection and PR review status
+### Current main-branch protection status — 31 December 2026
 
-A read-only GitHub branch lookup on 30 December 2026 reported `main` as protected and showed the required status check `Node.js 24 / unit + compatibility`, enforced for everyone. The returned branch summary did not establish the required pull-request review count or stale-review policy. It also did not establish a separate protected GitHub Environment approval gate for production deployment; do not infer one from branch protection.
+A read-only GitHub branch lookup on 31 December 2026 confirmed main is unprotected and status checks are disabled. This is the current state and matches the owner's preference not to require branch protection. A merge or push to main triggers the production deployment workflow; no separate protected GitHub Environment approval gate is confirmed. The earlier branch-protection response below is historical and must not be treated as current.
 
-At this verification, PR #2 remained open and unmerged. Its latest recorded review remained `CHANGES_REQUESTED`, submitted against the earlier head `98815f13b6b4ca0c9f9ba2a1b7f7b3a20a72b5b6`; no newer approving review was recorded. The feature branch was 63 commits ahead of `main` and 0 commits behind it.
-
+The status of the old PR #2 and its review records below is historical and does not describe the current release/v2.2.0 candidate.
 
 ## Documentation-sync commit CI — 30 December 2026
 
@@ -197,3 +196,31 @@ The documentation-only synchronization commit is `1c754f108fa21682ae5fb6f496d2c0
 ## Direct-send corrective branch — 30 December 2026
 
 The owner authorized `fix/remove-browser-message-review` to remove browser-based message review and send approval. The corrective implementation executes outbound MCP sends and edits directly, while retaining edit `confirm: true`, pre-edit snapshots, the 30-day message archive, OAuth admin approvals, and destructive/admin confirmation gates. Migrations 0007, 0010 and 0011 remain unchanged as legacy-compatible schema. Follow-up fixes also serialize poll options as Telegram `InputPollOption` objects, apply a shared weighted 30-unit/60-second send limit per OAuth grant, and expose machine-readable `delivery_status` values so uncertain sends are not blindly retried. Push CI run [52723909890](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52723909890) and PR CI run [52723918613](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52723918613) both passed on `109669ead2991264657a9607d46cbce3ac3a6419`: 175 unit tests, 33 MCP/Worker compatibility checks, zero npm audit vulnerabilities and no Gitleaks findings. These runs use stubs and fixtures; they do not prove live Telegram, real Cloudflare D1 or production Worker behavior.
+
+## v2.2.0 source-candidate automated CI — 31 December 2026
+
+The candidate branch is release/v2.2.0. Its first code commit ae319a64329c376cd5fc84aee75abedb5c5991e7 failed before unit tests because npm audit found high-severity advisories in the locked ws 8.23.1 dependency. The candidate added an npm override and lockfile entry for patched ws 8.23.4.
+
+Push CI run [52941010672](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52941010672) passed on commit 0984457920649ff8600faf4cc285bfe61f293dc5 on Node.js 24:
+- 180 unit tests passed, 0 failed.
+- 33 Worker/MCP compatibility checks passed, 0 failed.
+- The compatibility suite confirmed tools/list returns 40 tools.
+- Gitleaks 8.30.0 scanned fetched Git history and reported no leaks.
+- npm audit --audit-level=high passed after the patched ws override.
+
+The tests use fixtures, a SQLite-backed D1 adapter and Telegram/network stubs. This run does not prove live Telegram behavior, third-party OAuth interoperability, real Cloudflare D1 state, production deployment or an independent security audit. The later documentation/deletion commit must receive its own passing CI result before PR creation.
+
+## Final v2.2.0 candidate CI after documentation and approved cleanup — 31 December 2026
+
+Final branch head at the time of this verification: `release/v2.2.0`, commit `9d598f9547daed892bdcd15cc625f88b1759172b`.
+
+- [GitHub Actions Push CI run 52942309571](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52942309571) completed successfully.
+- Gitleaks 8.30.0 scanned the fetched Git history and reported no leaks.
+- `npm audit --audit-level=high` passed.
+- Unit tests: 165 passed, 0 failed.
+- Worker/MCP compatibility: 33 passed, 0 failed.
+- Compatibility output confirmed `tools/list` returns 40 tools.
+
+The preceding candidate commit `0984457920649ff8600faf4cc285bfe61f293dc5` passed run `52941010672` with 180 unit tests before the approved D1 recovery CLI and its 15-test suite were removed. The final 165-test count is after that removal.
+
+The final CI run uses the repository test harness, SQLite-backed D1 and stubbed Telegram/network calls. It does not prove live Telegram behavior, third-party MCP client interoperability, real Cloudflare D1 state, production deployment, production smoke behavior or an independent security audit. No production database, Worker or live Telegram chat was changed by this branch work.
