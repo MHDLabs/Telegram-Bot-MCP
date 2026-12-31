@@ -2,7 +2,7 @@
 
 All notable public changes to this project are documented here. Published release entries describe the exact tagged source; subsequent changes remain under Unreleased until a new version is prepared.
 
-## [2.3.1] - 2026-12-31
+## [2.3.1] - Unreleased
 
 ### Fixed
 - Release discovery no longer uses the rate-limited unauthenticated GitHub API: the latest stable release is resolved through the `releases/latest` redirect and assets are downloaded from `releases/download/<tag>/...` with SHA-256 verification unchanged.
