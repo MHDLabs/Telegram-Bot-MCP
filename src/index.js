@@ -23,10 +23,20 @@ import { authorizationWaitingPage, errorPage } from "./panel.js";
 import { requestAuthorizationApproval } from "./bot.js";
 import { handleWebhook, handleWebhookSetup } from "./webhook.js";
 import {
+  UPDATE_CRON,
+  checkForUpdate,
+  getUpdateState,
+  performUpdate,
+  setUpdateState,
+} from "./update.js";
+import { telegramRequest } from "./telegram.js";
+import { escapeHtml } from "./http.js";
+import {
   getPendingAuthorization,
   expirePendingAuthorization,
   cleanupExpired,
   cleanupLegacyMessageReviews,
+  getTelegramAdmin,
 } from "./store.js";
 
 function methodNotAllowed(allowed) {
@@ -53,6 +63,52 @@ function waitingResponse(requestId) {
   });
 }
 
+
+// Every 6 hours: check GitHub Releases, notify the admin once per new
+// version, and install automatically when the owner enabled auto-update.
+// Failures are recorded in update_state; they must not break other crons.
+async function runScheduledUpdateCheck(db, env) {
+  const fetchFn = env.__updateFetch ?? fetch;
+  const telegramFetch = env.__telegramFetch ?? fetch;
+  let check;
+  try {
+    check = await checkForUpdate(db, env, fetchFn);
+  } catch {
+    return; // checkForUpdate already recorded last_error
+  }
+  if (!check.available) return;
+  const state = await getUpdateState(db, env);
+  const admin = await getTelegramAdmin(db);
+  const notify = async (text) => {
+    if (!admin) return;
+    await telegramRequest(env, "sendMessage", {
+      chat_id: admin.chat_id,
+      text,
+      parse_mode: "HTML",
+      disable_web_page_preview: true,
+    }, telegramFetch).catch(() => {});
+  };
+  if (state.autoUpdate) {
+    try {
+      const outcome = await performUpdate(db, env, fetchFn);
+      if (outcome.updated) {
+        await notify("✅ <b>آپدیت خودکار نصب شد.</b>\nنسخهٔ جدید: <code>" +
+          escapeHtml(outcome.latest) + "</code>");
+      }
+    } catch (error) {
+      await notify("❌ <b>آپدیت خودکار ناموفق بود.</b>\n" +
+        escapeHtml(String(error?.message ?? error).slice(0, 300)));
+    }
+    return;
+  }
+  if (state.notifiedVersion !== check.latest) {
+    await notify("🆕 <b>نسخهٔ جدید موجود است:</b> <code>" +
+      escapeHtml(check.latest) + "</code>\n" +
+      "از منوی ربات بخش «🔄 آپدیت‌ها» می‌توانی آن را نصب کنی.");
+    await setUpdateState(db, env, { notifiedVersion: check.latest });
+  }
+}
+
 export default {
   async scheduled(controller, env, context) {
     const db = requireDb(env);
@@ -61,6 +117,9 @@ export default {
       await applyMigrations(db);
       if (controller?.cron === "*/15 * * * *") {
         return cleanupLegacyMessageReviews(db, nowSeconds());
+      }
+      if (controller?.cron === UPDATE_CRON) {
+        return runScheduledUpdateCheck(db, env);
       }
       return cleanupExpired(db, nowSeconds());
     })();
@@ -77,6 +136,7 @@ export default {
         ok: true,
         service: "telegram-bot-mcp",
         version: env.SERVICE_VERSION ?? "unversioned",
+        app_version: env.APP_VERSION ?? "unversioned",
         schema: SCHEMA_VERSION,
       });
     }
