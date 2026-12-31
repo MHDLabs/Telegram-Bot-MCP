@@ -6,7 +6,7 @@
 <meta http-equiv="Cache-Control" content="no-cache">
 <title>Telegram Bot MCP — دیپلوی خودکار</title>
 <meta name="description" content="نصب نمونهٔ مستقل Telegram Bot MCP روی اکانت Cloudflare خودتان.">
-<link rel="stylesheet" href="styles.css?v=5">
+<link rel="stylesheet" href="styles.css?v=6">
 </head>
 <body>
 <div class="blob a" aria-hidden="true"></div>
@@ -23,24 +23,6 @@
     </a>
     <p id="deployerStatus" class="status" aria-live="polite">در حال بررسی Deployer…</p>
   </header>
-
-  <fieldset class="glass" id="modeCard">
-    <legend>حالت نصب</legend>
-    <div class="mode-grid">
-      <label class="radio">
-        <input type="radio" name="mode" value="install" checked>
-        <span><strong>نصب جدید</strong>
-        <small>ساخت Worker و دیتابیس D1 تازه روی اکانت شما.</small></span>
-      </label>
-      <label class="radio">
-        <input type="radio" name="mode" value="adopt">
-        <span><strong>پذیرش نصب موجود</strong>
-        <small>اتصال به Worker و D1 فعلی؛ داده‌ها، دسترسی‌های OAuth و آرشیو
-        حفظ می‌شوند و چیزی حذف نمی‌شود. توکن تلگرام و Webhook Secret در این
-        حالت اختیاری‌اند.</small></span>
-      </label>
-    </div>
-  </fieldset>
 
   <section class="glass" aria-labelledby="cfTitle">
     <h2 id="cfTitle">۱. اتصال Cloudflare</h2>
@@ -66,13 +48,11 @@
       <select id="accountSelect"></select>
     </div>
     <p id="accountResult" class="status" aria-live="polite"></p>
-    <button type="button" id="validateBtn" class="btn ghost-btn">بررسی اتصال</button>
-    <p id="validateResult" class="status" aria-live="polite"></p>
   </section>
 
   <section class="glass" aria-labelledby="tgTitle">
     <h2 id="tgTitle">۲. تنظیمات تلگرام</h2>
-    <label for="botToken">Telegram Bot Token <span class="opt" id="botTokenOpt">(از @BotFather)</span></label>
+    <label for="botToken">Telegram Bot Token <span class="opt">(از @BotFather)</span></label>
     <span class="field">
       <input id="botToken" class="ltr" type="password" autocomplete="off" spellcheck="false" placeholder="123456789:AA…">
       <button type="button" class="ghost" data-toggle="botToken">نمایش</button>
@@ -90,24 +70,19 @@
     </div>
   </section>
 
-  <section class="glass" aria-labelledby="deployTitle">
-    <h2 id="deployTitle">۳. تنظیمات دیپلوی</h2>
-    <label for="workerName">نام Worker</label>
-    <input id="workerName" class="ltr" type="text" value="telegram-bot-mcp" autocomplete="off" spellcheck="false">
-    <label for="databaseName">نام دیتابیس D1</label>
-    <input id="databaseName" class="ltr" type="text" value="telegram-bot-mcp" autocomplete="off" spellcheck="false">
-    <label class="check">
-      <input id="autoUpdate" type="checkbox" checked>
-      <span>آپدیت خودکار فعال باشد (هر ۶ ساعت GitHub Releases بررسی می‌شود؛
-      بعداً از منوی 🔄 آپدیت‌های ربات قابل تغییر است)</span>
-    </label>
-  </section>
-
   <section class="glass" aria-labelledby="installTitle">
-    <h2 id="installTitle">۴. نصب</h2>
+    <h2 id="installTitle">۳. نصب</h2>
     <div class="term" id="term">
       <div class="term-bar" aria-hidden="true"><span></span><span></span><span></span></div>
       <div class="term-body" id="termLog" aria-live="polite"><div class="line">آمادهٔ دیپلوی…</div></div>
+    </div>
+    <div id="warnPanel" class="warn" role="alert" hidden>
+      <p id="warnText"></p>
+      <div class="row">
+        <button type="button" id="forceBtn" class="btn">فورس دیپلوی (جایگزینی)</button>
+        <button type="button" id="deleteBtn" class="btn danger">حذف و نصب تازه</button>
+        <button type="button" id="cancelWarnBtn" class="btn ghost-btn">لغو</button>
+      </div>
     </div>
     <p id="installError" class="error" role="alert" hidden></p>
     <div class="row">
@@ -119,7 +94,7 @@
   </section>
 
   <section class="glass" id="doneCard" aria-labelledby="doneTitle" hidden>
-    <h2 id="doneTitle">۵. تمام شد 🎉</h2>
+    <h2 id="doneTitle">۴. تمام شد 🎉</h2>
     <div id="doneLinks"></div>
     <dl id="doneList"></dl>
     <p>قدم بعدی: ربات را در تلگرام باز کنید و در گفت‌وگوی خصوصی
@@ -132,7 +107,7 @@
     GitHub Releases رسمی می‌آیند و قبل از نصب با SHA-256 بررسی می‌شوند.</p>
   </footer>
 </main>
-<script src="config.js?v=5"></script>
-<script src="app.js?v=5"></script>
+<script src="config.js?v=6"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>

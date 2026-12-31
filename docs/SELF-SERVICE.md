@@ -64,7 +64,7 @@ This document describes the self-service installation and update platform in the
 | GitHub Releases | `MHDLabs/Telegram-Bot-MCP` | Distribution channel for `manifest.json` and `worker.js` (with SHA-256 checksum), consumed by both the installer and the OTA updater. |
 | Release manifest builder | `scripts/build-manifest.mjs` | Maintainer tooling that builds `manifest.json` for a release. |
 
-The deployer is deliberately **stateless**: it keeps no database, no sessions and no per-user records. All installation state lives in the user's own Cloudflare account (Worker + D1) and in the installer's page state for the duration of the flow. If the page is closed mid-install, re-running the installer (or adopt mode) reconciles the installation instead of relying on server-side progress records.
+The deployer is deliberately **stateless**: it keeps no database, no sessions and no per-user records. All installation state lives in the user's own Cloudflare account (Worker + D1) and in the installer's page state for the duration of the flow. If the page is closed mid-install, re-running the installer reconciles the installation instead of relying on server-side progress records.
 
 ## Installer workflow
 
@@ -79,36 +79,50 @@ is then detected automatically from the pasted token via
 `POST /api/accounts` (below) — the account id is kept only in page memory
 and never displayed; an account select appears only when the token reaches
 several accounts. The page stores nothing: no history, no `localStorage`,
-no cookies. On completion it prominently shows the MCP server URL
-(`<worker>/mcp`, with a copy button) and the bot as a `https://t.me/`
-link (when the bot username is known; adopt without a Telegram token shows
-the Worker URL instead).
+no cookies. There are no deployment settings and no install/adopt mode
+toggle: the Worker name, D1 database name (both `telegram-bot-mcp`) and
+auto-update (on) are hardcoded, and there is no separate validate
+button — validation runs automatically as the first install step. On
+completion it prominently shows the MCP server URL (`<worker>/mcp`, with
+a copy button) and the bot as a `https://t.me/` link.
 
 The installer performs the installation as a sequence of discrete steps. Each step is one `POST /api/step` call to the deployer and does real work; there is no dry-run or simulated progress. A step must succeed before the installer advances, and a failed step can be retried without restarting the whole flow.
 
 | # | Step | What it does |
 | --- | --- | --- |
-| 1 | `validate` | Validates the supplied Cloudflare credentials (account and API token) and Telegram bot token before anything is created or changed. |
+| 1 | `validate` | Validates the supplied Cloudflare credentials (account and API token) and Telegram bot token, and detects whether a Worker or D1 database named `telegram-bot-mcp` already exists (returned as `existingWorker`/`existingDatabase`), before anything is created or changed. |
 | 2 | `database` | Ensures the D1 database for the installation exists in the user's account and records its identity for the following steps. |
 | 3 | `release` | Resolves the target release from GitHub Releases and fetches/verifies `manifest.json` and the `worker.js` bundle checksum. |
 | 4 | `deploy` | Deploys the verified `worker.js` as the user's Worker with its D1 binding and plain variables. |
-| 5 | `secrets` | Writes the Worker secrets (Telegram bot token, webhook secret, Cloudflare API token and account ID). In adopt mode, only secrets the user explicitly provided are written. |
+| 5 | `secrets` | Writes the Worker secrets (Telegram bot token, webhook secret, Cloudflare API token and account ID). |
 | 6 | `cron` | Configures the Worker's cron triggers: `*/15` legacy cleanup, `17 3` daily retention cleanup and `23 */6 * * *` OTA update check. |
 | 7 | `webhook` | Registers the Telegram webhook for the deployed Worker URL with its webhook secret. |
 | 8 | `verify` | Verifies the result end to end (Worker reachable, health/schema reporting, webhook registered) before declaring success. |
 
 After `verify`, the completion card shows the MCP URL and the bot's `t.me` link; the user opens the bot in Telegram and sends `/start` in a private chat. The bot also shows the MCP server URL in its `/start` reply and under the main menu's 🔗 لینک MCP button, derived from the registered webhook URL (or an explicit `WORKER_URL` variable when set). The first private account to start the bot becomes the single admin, unless the optional `TELEGRAM_ADMIN_ID` variable restricts who may claim that role.
 
-### Fresh install vs. adopt mode
+### Automatic existing-installation handling
 
-- **Fresh install** creates a new D1 database and Worker in the user's account and configures secrets, cron triggers and the webhook from scratch.
-- **Adopt mode** targets an existing installation (for example one previously deployed through the legacy GitHub Actions path). Adoption:
-  - preserves the existing Worker, D1 database, OAuth clients/grants and the 30-day message archive;
-  - **never deletes** any resource or data;
-  - writes secrets **only if the user provides them** — omitted secrets keep their current values;
-  - brings the Worker to the target release and ensures cron triggers and webhook configuration are in place, so the installation can use OTA updates from then on.
+The installer is fully automatic. When the `validate` step finds an
+existing Worker and/or D1 database named `telegram-bot-mcp` on the
+account, it stops before changing anything and shows a warning naming
+what exists, with three choices:
 
-Adoption is the migration path for existing users; there is no requirement to start over with an empty database.
+- **Force deploy (replace)** — deploys the new version over the existing
+  Worker (existing bindings/secrets are preserved), reuses the existing
+  D1 database and its data, and rewrites the Telegram/Cloudflare secrets
+  and webhook from the form values.
+- **Delete and fresh install** — after an explicit two-step confirmation
+  in the UI, calls the deployer's `delete` step to delete the existing
+  Worker and D1 database (404s tolerated), then installs from scratch.
+  Nothing is ever deleted without that explicit confirmation.
+- **Cancel** — nothing is changed.
+
+When neither resource exists, installation proceeds directly; a missing
+Worker (settings read returning 404) is a fresh install, not an error.
+The backend still accepts an `adopt` mode for API compatibility
+(preserves the existing Worker/D1, never deletes, writes only provided
+secrets), but the installer UI no longer exposes it.
 
 ## Deployer API
 
@@ -139,7 +153,7 @@ One call executes **one** real installation step (`validate`, `database`, `relea
 ### Errors
 
 - A failed step returns an error result for that step only; earlier steps are not rolled back, and later steps are not attempted by the deployer.
-- The installer surfaces the failure, and the user can fix the cause (for example an under-scoped token) and retry the same step. Because steps reconcile existing resources rather than assuming a blank account, retrying a step — or re-running the installer in adopt mode — is the supported recovery path.
+- The installer surfaces the failure, and the user can fix the cause (for example an under-scoped token) and retry the same step. Because steps reconcile existing resources rather than assuming a blank account, retrying a step — or re-running the installer — is the supported recovery path.
 - Error responses must not contain credential values.
 
 ### CORS and statelessness
@@ -226,7 +240,7 @@ Autonomous OTA in this phase requires the user Worker to hold a Cloudflare API t
 Create a **dedicated** Cloudflare API token for this installation — do not reuse a general-purpose or account-wide token — with only:
 
 - **Workers Scripts: Edit** — deploy/update the Worker (installer and OTA).
-- **D1: Edit** — create/attach the installation's database during install/adopt.
+- **D1: Edit** — create/attach/delete the installation's database during install.
 - **Account Settings: Read** — resolve account information during validation.
 - **User Details: Read** — lets the installer's Account ID auto-detect list
   the accounts the token can access.
@@ -234,8 +248,8 @@ Create a **dedicated** Cloudflare API token for this installation — do not reu
 ### Handling rules
 
 - The token is entered in the installer page, sent **per request** to the deployer, and is **not stored or logged** by the deployer or the installer page. Its only durable copy is the `CLOUDFLARE_API_TOKEN` secret in the user's own Worker.
-- Never paste the token into chats, issues, screenshots or commits. If exposure is suspected, **rotate** it: create a replacement token, re-run the installer in adopt mode (or update the Worker secret) with the new value, then **revoke** the old token in the Cloudflare dashboard. Revoking without replacing first disables OTA updates (and installer operations) until a new token is provided; the bot itself keeps running.
-- The same rotate/revoke guidance applies to the Telegram bot token (via BotFather) if it is ever exposed; after rotating it, re-run adopt mode so the Worker secret and webhook are refreshed.
+- Never paste the token into chats, issues, screenshots or commits. If exposure is suspected, **rotate** it: create a replacement token, re-run the installer with force deploy (or update the Worker secret) with the new value, then **revoke** the old token in the Cloudflare dashboard. Revoking without replacing first disables OTA updates (and installer operations) until a new token is provided; the bot itself keeps running.
+- The same rotate/revoke guidance applies to the Telegram bot token (via BotFather) if it is ever exposed; after rotating it, re-run the installer with force deploy so the Worker secret and webhook are refreshed.
 
 ## Limitations and unverified areas
 

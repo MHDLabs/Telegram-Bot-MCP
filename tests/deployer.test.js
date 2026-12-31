@@ -23,7 +23,8 @@ const CONFIG = {
   autoUpdate: true,
 };
 
-function mockFetch(calls, { existing = false, sha = SHA, manifest404 = false, badRedirect = false } = {}) {
+function mockFetch(calls, { existing = false, sha = SHA, manifest404 = false, badRedirect = false, versions404Once = false } = {}) {
+  let versions404Pending = versions404Once;
   return async (url, init = {}) => {
     const u = String(url);
     const method = init.method ?? "GET";
@@ -87,7 +88,25 @@ function mockFetch(calls, { existing = false, sha = SHA, manifest404 = false, ba
         { type: "plain_text", name: "APP_VERSION", text: "2.1.0" },
       ] });
     }
-    if (u.endsWith("/versions")) return cf({ id: "version-1" });
+    if (u.endsWith("/versions")) {
+      if (versions404Pending) {
+        versions404Pending = false;
+        return json({ success: false, errors: [{ message:
+          "This Worker does not exist on your account." }] }, 404);
+      }
+      return cf({ id: "version-1" });
+    }
+    if (method === "PUT" && u.endsWith("/workers/scripts/telegram-bot-mcp")) {
+      return cf({ id: "script-1" });
+    }
+    if (method === "DELETE" && u.endsWith("/workers/scripts/telegram-bot-mcp")) {
+      return existing ? cf({}) :
+        json({ success: false, errors: [{ message: "not found" }] }, 404);
+    }
+    if (method === "DELETE" && u.includes("/d1/database/")) {
+      return existing ? cf({}) :
+        json({ success: false, errors: [{ message: "not found" }] }, 404);
+    }
     if (u.endsWith("/deployments")) return cf({ id: "deployment-1" });
     if (u.endsWith("/subdomain") && method === "POST") return cf({ enabled: true });
     if (u.endsWith("/workers/subdomain")) return cf({ subdomain: "example" });
@@ -214,6 +233,10 @@ test("full install step sequence with mocked upstreams", async () => {
     assert.ok(!JSON.stringify(body).includes(CONFIG.webhookSecret), stepName);
   }
   assert.equal(results.validate.bot.username, "mcp_bot");
+  // Fresh account: settings 404 + no database = nothing exists, and the
+  // deploy step still succeeds with fresh bindings.
+  assert.equal(results.validate.existingWorker, null);
+  assert.equal(results.validate.existingDatabase, null);
   assert.equal(results.database.databaseId, "new-db");
   assert.equal(results.database.reused, false);
   assert.equal(results.deploy.workerUrl,
@@ -349,4 +372,73 @@ test("accounts endpoint rejects missing token and maps upstream errors", async (
   assert.equal(body.error.code, "cloudflare");
   assert.equal(body.error.upstream_status, 403);
   assert.ok(!JSON.stringify(body).includes(CONFIG.cloudflareApiToken));
+});
+
+test("validate detects existing Worker and database for the warning flow", async () => {
+  const { body } = await step(mockFetch([], { existing: true }), "validate");
+  assert.equal(body.ok, true);
+  assert.equal(body.result.existingWorker.name, "telegram-bot-mcp");
+  assert.deepEqual(body.result.existingDatabase,
+    { name: "telegram-bot-mcp", databaseId: "existing-db" });
+  assert.equal(body.state.databaseId, "existing-db");
+});
+
+test("deploy creates a brand-new Worker when versions API 404s", async () => {
+  const calls = [];
+  const { body } = await step(
+    mockFetch(calls, { versions404Once: true }), "deploy",
+    { state: { databaseId: "new-db" } });
+  assert.equal(body.ok, true, JSON.stringify(body));
+  assert.equal(body.result.versionId, "version-1");
+  const put = calls.find((c) => c.method === "PUT" &&
+    c.url.endsWith("/workers/scripts/telegram-bot-mcp"));
+  assert.ok(put, "classic script upload fallback ran");
+  assert.equal(calls.filter((c) => c.url.endsWith("/versions")).length, 2);
+});
+
+test("force install overwrites existing Worker, reuses D1, sets secrets", async () => {
+  const calls = [];
+  const fetchFn = mockFetch(calls, { existing: true });
+  let state = {};
+  const results = {};
+  for (const stepName of ["validate", "database", "release", "deploy",
+    "secrets", "cron", "webhook", "verify"]) {
+    const { body } = await step(fetchFn, stepName, { state });
+    assert.equal(body.ok, true, stepName + ": " + JSON.stringify(body));
+    state = body.state;
+    results[stepName] = body.result;
+  }
+  assert.equal(results.database.databaseId, "existing-db");
+  assert.equal(results.database.reused, true);
+  assert.deepEqual(results.secrets.secretsSet, [
+    "TELEGRAM_BOT_TOKEN", "TELEGRAM_WEBHOOK_SECRET",
+    "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID",
+  ]);
+  assert.equal(results.webhook.webhookUrl,
+    "https://telegram-bot-mcp.example.workers.dev/webhook/telegram");
+  assert.equal(calls.some((c) => c.method === "DELETE"), false);
+  const versionCall = calls.find((c) => c.url.endsWith("/versions"));
+  const metadata = JSON.parse(await versionCall.init.body.get("metadata").text());
+  const byName = Object.fromEntries(metadata.bindings.map((b) => [b.name, b]));
+  assert.deepEqual(byName.DB, { type: "d1", name: "DB", id: "existing-db" });
+  assert.deepEqual(byName.TELEGRAM_BOT_TOKEN,
+    { type: "inherit", name: "TELEGRAM_BOT_TOKEN" });
+});
+
+test("delete step removes Worker and D1, tolerating 404s", async () => {
+  const calls = [];
+  const gone = await step(mockFetch(calls, { existing: true }), "delete");
+  assert.equal(gone.body.ok, true, JSON.stringify(gone.body));
+  assert.equal(gone.body.result.deletedWorker, true);
+  assert.equal(gone.body.result.deletedDatabase, true);
+  assert.ok(calls.some((c) => c.method === "DELETE" &&
+    c.url.endsWith("/workers/scripts/telegram-bot-mcp")));
+  assert.ok(calls.some((c) => c.method === "DELETE" &&
+    c.url.endsWith("/d1/database/existing-db")));
+  assert.ok(!JSON.stringify(gone.body).includes(CONFIG.cloudflareApiToken));
+
+  const fresh = await step(mockFetch([]), "delete");
+  assert.equal(fresh.body.ok, true, JSON.stringify(fresh.body));
+  assert.equal(fresh.body.result.deletedWorker, false);
+  assert.equal(fresh.body.result.deletedDatabase, false);
 });

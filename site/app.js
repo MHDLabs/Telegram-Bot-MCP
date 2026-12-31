@@ -12,6 +12,9 @@
 
   var STEP_ORDER = ["validate", "database", "release", "deploy",
     "secrets", "cron", "webhook", "verify"];
+  // Hardcoded deployment identity: no settings UI, fully automatic.
+  var WORKER_NAME = "telegram-bot-mcp";
+  var DATABASE_NAME = "telegram-bot-mcp";
   var STEP_LABEL = {
     validate: "بررسی اتصال Cloudflare و تلگرام",
     database: "ساخت / پیدا کردن دیتابیس D1",
@@ -21,6 +24,7 @@
     cron: "تنظیم Cron Triggerها",
     webhook: "ثبت Webhook تلگرام",
     verify: "بررسی نهایی دیپلوی",
+    delete: "حذف Worker و دیتابیس موجود",
   };
 
   var state = {};
@@ -30,10 +34,11 @@
   // Auto-detected from the token; never displayed, never stored.
   var accountId = "";
   var accountForToken = "";
+  // Existing-installation decision for this run: null (not asked yet),
+  // "force" (overwrite, keep D1) or "delete" (delete, then fresh).
+  var existingChoice = null;
+  var deleteArmed = false;
 
-  function mode() {
-    return document.querySelector('input[name="mode"]:checked').value;
-  }
   function config() {
     return {
       cloudflareApiToken: $("cfToken").value.trim(),
@@ -41,9 +46,9 @@
       telegramBotToken: $("botToken").value.trim(),
       adminId: $("adminId").value.trim() || null,
       webhookSecret: $("webhookSecret").value.trim(),
-      workerName: $("workerName").value.trim(),
-      databaseName: $("databaseName").value.trim(),
-      autoUpdate: $("autoUpdate").checked,
+      workerName: WORKER_NAME,
+      databaseName: DATABASE_NAME,
+      autoUpdate: true,
     };
   }
 
@@ -52,14 +57,7 @@
     if (cfg.cloudflareApiToken.length < 10) {
       errors.push("Cloudflare API Token لازم است.");
     }
-    if (!/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(cfg.workerName)) {
-      errors.push("نام Worker فقط حروف کوچک، عدد و خط تیره می‌تواند باشد.");
-    }
-    if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$/.test(cfg.databaseName)) {
-      errors.push("نام دیتابیس معتبر نیست.");
-    }
-    if ((mode() === "install" || cfg.telegramBotToken) &&
-        !/^\d+:[A-Za-z0-9_-]{30,}$/.test(cfg.telegramBotToken)) {
+    if (!/^\d+:[A-Za-z0-9_-]{30,}$/.test(cfg.telegramBotToken)) {
       errors.push("قالب Telegram Bot Token معتبر نیست.");
     }
     if (cfg.webhookSecret && !/^[A-Za-z0-9_-]{1,256}$/.test(cfg.webhookSecret)) {
@@ -153,7 +151,7 @@
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        step: step, mode: mode(), config: config(), state: state,
+        step: step, mode: "install", config: config(), state: state,
       }),
     });
     var body = await response.json().catch(function () { return null; });
@@ -168,7 +166,8 @@
   }
 
   function setBusy(busy) {
-    ["installBtn", "validateBtn", "retryBtn"].forEach(function (id) {
+    ["installBtn", "retryBtn", "forceBtn", "deleteBtn",
+      "cancelWarnBtn"].forEach(function (id) {
       $(id).disabled = busy;
     });
     document.querySelectorAll("input, select").forEach(function (input) {
@@ -189,6 +188,11 @@
         var result = await callStep(current);
         logLine(STEP_LABEL[current] +
           (result && result.skipped ? " — رد شد (حفظ شد)" : " — انجام شد ✓"));
+        if (current === "validate" && !existingChoice &&
+            (result.existingWorker || result.existingDatabase)) {
+          showWarning(result);
+          return;
+        }
       }
       logLine("دیپلوی کامل شد ✓");
       failedStep = null;
@@ -205,6 +209,49 @@
     } finally {
       setBusy(false);
     }
+  }
+
+  function showWarning(result) {
+    var found = [];
+    if (result.existingWorker) {
+      found.push("Worker با نام «" + WORKER_NAME + "»");
+    }
+    if (result.existingDatabase) {
+      found.push("دیتابیس D1 با نام «" + DATABASE_NAME + "»");
+    }
+    $("warnText").textContent = "هشدار: روی این اکانت از قبل " +
+      found.join(" و ") + " وجود دارد. هنوز هیچ‌چیز تغییر نکرده است. " +
+      "«فورس دیپلوی» نسخهٔ تازه را روی همان Worker می‌نشاند و دیتابیس " +
+      "و داده‌هایش حفظ می‌شوند؛ «حذف و نصب تازه» هر دو را پاک می‌کند " +
+      "و از صفر نصب می‌کند.";
+    deleteArmed = false;
+    $("deleteBtn").textContent = "حذف و نصب تازه";
+    $("deleteBtn").classList.remove("armed");
+    $("warnPanel").hidden = false;
+    $("warnPanel").scrollIntoView({ behavior: "smooth" });
+    logLine("نصب موجود پیدا شد؛ منتظر تصمیم شما (فورس / حذف / لغو)…", true);
+  }
+
+  async function deleteThenInstall() {
+    $("warnPanel").hidden = true;
+    setBusy(true);
+    try {
+      logLine(STEP_LABEL.delete + " …");
+      await callStep("delete");
+      logLine(STEP_LABEL.delete + " — انجام شد ✓");
+    } catch (error) {
+      failedStep = "delete";
+      logLine("قدم «" + STEP_LABEL.delete + "» ناموفق بود: " +
+        error.message, true);
+      var box = $("installError");
+      box.textContent = "حذف نصب موجود ناموفق بود: " + error.message;
+      box.hidden = false;
+      $("retryBtn").hidden = false;
+      setBusy(false);
+      return;
+    }
+    setBusy(false);
+    runFrom("database");
   }
 
   function copyButton(value, label) {
@@ -227,9 +274,7 @@
     var username = results.validate && results.validate.bot
       ? results.validate.bot.username : null;
     var version = state.version || (results.deploy || {}).version || "";
-    var webhook = results.webhook && results.webhook.skipped
-      ? "حفظ شد (adopt)"
-      : (results.verify && results.verify.webhook
+    var webhook = (results.verify && results.verify.webhook
         ? (results.verify.webhook.matches ? "ثبت شد ✓" : "عدم تطابق ⚠")
         : "ثبت شد ✓");
 
@@ -264,11 +309,10 @@
     links.appendChild(botP);
 
     var rows = [
-      ["نام Worker", $("workerName").value.trim(), false],
-      ["نام دیتابیس", $("databaseName").value.trim(), false],
+      ["نام Worker", WORKER_NAME, false],
+      ["نام دیتابیس", DATABASE_NAME, false],
       ["نسخهٔ نصب‌شده", version, true],
       ["Webhook تلگرام", webhook, false],
-      ["حالت", mode() === "adopt" ? "پذیرش نصب موجود" : "نصب جدید", false],
     ];
     if (generatedSecret) {
       rows.push(["Webhook Secret ساخته‌شده", $("webhookSecret").value, true]);
@@ -308,37 +352,8 @@
     }
   });
 
-  $("validateBtn").addEventListener("click", async function () {
-    var out = $("validateResult");
-    var errors = validateClient(config());
-    if (errors.length) {
-      out.textContent = errors.join(" ");
-      out.className = "status";
-      return;
-    }
-    out.textContent = "در حال بررسی…";
-    setBusy(true);
-    try {
-      await ensureAccount();
-      var result = await callStep("validate");
-      out.textContent = "متصل شد ✓" +
-        (result.bot && result.bot.username
-          ? " ربات: @" + result.bot.username + "." : "") +
-        (result.existingWorker
-          ? " Worker موجود پیدا شد." : "");
-      out.className = "status ok";
-      logLine("اتصال Cloudflare و تلگرام تأیید شد ✓");
-    } catch (error) {
-      out.textContent = "بررسی اتصال ناموفق بود: " + error.message;
-      out.className = "status";
-      logLine("بررسی اتصال ناموفق بود: " + error.message, true);
-    } finally {
-      setBusy(false);
-    }
-  });
-
   $("installBtn").addEventListener("click", async function () {
-    if (mode() === "install" && !$("webhookSecret").value.trim()) {
+    if (!$("webhookSecret").value.trim()) {
       $("webhookSecret").value = generateSecret();
       generatedSecret = true;
     }
@@ -351,13 +366,13 @@
     }
     box.hidden = true;
     state = {};
-    // Keep a prior validate result (bot username) for the done card.
-    results = results.validate ? { validate: results.validate } : {};
+    results = {};
+    existingChoice = null;
+    deleteArmed = false;
+    $("warnPanel").hidden = true;
     $("doneCard").hidden = true;
     clearLog();
-    logLine(mode() === "adopt"
-      ? "شروع پذیرش نصب موجود…"
-      : "شروع دیپلوی جدید…");
+    logLine("شروع دیپلوی خودکار…");
     setBusy(true);
     try {
       await ensureAccount();
@@ -373,17 +388,32 @@
   });
 
   $("retryBtn").addEventListener("click", function () {
-    if (failedStep) runFrom(failedStep);
+    if (failedStep === "delete") deleteThenInstall();
+    else if (failedStep) runFrom(failedStep);
   });
 
-  document.querySelectorAll('input[name="mode"]').forEach(function (radio) {
-    radio.addEventListener("change", function () {
-      $("installBtn").textContent =
-        mode() === "adopt" ? "پذیرش نصب موجود" : "شروع دیپلوی";
-      $("botTokenOpt").textContent = mode() === "adopt"
-        ? "(در حالت adopt اختیاری است)"
-        : "(از @BotFather)";
-    });
+  $("forceBtn").addEventListener("click", function () {
+    existingChoice = "force";
+    $("warnPanel").hidden = true;
+    logLine("فورس دیپلوی انتخاب شد؛ دیتابیس موجود حفظ می‌شود.");
+    runFrom("database");
+  });
+
+  $("deleteBtn").addEventListener("click", function () {
+    if (!deleteArmed) {
+      deleteArmed = true;
+      $("deleteBtn").textContent =
+        "تأیید حذف Worker و دیتابیس؟ (برگشت ندارد)";
+      $("deleteBtn").classList.add("armed");
+      return;
+    }
+    existingChoice = "delete";
+    deleteThenInstall();
+  });
+
+  $("cancelWarnBtn").addEventListener("click", function () {
+    $("warnPanel").hidden = true;
+    logLine("نصب لغو شد؛ هیچ‌چیز تغییر نکرد.");
   });
 
   // Best-effort Deployer status; failure warns but never blocks the form.

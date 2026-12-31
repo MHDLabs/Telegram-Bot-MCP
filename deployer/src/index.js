@@ -7,9 +7,12 @@
 // progress reflects backend results, not frontend simulation.
 //
 // Steps: validate -> database -> release -> deploy -> secrets -> cron ->
-// webhook -> verify. Modes: "install" (create/reuse by name) and "adopt"
-// (existing Worker + D1 preserved, nothing created or deleted, secrets
-// only set when provided).
+// webhook -> verify, plus an explicit "delete" step the installer only
+// calls after the user confirms replacing an existing installation.
+// Modes: "install" (create/reuse by name; the installer UI always uses
+// it and warns before overwriting) and "adopt" (existing Worker + D1
+// preserved, nothing created or deleted, secrets only set when
+// provided; kept for API compatibility).
 //
 // Note on ordering: the secrets endpoint requires an existing script, so
 // deploy runs first; each secret PUT creates and deploys a new Worker
@@ -43,7 +46,7 @@ export const ALLOWED_UPDATES = [
 ];
 export const STEPS = [
   "validate", "database", "release", "deploy",
-  "secrets", "cron", "webhook", "verify",
+  "secrets", "cron", "webhook", "verify", "delete",
 ];
 
 const CORS_HEADERS = {
@@ -135,14 +138,18 @@ function cfBase(config) {
   return CLOUDFLARE_API + "/accounts/" + config.cloudflareAccountId;
 }
 
-async function cloudflare(ctx, path, init = {}) {
-  const { response, body } = await callJson(ctx.fetchFn, cfBase(ctx.config) + path, {
+async function cloudflareRaw(ctx, path, init = {}) {
+  return callJson(ctx.fetchFn, cfBase(ctx.config) + path, {
     ...init,
     headers: {
       authorization: "Bearer " + ctx.config.cloudflareApiToken,
       ...(init.headers ?? {}),
     },
   }, ctx.secrets);
+}
+
+async function cloudflare(ctx, path, init = {}) {
+  const { response, body } = await cloudflareRaw(ctx, path, init);
   if (!response.ok || body?.success === false) {
     const detail = body?.errors?.[0]?.message;
     throw new StepError("cloudflare",
@@ -151,6 +158,16 @@ async function cloudflare(ctx, path, init = {}) {
       502, response.status);
   }
   return body?.result ?? body;
+}
+
+// Existence probe: 404 means "not there", never an install failure.
+async function cloudflareOrNull(ctx, path) {
+  try {
+    return await cloudflare(ctx, path);
+  } catch (error) {
+    if (error.upstreamStatus === 404) return null;
+    throw error;
+  }
 }
 
 async function telegram(ctx, method, payload = {}) {
@@ -295,6 +312,22 @@ async function existingSettings(ctx) {
   return cloudflare(ctx, scriptPath(ctx.config) + "/settings");
 }
 
+// Settings of the target Worker, or null when it does not exist yet
+// (fresh install): a 404 here must never fail the deploy.
+async function existingSettingsOrNull(ctx) {
+  return cloudflareOrNull(ctx, scriptPath(ctx.config) + "/settings");
+}
+
+async function findDatabase(ctx) {
+  const list = await cloudflare(ctx,
+    "/d1/database?name=" + encodeURIComponent(ctx.config.databaseName));
+  const match = (Array.isArray(list) ? list : [])
+    .find((db) => db.name === ctx.config.databaseName);
+  return match
+    ? { name: match.name, databaseId: match.uuid ?? match.id ?? null }
+    : null;
+}
+
 function summarizeBindings(settings) {
   const bindings = Array.isArray(settings?.bindings) ? settings.bindings : [];
   const d1 = bindings.find((b) => b.type === "d1" && b.name === "DB") ??
@@ -316,27 +349,25 @@ async function stepValidate(ctx) {
     const me = await telegram(ctx, "getMe");
     result.bot = { id: me.id, username: me.username ?? null };
   }
-  if (ctx.mode === "adopt") {
-    let settings;
-    try {
-      settings = await existingSettings(ctx);
-    } catch (error) {
-      if (error.upstreamStatus === 404) {
-        throw new StepError("adopt_not_found",
-          "No existing Worker named " + ctx.config.workerName +
-          " was found in this account.", 404);
-      }
-      throw error;
-    }
-    const summary = summarizeBindings(settings);
-    result.existingWorker = {
-      name: ctx.config.workerName,
-      bindingNames: summary.names,
-      databaseId: summary.databaseId,
-    };
-    return { result, state: { databaseId: summary.databaseId } };
+  // Automatic existing-installation detection: the installer warns and
+  // asks (force deploy / delete / cancel) when either resource exists,
+  // before anything is changed. Absence (404) is a fresh install.
+  const settings = await existingSettingsOrNull(ctx);
+  const summary = settings ? summarizeBindings(settings) : null;
+  result.existingWorker = settings ? {
+    name: ctx.config.workerName,
+    bindingNames: summary.names,
+    databaseId: summary.databaseId,
+  } : null;
+  result.existingDatabase = await findDatabase(ctx);
+  if (ctx.mode === "adopt" && !settings) {
+    throw new StepError("adopt_not_found",
+      "No existing Worker named " + ctx.config.workerName +
+      " was found in this account.", 404);
   }
-  return { result, state: {} };
+  const databaseId = summary?.databaseId ??
+    result.existingDatabase?.databaseId ?? null;
+  return { result, state: databaseId ? { databaseId } : {} };
 }
 
 async function stepDatabase(ctx) {
@@ -344,15 +375,12 @@ async function stepDatabase(ctx) {
     // Never create or delete in adopt mode: resolve the bound database.
     let databaseId = ctx.state.databaseId ?? null;
     if (!databaseId) {
-      const summary = summarizeBindings(await existingSettings(ctx));
-      databaseId = summary.databaseId;
+      const settings = await existingSettingsOrNull(ctx);
+      databaseId = settings
+        ? summarizeBindings(settings).databaseId : null;
     }
     if (!databaseId) {
-      const list = await cloudflare(ctx,
-        "/d1/database?name=" + encodeURIComponent(ctx.config.databaseName));
-      const match = (Array.isArray(list) ? list : [])
-        .find((db) => db.name === ctx.config.databaseName);
-      databaseId = match?.uuid ?? match?.id ?? null;
+      databaseId = (await findDatabase(ctx))?.databaseId ?? null;
     }
     if (!databaseId) {
       throw new StepError("adopt_database_not_found",
@@ -364,12 +392,9 @@ async function stepDatabase(ctx) {
       state: { databaseId },
     };
   }
-  const list = await cloudflare(ctx,
-    "/d1/database?name=" + encodeURIComponent(ctx.config.databaseName));
-  const match = (Array.isArray(list) ? list : [])
-    .find((db) => db.name === ctx.config.databaseName);
-  if (match) {
-    const databaseId = match.uuid ?? match.id;
+  const match = await findDatabase(ctx);
+  if (match?.databaseId) {
+    const databaseId = match.databaseId;
     return {
       result: { databaseId, databaseName: ctx.config.databaseName, reused: true },
       state: { databaseId },
@@ -429,8 +454,12 @@ async function stepDeploy(ctx) {
   const bundle = await downloadVerifiedBundle(ctx, release);
   const updates = plainTextBindings(ctx, release.version);
   let bindings;
-  if (ctx.mode === "adopt") {
-    const summary = summarizeBindings(await existingSettings(ctx));
+  // Preserve existing bindings/secrets whenever the Worker already
+  // exists (adopt or force deploy); a settings 404 is a fresh install
+  // and proceeds with fresh bindings instead of failing.
+  const existing = await existingSettingsOrNull(ctx);
+  if (existing) {
+    const summary = summarizeBindings(existing);
     bindings = [];
     const seen = new Set();
     for (const binding of summary.bindings) {
@@ -465,17 +494,36 @@ async function stepDeploy(ctx) {
       COMPATIBILITY_FLAGS).filter((flag) => flag !== "fetch_redirect_error"),
     bindings,
   };
-  const form = new FormData();
-  form.append("metadata", new Blob([JSON.stringify(metadata)], {
-    type: "application/json",
-  }), "metadata.json");
-  form.append("worker.js", new Blob([bundle], {
-    type: "application/javascript+module",
-  }), "worker.js");
-  const created = await cloudflare(ctx, scriptPath(ctx.config) + "/versions", {
-    method: "POST",
-    body: form,
-  });
+  const uploadForm = () => {
+    const form = new FormData();
+    form.append("metadata", new Blob([JSON.stringify(metadata)], {
+      type: "application/json",
+    }), "metadata.json");
+    form.append("worker.js", new Blob([bundle], {
+      type: "application/javascript+module",
+    }), "worker.js");
+    return form;
+  };
+  let created;
+  try {
+    created = await cloudflare(ctx, scriptPath(ctx.config) + "/versions", {
+      method: "POST",
+      body: uploadForm(),
+    });
+  } catch (error) {
+    if (error.upstreamStatus !== 404) throw error;
+    // Brand-new Worker: the Versions API has no script to version yet
+    // ("This Worker does not exist on your account"). Create the script
+    // with the classic upload, then create the version to deploy.
+    await cloudflare(ctx, scriptPath(ctx.config), {
+      method: "PUT",
+      body: uploadForm(),
+    });
+    created = await cloudflare(ctx, scriptPath(ctx.config) + "/versions", {
+      method: "POST",
+      body: uploadForm(),
+    });
+  }
   const versionId = created?.id;
   if (!versionId) {
     throw new StepError("cloudflare",
@@ -626,6 +674,49 @@ async function stepVerify(ctx) {
   return { result, state: { workerUrl, version: body.app_version ?? ctx.state.version ?? null } };
 }
 
+// Explicit replacement only: the installer calls this after the user
+// confirms deleting the existing Worker and D1 database. 404s are
+// tolerated so a partially-deleted installation can be retried.
+async function stepDelete(ctx) {
+  const worker = await cloudflareRaw(ctx, scriptPath(ctx.config),
+    { method: "DELETE" });
+  if (!worker.response.ok && worker.response.status !== 404) {
+    const detail = worker.body?.errors?.[0]?.message;
+    throw new StepError("cloudflare",
+      sanitize("Deleting the existing Worker failed (HTTP " +
+        worker.response.status + "): " +
+        (typeof detail === "string" ? detail : "request rejected"),
+        ctx.secrets),
+      502, worker.response.status);
+  }
+  const database = await findDatabase(ctx);
+  let deletedDatabase = false;
+  if (database?.databaseId) {
+    const gone = await cloudflareRaw(ctx,
+      "/d1/database/" + encodeURIComponent(database.databaseId),
+      { method: "DELETE" });
+    if (!gone.response.ok && gone.response.status !== 404) {
+      const detail = gone.body?.errors?.[0]?.message;
+      throw new StepError("cloudflare",
+        sanitize("Deleting the existing D1 database failed (HTTP " +
+          gone.response.status + "): " +
+          (typeof detail === "string" ? detail : "request rejected"),
+          ctx.secrets),
+        502, gone.response.status);
+    }
+    deletedDatabase = gone.response.ok;
+  }
+  return {
+    result: {
+      deletedWorker: worker.response.ok,
+      deletedDatabase,
+      workerName: ctx.config.workerName,
+      databaseName: ctx.config.databaseName,
+    },
+    state: { databaseId: null, workerUrl: null, versionId: null },
+  };
+}
+
 const STEP_HANDLERS = {
   validate: stepValidate,
   database: stepDatabase,
@@ -635,6 +726,7 @@ const STEP_HANDLERS = {
   cron: stepCron,
   webhook: stepWebhook,
   verify: stepVerify,
+  delete: stepDelete,
 };
 
 // ------------------------------------------------------------------ router
