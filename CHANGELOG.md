@@ -4,6 +4,18 @@ All notable public changes to this project are documented here. Published releas
 
 ## [Unreleased]
 
+### Fixed (unreleased fix branch; not deployed)
+- Resolve an existing Worker's D1 UUID from its actual binding before Force Deploy; reject same-name decoys and ambiguous bindings.
+- Refuse to reuse a same-name D1 already bound to another Worker; verify D1 identity and other Worker references before destructive deletion.
+- Preserve custom Cron Triggers by merging the current schedule list with the project's required schedules.
+- Add a secret-protected `/internal/verify-installation` route that applies pending migrations and checks the live D1 `_migrations` registry.
+- Bound D1 reference scanning to 40 other Workers for the Cloudflare Workers Free subrequest budget; larger/incompletely paginated accounts fail closed.
+- Align the Deployer version constant with `SERVICE_VERSION` and preserve retryability after a partially completed delete.
+
+### Verification
+- Fix branch CI run [52999220940](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52999220940) passed 208 unit tests and 33 compatibility checks; Gitleaks reported no leaks and npm audit found zero vulnerabilities.
+- These changes are not part of the published v2.3.1 Worker bundle or the deployed Deployer. Publish a compatible Worker release before deploying the updated Deployer.
+
 ## [2.3.1] - 2026-12-31
 
 ### Fixed

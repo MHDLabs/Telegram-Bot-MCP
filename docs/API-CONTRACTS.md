@@ -19,7 +19,8 @@ This document describes the v2.3.1 Telegram Bot MCP service: 40 typed MCP tools 
 | Route | Method | Contract |
 | --- | --- | --- |
 | / | GET | Minimal service information; no secrets or private account data |
-| /health | GET | Minimal service status and D1 schema version |
+| /health | GET | Service identity, configured versions and source schema constant. Does not run or inspect D1 migrations. |
+| /internal/verify-installation | POST | Installer-only route; requires `x-telegram-setup-secret` to match `TELEGRAM_WEBHOOK_SECRET`, applies pending migrations and verifies the actual D1 `_migrations` registry. Added on the unreleased fix branch; requires a compatible Worker release. |
 | /.well-known/oauth-authorization-server | GET | OAuth authorization-server metadata, including supported scopes and client registration capabilities |
 | /.well-known/oauth-protected-resource | GET | Protected-resource metadata and canonical MCP resource identifier |
 | /oauth/authorize | GET | Validate an OAuth authorization request and begin Telegram owner consent |

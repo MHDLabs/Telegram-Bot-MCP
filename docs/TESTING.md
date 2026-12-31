@@ -24,7 +24,7 @@ The Deploy Platform workflow deploys the Deployer Worker, then checks its `/heal
 
 The legacy direct deployment workflow is manual-only and requires `workflow_dispatch` with `confirm_legacy=LEGACY`. A normal push to `main` does not deploy the maintainer's primary Worker.
 
-## Current automated evidence — 31 December 2026
+## Current main-branch automated evidence — 31 December 2026
 
 The current main head reviewed for this documentation update is `542c39b1a2dd620ca7a4c2fd7f3c4a57bb58c154`.
 
@@ -34,6 +34,19 @@ The current main head reviewed for this documentation update is `542c39b1a2dd620
 - [v2.3.1 CI run 52981707439](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52981707439): 194 unit tests and 33 compatibility checks passed.
 
 The separate `Push on main` workflow run 52981571362 had the JavaScript/TypeScript CodeQL job cancelled while the Actions analysis job passed. This did not fail the CI or Deploy Platform runs above.
+
+## Unreleased Deployer safety fixes — fix branch
+
+Fix branch: `fix/deployer-d1-cron-verify-20261231`, commit `3ccf2c4fdc6bfcb410a966c1758b65898ee7872b`.
+
+- [CI run 52999220940](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52999220940) passed.
+- **208 unit tests passed, 0 failed.**
+- **33 Worker/MCP compatibility checks passed, 0 failed.**
+- Gitleaks scanned fetched Git history and reported no leaks.
+- `npm audit --audit-level=high` reported **0 vulnerabilities**.
+- New unit tests cover actual D1 binding selection, same-name decoy rejection, refusal to reuse a D1 already bound to another Worker, custom Cron preservation, safe partial-delete retries, Free-plan scan-budget refusal and actual migration-registry verification.
+
+These results apply to the fix branch only. They do not prove deployment or live Cloudflare/D1 behavior. The new Deployer Verify step requires a Worker release containing `/internal/verify-installation`; the published v2.3.1 bundle does not contain this endpoint. Publish that Worker release before deploying the updated Deployer.
 
 ## Owner-reported live verification
 
@@ -49,9 +62,9 @@ The owner also confirmed that the Update Center interaction works in Telegram. T
 
 ## Verification boundaries and remaining tests
 
-The installer's final `verify` step checks the Worker `/health` response and Telegram webhook URL. The Worker `/health` handler reports the application's schema constant; it does not execute pending D1 migrations or inspect the live `_migrations` table. D1 migrations run when a D1-backed route or scheduled handler invokes `applyMigrations`.
+The public Worker `/health` handler still reports the application's schema constant and does not itself run migrations. The fix branch adds a secret-protected `/internal/verify-installation` endpoint that applies migrations and checks the real `_migrations` registry; the Deployer calls it during `verify`. This route is not in the published v2.3.1 bundle, so the compatible Worker release must be published before the Deployer update is deployed.
 
-The current Force Deploy path preserves an existing Worker's bindings, but the installer database step resolves D1 by the fixed name. Test any installation with a differently named D1 database or nonstandard binding separately. The installer's Cron step writes the project's three schedules as a set and should not be assumed to preserve arbitrary custom schedules. Delete-and-fresh-install permanently removes the fixed-name Worker and D1; it is not a reversible operation.
+The fix branch resolves the existing Worker's actual D1 binding by UUID during Force Deploy, rejects a same-name decoy, and checks D1 sharing before reusing an unbound same-name database. Delete checks the D1 identity and whether another Worker uses it before any DELETE. This safety scan is limited to 40 other Workers to remain under the Free-plan subrequest budget; larger accounts fail closed. The Cron step reads and merges existing schedules with the project's three schedules. These are CI-tested branch changes, not yet live-tested or deployed.
 
 Still open:
 - Full live execution matrix for all 40 tools through supported third-party MCP clients.

@@ -43,11 +43,11 @@ GitHub Releases ── worker.js + manifest.json + SHA-256
 
 The installer uses fixed names (`telegram-bot-mcp`) and performs `validate`, `database`, `release`, `deploy`, `secrets`, `cron`, `webhook` and `verify` through real Deployer API calls. The UI detects an existing Worker/D1 by those names and pauses before changes.
 
-For an existing standard installation, Force Deploy replaces the Worker bundle and retains the D1 binding/data, then refreshes supplied secrets and webhook settings. Delete and fresh install is explicitly destructive: after two UI confirmations it deletes the fixed-name Worker and D1, then starts a new install. Cancel performs no installation change.
+The fix branch resolves the existing Worker's actual D1 binding by UUID before Force Deploy and retains that same binding/data, then refreshes supplied secrets and webhook settings. Delete and fresh install is explicitly destructive: after two UI confirmations it verifies the exact D1 identity and checks other Worker references before deleting. A shared, mismatched or unverifiable D1 stops the operation without a DELETE. Cancel performs no installation change.
 
 The Deployer API retains an `adopt` mode for compatibility, but the current UI does not expose an Install/Adopt toggle. It uses Force Deploy or Delete and fresh install for an existing named installation.
 
-**Operational edge cases:** the UI assumes the standard Worker and D1 names. The database step resolves D1 by fixed name, while Worker deployment preserves any existing D1 binding. A Worker bound to a differently named D1 requires a separate identity review before Force Deploy. The Delete step targets the fixed Worker and D1 names, so verify that both resources belong exclusively to the installation before using it. The Cron step writes the project's fixed schedules rather than merging arbitrary custom Cron Triggers.
+**Operational edge cases:** the UI fixes the target Worker name and fresh-install D1 name, but the fix branch preserves an unambiguous existing D1 binding even when that database has a different name. A same-name D1 already used by another Worker is not reused. Delete checks the exact D1 UUID and Worker references before the first DELETE. The account-wide reference scan is limited to 40 other Workers under the Free-plan subrequest budget; larger or incompletely paginated accounts fail closed. The fix branch merges the project's Cron schedules with existing custom triggers.
 
 ## Data flow
 
@@ -68,7 +68,8 @@ Every MCP request passes OAuth token validation and the required scope checks be
 | Route | Purpose |
 | --- | --- |
 | `/` | Minimal service information |
-| `/health` | Service/version and source schema-version response |
+| `/health` | Service/version and source schema-version response; does not itself apply migrations or inspect the live migration table |
+| `/internal/verify-installation` | Fix-branch installer endpoint, secret-protected by `TELEGRAM_WEBHOOK_SECRET`; applies migrations and checks the actual `_migrations` registry |
 | `/webhook/telegram` | Telegram messages and callbacks |
 | `/oauth/authorize` | Start Telegram approval |
 | `/oauth/poll/{id}` | Poll approval result |
@@ -91,7 +92,7 @@ The user Worker's Cron Triggers are:
 
 The updater verifies the release manifest and `worker.js` SHA-256, then creates a Cloudflare Worker Version and Deployment while preserving existing bindings and secrets. The update deployment does not change script-level Cron Triggers. The Telegram Update Center (🔄 آپدیت‌ها) provides manual checking, manual application and the auto-update preference.
 
-Migrations 0001–0012 are append-only and run when a D1-backed route or scheduled handler invokes the migration registry. The public `/health` response reports the source schema constant and does not itself execute migrations or query the live migration table.
+Migrations 0001–0012 are append-only and run when a D1-backed route or scheduled handler invokes the migration registry. The fix branch adds `/internal/verify-installation` for the installer: it authenticates with the existing Webhook Secret, applies pending migrations and checks the actual `_migrations` registry. The public `/health` response still reports the source schema constant only. The new Deployer Verify step requires a new Worker release that contains this route; publish that release before deploying the updated Deployer.
 
 ## Configuration and trust boundaries
 
@@ -107,4 +108,4 @@ The installer sends credentials to the public Deployer per request. The Deployer
 - Tag pushes matching `v*` build release artifacts and attach them to the matching GitHub Release.
 - `main` is unprotected by owner preference; no branch-protection or protected-environment approval gate is claimed.
 
-See [Operations](OPERATIONS.md), [Testing](TESTING.md), [Security model](SECURITY-MODEL.md) and [Self-Service](SELF-SERVICE.md) for procedures and limitations.
+The D1 verification endpoint and Deployer safety fixes described above are implemented on the unmerged fix branch and CI-tested, not deployed. The published v2.3.1 Worker bundle does not contain `/internal/verify-installation`. Publish the compatible Worker bundle before deploying the matching central Deployer. See [Operations](OPERATIONS.md), [Testing](TESTING.md), [Security model](SECURITY-MODEL.md) and [Self-Service](SELF-SERVICE.md).

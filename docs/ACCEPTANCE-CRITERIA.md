@@ -19,6 +19,12 @@
 - [x] Existing resource detection pauses before changing the installation and offers Force Deploy, Delete and fresh install, or Cancel.
 - [x] Owner confirmed a real fresh Worker + D1 installation.
 - [x] Owner confirmed Force Deploy over an existing standard-name installation.
+- [x] Fix branch resolves the D1 UUID from the existing Worker binding and prevents same-name decoy substitution.
+- [x] Fix branch refuses to reuse a same-name D1 if another Worker is already bound to it.
+- [x] Fix branch preserves existing custom Cron Triggers while adding required schedules.
+- [x] Fix branch's installer Verify endpoint applies and checks the real D1 migration registry.
+- [x] Fix branch refuses destructive D1 operations when a database is shared, identity is mismatched, reference metadata is incomplete or the account exceeds the safe 40-other-Worker scan limit.
+- [x] Deployer version constant now aligns with `SERVICE_VERSION` in the fix branch.
 - [x] Owner confirmed Delete and fresh install.
 - [x] Owner confirmed live Telegram Update Center interaction.
 - [x] Installer/Deployer/release artifacts are published and CI deployment smoke checks passed.
@@ -56,8 +62,9 @@
 - [ ] Dedicated non-production scheduled OTA, rollback and schema-compatibility drills.
 - [ ] D1 integrity/export/restore and application recovery drills.
 - [ ] Safe owner transfer/recovery and incident runbooks.
-- [ ] Resolve documented fixed-name D1, Cron replacement and Deployer version-reporting limitations.
+- [ ] Publish a compatible Worker release containing `/internal/verify-installation` before deploying the updated Deployer; these code fixes are not in published v2.3.1.
+- [ ] Complete a dedicated live regression of the new D1 identity/sharing guards, Cron merge and actual-migration Verify endpoint after the correct release/deploy sequence.
 
 ## Evidence limits
 
-The 194 unit tests and 33 compatibility checks use fixtures, SQLite-backed D1 and Telegram/network stubs. They do not prove every live Telegram operation or independent security assurance. The live installation and Update Center tests listed above are owner-reported. The installer's current final verification checks Worker health and webhook URL; it does not independently inspect the live D1 migration registry. See [Testing](TESTING.md), [Self-Service](SELF-SERVICE.md) and [Verification evidence](../EVIDENCE.md).
+The fix branch CI run 52999220940 passed 208 unit tests and 33 compatibility checks with Gitleaks clean and npm audit reporting zero vulnerabilities. These tests use mocks/fixtures; they do not prove that the new code has been deployed or exercised against a real Cloudflare account. The owner-reported live install and Update Center tests predate these code fixes. Publish the matching Worker bundle first, then deploy the Deployer and perform a dedicated live regression. See [Testing](TESTING.md), [Self-Service](SELF-SERVICE.md) and [Verification evidence](../EVIDENCE.md).

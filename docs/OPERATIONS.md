@@ -40,11 +40,11 @@ Each step is a real request to the stateless Deployer. Failed steps are reported
 
 When the installer finds a Worker or D1 with the fixed name, it pauses before writing and offers:
 
-- **Force Deploy:** replaces the Worker bundle while retaining the existing Worker bindings and D1 data in the tested standard-name layout. The Telegram and Cloudflare secrets are refreshed from the installer form, and the Telegram webhook is registered for the deployed Worker.
+- **Force Deploy:** the fix branch resolves the D1 database from the existing Worker's actual D1 binding, verifies its UUID and uses that identity for the new Worker Version. This avoids switching to a same-name decoy and supports an existing differently named D1 when the binding is unambiguous. The deployed v2.3.1 Deployer does not yet include this fix.
 - **Delete and fresh install:** after a two-step confirmation, deletes the Worker named `telegram-bot-mcp` and the D1 database found under the same fixed name, then begins a new installation. This permanently deletes that D1 database and its data.
 - **Cancel:** exits without making the installation changes.
 
-The owner confirmed live tests of a fresh install, Force Deploy, delete-and-fresh-install, and Telegram Update Center interaction. The tests apply to the standard fixed-name path. Before Force Deploy or deletion of a nonstandard/legacy installation, inspect its actual D1 binding and resource identity. The fixed-name database step and the existing Worker binding-preservation logic do not constitute a general migration tool for arbitrary custom resource names.
+The owner confirmed live tests of a fresh install, Force Deploy, delete-and-fresh-install, and Telegram Update Center interaction. The new D1 identity, shared-database guards and migration verification are CI-tested on the fix branch only; they have not been deployed or live-tested. The UI still fixes the target Worker name and fresh-install D1 name, but the fix branch can preserve the actual bound D1 name during Force Deploy.
 
 ### Maintainer GitHub Actions
 
@@ -87,7 +87,7 @@ Cloudflare Cron Triggers run in UTC:
 - `17 3 * * *` — daily at 03:17, expire OAuth/archive data, stale rate-limit rows, old audit/update records, menu actions and observed chat/contact rows beyond their retention window.
 - `23 */6 * * *` — every six hours, check GitHub Releases for a newer stable version, record state in `update_state`, notify the admin once per version and automatically apply the update when enabled.
 
-The install/Force Deploy Cron step writes these three project schedules as a set. Do not assume it merges arbitrary custom Cron Triggers configured on an existing Worker. OTA Worker Version/Deployment operations do not modify script-level Cron Triggers.
+The fix branch's install/Force Deploy Cron step reads the existing schedule list, merges the three project schedules, deduplicates them and writes the combined result so custom Cron Triggers are retained. The deployed v2.3.1 Deployer still writes the project schedules as a set until the updated Deployer is deployed. OTA Worker Version/Deployment operations do not modify script-level Cron Triggers.
 
 ## Database migrations
 
@@ -101,7 +101,7 @@ The current application uses D1 schema version **12**. Migrations 0001–0012 ar
 - 0011 adds the legacy admin-request marker.
 - 0012 adds the `update_state` table for OTA state.
 
-The Worker executes pending migrations when a D1-backed route or scheduled handler calls `applyMigrations`. The public `/health` route reports the source schema constant; it does not itself execute migrations or inspect the live `_migrations` table. A successful health check is not a D1 export/restore or data-integrity drill.
+The Worker executes pending migrations when a D1-backed route or scheduled handler calls `applyMigrations`. The fix branch adds a secret-protected `/internal/verify-installation` route used by the Deployer Verify step: it applies migrations and reads the actual `_migrations` table. The public `/health` route still reports the source schema constant only. The new endpoint requires a new Worker release before the updated Deployer is deployed. A migration-registry check is not a D1 export/restore or data-integrity drill.
 
 Never edit or delete an applied migration. Add a new numbered migration and update the runtime registry. The old direct GitHub Actions deployment is manual-only and applies migrations through Wrangler when explicitly dispatched.
 
@@ -146,9 +146,9 @@ There are no web owner-dashboard, password-login, or browser-based consent route
 - **Archive tools return insufficient scope:** reconnect the MCP client and approve `telegram:archive`.
 - **Installer account detection fails:** confirm that the Cloudflare token can list the intended account and has the permissions required by the installer.
 - **Installer step fails:** read the failed step and sanitized upstream status, correct the cause and retry that step. Earlier successful steps are not rolled back automatically.
-- **D1 appears healthy but first MCP/OAuth request fails:** remember that `/health` does not apply migrations. Inspect the D1 binding and the migration error on a D1-backed route.
-- **Custom Cron Triggers disappear after Force Deploy:** the current installer writes the three project Cron schedules as a set. Record custom schedules before replacing an existing Worker.
+- **D1 appears healthy but first MCP/OAuth request fails:** `/health` alone does not apply migrations. In the updated platform, the installer Verify step calls `/internal/verify-installation` to apply and inspect the migration registry; this requires the compatible new Worker release. Inspect the D1 binding and migration errors.
+- **Custom Cron Triggers disappear after Force Deploy:** the fix branch merges current schedules with required project Cron Triggers. Until the updated Deployer is deployed, record custom schedules before replacing an existing Worker.
 - **No OTA update appears:** check the Update Center manually, confirm the `23 */6 * * *` schedule is configured, and confirm a newer stable release exists.
 - **OTA update fails:** verify `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and the token scopes. A bundle whose SHA-256 does not match the manifest is rejected; do not bypass checksum verification.
 
-For the exact installer API, fixed-name behavior and known edge cases, see [Self-Service](SELF-SERVICE.md).
+For the exact installer API, D1 identity checks, the 40-other-Worker Free-plan scan cap and release sequencing requirement, see [Self-Service](SELF-SERVICE.md).

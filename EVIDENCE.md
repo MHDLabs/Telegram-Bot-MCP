@@ -1,5 +1,30 @@
 # Verification evidence
 
+## Unreleased D1/Deployer safety fixes — 31 December 2026
+
+These changes are on the unmerged branch `fix/deployer-d1-cron-verify-20261231`, commit `3ccf2c4fdc6bfcb410a966c1758b65898ee7872b`. They are not part of the published v2.3.1 release and have not been deployed or live-tested.
+
+- [GitHub Actions CI run 52999220940](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52999220940) passed.
+- Unit suite: **208 passed, 0 failed**.
+- Worker/MCP compatibility: **33 passed, 0 failed**.
+- Gitleaks reported no leaks.
+- `npm audit --audit-level=high` reported **0 vulnerabilities**.
+- New automated tests cover Force Deploy using the actual bound D1 UUID, same-name decoy rejection, refusal to reuse a D1 already bound to another Worker, custom Cron preservation, safe partial-delete retries, the Free-plan scan cap and the protected migration-registry Verify endpoint.
+
+### Fixes included in that branch
+
+- Force Deploy identifies the existing Worker's actual D1 binding and reuses the same D1 UUID during upload; it no longer trusts a same-name D1 in place of the bound database.
+- A fresh installation that finds a same-name D1 checks whether another Worker already uses it before reusing it.
+- Delete-and-fresh-install validates the bound D1 identity and other Worker references before the first DELETE. Shared, ambiguous or unverifiable databases stop the operation without deleting a Worker or database.
+- D1 reference scanning is limited to 40 other Workers so the request stays within the Workers Free external-subrequest budget. Accounts above that limit fail closed.
+- Cron updates merge/deduplicate the three project schedules with existing custom schedules.
+- Installer Verify calls a new secret-protected Worker route that applies and checks actual D1 migrations.
+- Deployer version reporting is aligned to 2.3.1.
+
+### Release/deployment dependency
+
+The new Deployer Verify step requires `POST /internal/verify-installation` in the user Worker bundle. That endpoint is not present in the published v2.3.1 bundle. **Publish the compatible Worker release before deploying the updated Deployer.** The fix branch has not changed the live Deployer, Pages, Workers or D1 databases.
+
 ## Current release and self-service verification — 31 December 2026
 
 ### Published release and source
@@ -37,10 +62,10 @@ These are **owner-reported live results**, not an independently replayed test by
 
 ### Known limitations from source review
 - The installer's final `verify` step checks the Worker `/health` response and Telegram webhook URL. The public `/health` handler reports the code's schema constant; it does not itself execute D1 migrations or independently inspect the live `_migrations` table. Migrations run on the first D1-backed application request/cron path.
-- The Deployer's Cron step writes the project's three fixed schedules. It should not be treated as preserving arbitrary custom Cron Triggers already configured on an existing Worker.
-- The UI hardcodes both Worker and D1 names to `telegram-bot-mcp`. The tested Force Deploy path covers that standard layout. Existing installations that bind a differently named D1 database need a separate identity/binding review before using Force Deploy.
-- Delete-and-fresh-install deletes the Worker with the fixed name and the D1 database found by the fixed database name. Confirm that both resources belong to the installation being removed; do not use this option where same-name resources are shared or unrelated.
-- The Deployer source's `DEPLOYER_VERSION` constant still reports `2.3.0` even though its Wrangler `SERVICE_VERSION` variable is set to `2.3.1`. This is a version-reporting inconsistency, not evidence that the application release is v2.3.0.
+- The published v2.3.1 Deployer writes the three project Cron schedules as a set; the fix branch merges them with existing custom schedules.
+- The current UI keeps the standard Worker and fresh-install D1 names. The fix branch uses the actual bound D1 for Force Deploy, prevents reuse of a same-name D1 already attached to another Worker, and protects deletion with UUID/reference checks.
+- The fix branch limits account-wide D1 reference scanning to 40 other Workers; larger/incompletely paginated accounts fail closed before any DELETE.
+- The Deployer version constant is aligned to 2.3.1 on the fix branch; the deployed Deployer remains unchanged until release/deployment.
 - The broad Cloudflare API token stored as a Worker secret is an explicitly deferred security trade-off. No independent security audit is claimed.
 
 ### Remaining assurance work

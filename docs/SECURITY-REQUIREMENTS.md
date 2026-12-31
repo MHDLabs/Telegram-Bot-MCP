@@ -45,10 +45,10 @@ The GitHub Pages installer and central Deployer are published and deployed. Each
 - Each installation receives its own Worker and D1 in the user's Cloudflare account.
 - The Cloudflare API Token used for autonomous OTA is stored as a Worker secret in that user's account. This token can deploy/update the Worker within its granted permissions.
 - The broad deployment-capable Worker token is a documented, **deferred security-hardening trade-off**. Do not describe this design as least-privilege, independently audited or certified.
-- The installer currently fixes Worker and D1 names to `telegram-bot-mcp`. Force Deploy and delete-and-fresh-install were owner-tested on the standard-name layout. Custom D1 bindings and same-name shared resources need explicit identity review.
-- Delete-and-fresh-install is destructive: it deletes the fixed-name Worker and D1. The UI's two-step confirmation is not a backup or recovery mechanism.
-- The install/Force Deploy Cron step writes the project's three fixed Cron schedules; arbitrary custom schedules are not guaranteed to survive.
-- The installer's final verification checks Worker health and webhook URL. The public `/health` handler does not itself execute migrations or inspect the live D1 migration table.
+- The UI fixes the Worker name and fresh-install D1 name to `telegram-bot-mcp`. The fix branch resolves an existing Worker's actual D1 binding by UUID for Force Deploy and rejects same-name decoys. It also refuses to reuse a same-name D1 already bound to another Worker.
+- Delete-and-fresh-install is destructive. The fix branch verifies the D1 identity and checks other Worker bindings before the first DELETE; shared/mismatched/unverifiable databases fail closed. The scan limit is 40 other Workers; larger accounts are refused rather than scanned incompletely. The UI's two-step confirmation is not a backup or recovery mechanism.
+- The fix branch reads the current Cron schedule list and merges/deduplicates the project's three schedules so existing custom Cron Triggers are preserved.
+- The fix branch adds a secret-protected `/internal/verify-installation` endpoint that applies migrations and checks the actual D1 migration registry. It is not included in published v2.3.1; a compatible Worker release must be published before the updated Deployer is deployed.
 
 ## HTTP, CI and deployment
 
@@ -66,6 +66,12 @@ The GitHub Pages installer and central Deployer are published and deployed. Each
 On 31 December 2026, main-head CI run [52981571310](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52981571310) passed with 194 unit tests, 33 Worker/MCP compatibility checks, no Gitleaks findings and a passing `npm audit --audit-level=high`. [Deploy Platform run 52981571268](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52981571268) deployed the Deployer and Pages successfully. The v2.3.1 release build run [52981707419](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52981707419) passed and uploaded release assets.
 
 The owner confirmed live tests for fresh Worker/D1 installation, Force Deploy, delete-and-fresh-install and Telegram Update Center interaction. These are owner-reported results, not an independent security review or complete live tool matrix.
+
+## Unreleased fix-branch assurance
+
+The fix branch CI run [52999220940](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52999220940) passed 208 unit tests and 33 compatibility checks; Gitleaks found no leaks and npm audit reported zero vulnerabilities. These are automated branch tests, not a live deployment or independent security review.
+
+The branch includes a protected live-D1 migration verification route and stronger D1 identity/sharing checks. Do not deploy the updated Deployer before publishing the matching Worker bundle that contains `/internal/verify-installation`; otherwise installations using the latest v2.3.1 release would fail at the final verification step.
 
 ## Remaining assurance requirements
 

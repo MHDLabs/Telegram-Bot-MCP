@@ -4,9 +4,10 @@
 
 - **Latest stable release:** [v2.3.1](https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v2.3.1), published 31 December 2026.
 - **Current application surface:** 40 typed MCP tools, D1 schema version 12, including the 30-day archive and the dedicated `telegram:archive` OAuth scope.
-- **Self-service platform:** implemented, published and deployed. [Installer](https://mhdlabs.github.io/Telegram-Bot-MCP/), [Deployer](https://telegram-bot-mcp-deployer.mhdlab.workers.dev/).
-- **Latest source head reviewed:** `542c39b1a2dd620ca7a4c2fd7f3c4a57bb58c154` on `main`.
-- **Previous releases:** [v2.3.0](https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v2.3.0), [v2.2.0 history in the changelog](../CHANGELOG.md), [v2.1.0](https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v2.1.0), [v2.0.0](https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v2.0.0).
+- **Self-service platform:** published and deployed. [Installer](https://mhdlabs.github.io/Telegram-Bot-MCP/), [Deployer](https://telegram-bot-mcp-deployer.mhdlab.workers.dev/).
+- **Latest main head reviewed:** `542c39b1a2dd620ca7a4c2fd7f3c4a57bb58c154`.
+- **Unreleased fix branch:** `fix/deployer-d1-cron-verify-20261231`, commit `3ccf2c4fdc6bfcb410a966c1758b65898ee7872b`. Its CI passed, but the fixes are not part of v2.3.1 and are not deployed.
+- **Previous releases:** [v2.3.0](https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v2.3.0), [v2.1.0](https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v2.1.0), [v2.0.0](https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v2.0.0).
 - **Legacy v1.0.0:** unauthenticated prototype; do not deploy for public or sensitive access.
 
 ## Implemented capabilities
@@ -20,32 +21,42 @@
 | Direct message sends and confirmed message edits | Implemented |
 | 30-day local archive with immutable pre-edit snapshots | Implemented; archive-content tools require `telegram:archive` |
 | D1 schema and append-only migrations | Schema version 12; migration 0012 adds OTA state |
-| Gitleaks, npm audit and Node.js 24 CI gates | Implemented and passing on the recorded current main head |
-| GitHub Pages installer | Published and deployed |
-| Stateless central Deployer Worker | Deployed; CI smoke test passed |
+| Gitleaks, npm audit and Node.js 24 CI gates | Implemented |
+| GitHub Pages installer and stateless central Deployer | Published and deployed |
 | Fresh Worker + D1 installation | Owner-reported live test passed |
-| Force Deploy over an existing standard-name installation | Owner-reported live test passed |
+| Force Deploy over an existing installation | Owner-reported live test passed |
 | Delete-and-fresh-install | Owner-reported live test passed |
-| OTA release discovery and SHA-256 validation | Implemented |
 | Telegram Update Center interaction | Owner-reported live interaction passed |
+| OTA release discovery and SHA-256 validation | Implemented |
 | Scheduled auto-update and rollback matrix | Further non-production verification remains |
-| In-Worker migrations 0001–0012 | Implemented; migrations run on D1-backed routes/scheduled paths |
-| Worker and database resource naming | Fixed to `telegram-bot-mcp` in the current installer UI |
+
+## Unreleased Deployer safety fixes
+
+The fix branch contains CI-tested changes that are not yet shipped:
+
+- Force Deploy selects the D1 UUID from the existing Worker's actual binding and reuses that exact database. A same-name decoy cannot replace it.
+- A fresh install does not reuse a same-name D1 that is already bound to another Worker.
+- Delete verifies the exact D1 identity and checks other Worker bindings before the first DELETE. Ambiguous/shared/unverifiable databases fail closed.
+- The D1 sharing scan checks at most 40 other Workers to stay within the Workers Free external-subrequest budget. Larger accounts refuse the affected reuse/delete operation rather than making an incomplete safety decision.
+- Cron updates read the current schedules, merge the three project schedules, deduplicate and preserve custom schedules.
+- Installer Verify calls a protected Worker route that runs migrations and reads the actual D1 `_migrations` registry.
+- Deployer version reporting is aligned with `SERVICE_VERSION`.
+
+**Release sequencing:** the new Deployer Verify step needs `POST /internal/verify-installation` in the user Worker bundle. The published v2.3.1 bundle does not have this endpoint. Publish a compatible Worker release first, then deploy the updated Deployer. Do not deploy the Deployer fix against the current v2.3.1 Worker bundle.
 
 ## Remaining work and assurance
 
-1. **Independent security review:** assess OAuth/CIMD, MCP scopes, webhook validation, public Deployer behavior, credential handling, archive retention, CI/CD permissions and the broad Cloudflare API token stored for OTA. Automated scans are not an independent audit.
-2. **OTA and rollback drills:** exercise scheduled auto-update, manual update, failure handling and code rollback on a dedicated non-production installation. Verify schema compatibility explicitly; rolling code back does not automatically roll D1 schema back.
-3. **D1 verification and recovery:** add/perform non-production checks that inspect actual migration state and data integrity. The installer's current `/health` check reports the source schema constant and does not itself query D1's `_migrations` table. The removed backup/restore CLI is not part of the product.
-4. **Existing-resource edge cases:** resolve the fixed-name assumption for Workers and D1 before claiming general support for installations with custom D1 names or shared resources.
-5. **Cron preservation:** decide whether the installer should merge project schedules with custom Cron Triggers instead of replacing the schedule list.
-6. **Deployer version reporting:** align the `DEPLOYER_VERSION` source constant with the deployed Wrangler `SERVICE_VERSION` value.
-7. **Operational continuity:** design safe owner transfer/recovery, credential rotation and incident runbooks. Preserve idempotency boundaries for non-idempotent Telegram sends.
-8. **Live interoperability:** broaden live testing of all 40 tools and supported third-party MCP clients with a dedicated test bot and exact approved destinations.
+1. **Release sequencing:** publish the Worker bundle containing `/internal/verify-installation` before deploying the matching Deployer update.
+2. **Independent security review:** assess OAuth/CIMD, MCP scopes, webhook validation, public Deployer behavior, credential handling, archive retention, CI/CD permissions and the broad Cloudflare API token stored for OTA. Automated scans are not an independent audit.
+3. **OTA and rollback drills:** exercise scheduled auto-update, manual update, failure handling and code rollback on a dedicated non-production installation. Verify schema compatibility explicitly; rolling code back does not automatically roll D1 schema back.
+4. **D1 verification and recovery:** the fix branch checks migration registry state; separate data-integrity, export/restore and restored-Worker drills remain open. The removed backup/restore CLI is not part of the product.
+5. **Live regression of new safety guards:** after the correct release/deploy order, test D1 identity, shared-resource rejection, Cron merge and migration verification against a dedicated test account.
+6. **Operational continuity:** design safe owner transfer/recovery, credential rotation and incident runbooks.
+7. **Live interoperability:** broaden live tests of all 40 tools and supported third-party MCP clients with a dedicated test bot and exact approved destinations.
 
 ## Verification snapshot
 
-The latest recorded main-head CI on 31 December 2026 passed **194 unit tests**, **33 compatibility checks**, Gitleaks and `npm audit --audit-level=high`. The Deploy Platform run deployed the central Deployer and GitHub Pages successfully; the v2.3.1 release build and artifact upload also passed. The owner confirmed the live installation and Telegram test scenarios listed above. See [Testing](TESTING.md) and [Verification evidence](../EVIDENCE.md) for exact run IDs and evidence boundaries.
+Main-head CI passed 194 unit tests and 33 compatibility checks. The unreleased fix branch CI run [52999220940](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52999220940) passed **208 unit tests**, **33 compatibility checks**, Gitleaks and npm audit with zero vulnerabilities. The fix-branch tests are automated and do not prove deployment or live Cloudflare/D1 behavior. See [Testing](TESTING.md) and [Verification evidence](../EVIDENCE.md).
 
 ## Scope boundaries
 

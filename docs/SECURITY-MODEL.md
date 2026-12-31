@@ -75,9 +75,9 @@ The following remain separate:
 - Safe admin transfer/recovery and incident procedures.
 - Expanded live execution of all 40 tools through supported third-party MCP clients.
 
-The installer Verify step checks the Worker `/health` response and Telegram webhook URL. The public health handler reports the application schema constant; it does not itself run migrations or query the live D1 `_migrations` table. The install/Force Deploy Cron step writes the project's three fixed schedules and should not be assumed to preserve arbitrary custom Cron Triggers.
+The fix branch adds a secret-protected `/internal/verify-installation` route that applies migrations and reads the live D1 `_migrations` registry; the public `/health` endpoint itself still reports only the source schema constant. The same branch selects the existing Worker's actual D1 binding for Force Deploy, protects against shared/decoy D1 use during reuse and deletion, and merges existing Cron schedules with project schedules. These fixes are CI-tested but not deployed; the internal verification route requires a new Worker release before the Deployer is updated. D1 reference scanning is limited to 40 other Workers under the Free-plan subrequest budget and fails closed above that limit.
 
-The Deployer `DEPLOYER_VERSION` source constant is currently `2.3.0` while its Wrangler `SERVICE_VERSION` variable is `2.3.1`; this is a version-reporting inconsistency. The repository's `main` branch is unprotected by owner preference. Push to `main` deploys the central Deployer and Pages; legacy primary-Worker deployment is manual-only. No protected-environment approval gate or independent audit is claimed.
+The fix branch aligns the Deployer `DEPLOYER_VERSION` source constant with `SERVICE_VERSION=2.3.1`; the live Deployer is unchanged until its update is deployed. The repository's `main` branch is unprotected by owner preference. Push to `main` deploys the central Deployer and Pages; legacy primary-Worker deployment is manual-only. No protected-environment approval gate or independent audit is claimed.
 
 See [Security requirements](SECURITY-REQUIREMENTS.md), [Testing](TESTING.md), [Operations](OPERATIONS.md) and [Verification evidence](../EVIDENCE.md).
 
