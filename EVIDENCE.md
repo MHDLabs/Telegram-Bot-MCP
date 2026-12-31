@@ -1,5 +1,55 @@
 # Verification evidence
 
+## Current release and self-service verification — 31 December 2026
+
+### Published release and source
+- Latest stable release: [v2.3.1](https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v2.3.1), published 31 December 2026.
+- The release contains `worker.js`, `manifest.json` and `worker.js.sha256`; the tag is immutable.
+- Current `main` head reviewed for this documentation update: `542c39b1a2dd620ca7a4c2fd7f3c4a57bb58c154`.
+- Current application source exposes **40 typed MCP tools** and D1 schema version **12** (migration 0012 adds `update_state`).
+
+### Automated GitHub Actions evidence
+- [Main CI run 52981571310](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52981571310) passed on the current main head: **194 unit tests passed, 0 failed**; **33 Worker/MCP compatibility checks passed, 0 failed**; Gitleaks 8.30.0 and `npm audit --audit-level=high` passed.
+- [Deploy Platform run 52981571268](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52981571268) passed. The Deployer Worker deployment and smoke test succeeded, and the GitHub Pages publication job reported success.
+- [v2.3.1 Build Release run 52981707419](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52981707419) passed, including tag/package/changelog validation, test/security gates, Worker bundle creation and release asset upload.
+- [v2.3.1 CI run 52981707439](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52981707439) passed with the same 194 unit tests and 33 compatibility checks.
+- The separate `Push on main` workflow run had its JavaScript/TypeScript CodeQL job cancelled while the Actions analysis job succeeded. This did not cancel or fail the Deploy Platform or CI runs above.
+
+### Deployed endpoints
+- Installer: [https://mhdlabs.github.io/Telegram-Bot-MCP/](https://mhdlabs.github.io/Telegram-Bot-MCP/)
+- Central Deployer: [https://telegram-bot-mcp-deployer.mhdlab.workers.dev](https://telegram-bot-mcp-deployer.mhdlab.workers.dev)
+- Deployer health: [`/health`](https://telegram-bot-mcp-deployer.mhdlab.workers.dev/health)
+- Deployer release discovery: [`/api/release`](https://telegram-bot-mcp-deployer.mhdlab.workers.dev/api/release)
+
+### Owner-reported live verification
+The repository owner confirmed that the following operations were performed against real services and worked:
+- A fresh installation created a real Cloudflare Worker and D1 database for a new installation.
+- Force Deploy replaced the Worker for an existing installation and retained the existing installation's database/data in the tested scenario.
+- Delete-and-fresh-install was exercised: the existing installation was removed through the confirmation flow and a new Worker/D1 installation was created.
+- The Telegram admin's Update Center (`🔄 آپدیت‌ها`) was opened and interacted with in a real Telegram bot; the owner confirmed that the tested interaction worked.
+
+These are **owner-reported live results**, not an independently replayed test by the author of this evidence record. They apply to the tested standard-name installation path (`telegram-bot-mcp`). They do not by themselves establish that every custom D1 naming/binding arrangement, every Cron configuration, scheduled auto-update, Worker rollback or the complete 40-tool matrix has been live-tested on v2.3.1.
+
+### Current deployment workflow behavior
+- A push to `main` deploys the central Deployer Worker and publishes GitHub Pages.
+- The old direct deployment of the maintainer's primary Telegram Bot MCP Worker is manual-only. It requires `workflow_dispatch` with `confirm_legacy=LEGACY`; an ordinary push to `main` does not deploy that Worker.
+- `main` remains unprotected by owner preference. No required status-check rule or protected-environment approval gate is claimed.
+
+### Known limitations from source review
+- The installer's final `verify` step checks the Worker `/health` response and Telegram webhook URL. The public `/health` handler reports the code's schema constant; it does not itself execute D1 migrations or independently inspect the live `_migrations` table. Migrations run on the first D1-backed application request/cron path.
+- The Deployer's Cron step writes the project's three fixed schedules. It should not be treated as preserving arbitrary custom Cron Triggers already configured on an existing Worker.
+- The UI hardcodes both Worker and D1 names to `telegram-bot-mcp`. The tested Force Deploy path covers that standard layout. Existing installations that bind a differently named D1 database need a separate identity/binding review before using Force Deploy.
+- Delete-and-fresh-install deletes the Worker with the fixed name and the D1 database found by the fixed database name. Confirm that both resources belong to the installation being removed; do not use this option where same-name resources are shared or unrelated.
+- The Deployer source's `DEPLOYER_VERSION` constant still reports `2.3.0` even though its Wrangler `SERVICE_VERSION` variable is set to `2.3.1`. This is a version-reporting inconsistency, not evidence that the application release is v2.3.0.
+- The broad Cloudflare API token stored as a Worker secret is an explicitly deferred security trade-off. No independent security audit is claimed.
+
+### Remaining assurance work
+- Independent security review of OAuth/CIMD, scope boundaries, public Deployer handling, token storage, Worker deployment permissions, archive retention and CI/CD permissions.
+- Explicit non-production testing of scheduled auto-update and OTA deployment/rollback behavior, including schema compatibility across code rollback.
+- D1 export/restore and application recovery drills on an isolated non-production database. The old backup/restore CLI was intentionally removed; no built-in recovery guarantee is claimed.
+- Safe owner transfer/recovery and incident runbooks.
+- Expand live tests of the 40-tool surface and third-party MCP interoperability against a dedicated test bot/client.
+
 This file separates released-source facts, automated checks, deployed Worker checks, user-reported live Telegram/MCP tests, recovery drills and security audits. These evidence classes are not interchangeable.
 
 ## Release and source state — 20 December 2026
@@ -102,7 +152,7 @@ Every one of the current 33 tools received at least one live invocation with a s
 - CIMD compatibility was verified with Claude; DCR was not independently tested.
 - The live results do not constitute a security audit, backup/restore drill, production rollback drill, branch-protection check or complete live OAuth refresh/revocation lifecycle test.
 
-## Remaining verification work
+## Remaining verification work recorded for the v2.1.0 baseline (historical)
 
 - **Recovery:** verify D1 export/backup and restore on an isolated non-production database; verify Worker rollback and migration compatibility.
 - **Security assurance:** the feature-branch dependency audit passed on implementation SHA `d20bc1a` with zero reported vulnerabilities. Gitleaks 8.30.0 scanned the current tree and fetched Git history with no leaks found; the broader security review of OAuth, MCP, Telegram, webhook, HTTP, data retention and CI/CD remains outstanding.
@@ -179,9 +229,7 @@ This code-test evidence applies to `feat/message-archive-review-ui` at code-bear
 
 ### Current main-branch protection status — 31 December 2026
 
-A read-only GitHub branch lookup on 31 December 2026 confirmed main is unprotected and status checks are disabled. This is the current state and matches the owner's preference not to require branch protection. A merge or push to main triggers the production deployment workflow; no separate protected GitHub Environment approval gate is confirmed. The earlier branch-protection response below is historical and must not be treated as current.
-
-The status of the old PR #2 and its review records below is historical and does not describe the current release/v2.2.0 candidate.
+A read-only GitHub lookup on 31 December 2026 confirmed that `main` is unprotected and required status checks are disabled. This matches the owner's preference not to require branch protection. Current workflow behavior is different from the earlier legacy deployment: a push to `main` runs CI plus the Deploy Platform workflow, which deploys the central Deployer Worker and publishes GitHub Pages. The direct production deployment of the maintainer's primary Telegram Bot MCP Worker is now manual-only through `workflow_dispatch` with `confirm_legacy=LEGACY`. No protected-environment approval gate is claimed. Earlier comments in this file that describe a push to `main` automatically deploying the primary Worker are historical and superseded by the current workflow.
 
 ## Documentation-sync commit CI — 30 December 2026
 

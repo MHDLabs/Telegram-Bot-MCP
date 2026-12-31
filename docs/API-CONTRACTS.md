@@ -1,6 +1,6 @@
 # HTTP and MCP API contracts
 
-This document describes the routes and behavior implemented by the current Telegram Bot MCP service. It does not define the removed browser-owner dashboard or bootstrap routes.
+This document describes the v2.3.1 Telegram Bot MCP service: 40 typed MCP tools and D1 schema version 12. It does not define the removed browser-owner dashboard or bootstrap routes. The separate installation/Deployer API is documented in [Self-Service](SELF-SERVICE.md).
 
 ## General HTTP behavior
 
@@ -47,7 +47,7 @@ This document describes the routes and behavior implemented by the current Teleg
 - Validate issuer, audience, expiry, revocation, client grant and tool scope on every request.
 - Use protocol-compliant errors and metadata challenges.
 - Expose only typed tools with explicit schemas. Never proxy arbitrary Telegram Bot API method names or arbitrary request bodies.
-- The current v2.2.0 source candidate exposes 40 tools. The published v2.1.0 release remains at 33 tools.
+- The current stable v2.3.1 release exposes 40 typed tools. Archive-content tools require the dedicated `telegram:archive` scope.
 
 ## Tool contract rules
 
@@ -69,4 +69,4 @@ When Telegram accepts a write but local D1 archive persistence fails, return a s
 
 ## Health contract
 
-Health output may report service availability, schema version and coarse dependency status. It must not report whether a secret is present in a way that helps an attacker, reveal account IDs, expose database content or call Telegram with credentials on every public health request. Detailed diagnostics belong behind owner authentication.
+Health output reports the service identity, configured service/app versions and the application's source schema constant. The current `/health` handler does not execute D1 migrations or query the live `_migrations` table; migrations run when a D1-backed route or scheduled handler invokes `applyMigrations`. Do not interpret a successful public health response as proof of D1 data integrity, migration completion or backup/restore capability. Health must not report whether a secret is present in a way that helps an attacker, reveal account IDs, expose database content or call Telegram with credentials on every public request. Detailed diagnostics belong behind owner authentication.

@@ -4,7 +4,7 @@
 
 This is a single-owner personal installation: one Cloudflare Worker, one D1 database, one Telegram bot and one registered private Telegram admin chat. It is not a multi-tenant SaaS service or a Telegram userbot.
 
-The published v2.1.0 release contains 33 tools and D1 schema version 5. The current v2.2.0 source candidate contains 40 tools and D1 schema version 11. Always assess the exact ref; changes after a published tag are not retroactively part of that release.
+The latest stable release is v2.3.1 with 40 typed tools and D1 schema version 12. Always assess the exact deployed Worker tag/ref; changes after a published tag are not retroactively part of that release.
 
 ## Control boundaries
 
@@ -15,6 +15,7 @@ The published v2.1.0 release contains 33 tools and D1 schema version 5. The curr
 - **High-impact operations:** destructive and administrative tools require confirm: true in addition to the required scope.
 - **Webhook trust:** Telegram webhook requests are authenticated with the configured secret token before update processing.
 - **Secret boundary:** the Telegram bot token and webhook secret remain Worker secrets. They are not returned by tools or exposed in normal responses.
+- **OTA credential boundary:** autonomous OTA stores the user's Cloudflare API Token as a Worker secret in that user's account. This broad deployment-capable token is a known security-deferred trade-off; the current design is not claimed to be least privilege or independently audited.
 - **API boundary:** Telegram methods are called through a typed allowlist. The MCP server is not an arbitrary Bot API method/body proxy.
 
 ## OAuth security controls
@@ -37,7 +38,7 @@ The published v2.1.0 release contains 33 tools and D1 schema version 5. The curr
 - Request bodies and external metadata documents are bounded before parsing/processing.
 - Authentication, OAuth, MCP and owner-related responses use no-store behavior where applicable.
 - Security headers include content-type protection and a restrictive Content Security Policy on relevant HTML responses.
-- CORS is disabled by default for the MCP transport.
+- CORS is disabled by default for the MCP transport. The separate central Deployer currently uses wildcard CORS for its installer-facing API; CORS is not an authorization boundary. Deployer operations rely on credentials supplied by the requester.
 - Errors are normalized; sensitive upstream details and internal storage exceptions are not returned as raw responses.
 
 ## Telegram and webhook protections
@@ -63,15 +64,20 @@ The first private account to send /start during initial bootstrap becomes the ad
 
 ## Current assurance and remaining work
 
-GitHub Actions run 52942309571 passed on 31 December 2026 on final candidate commit 9d598f9547daed892bdcd15cc625f88b1759172b: 165 unit tests, 33 Worker/MCP compatibility checks, Gitleaks 8.30.0 with no findings and npm audit at the high severity threshold. The preceding pre-cleanup source commit 0984457920649ff8600faf4cc285bfe61f293dc5 passed 180 tests before the backup/restore test suite was removed. The audit initially identified advisories affecting locked ws 8.23.1; the candidate pins patched ws 8.23.4 and the subsequent audit passed. This is automated verification, not an independent security audit or live integration test.
+The current v2.3.1 main-head CI passed on 31 December 2026: [run 52981571310](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52981571310) reported 194 unit tests, 33 Worker/MCP compatibility checks, no Gitleaks findings and a passing `npm audit --audit-level=high`. [Deploy Platform run 52981571268](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52981571268) deployed the central Deployer and Pages; [release build run 52981707419](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52981707419) passed and uploaded v2.3.1 artifacts.
+
+The owner confirmed live tests for fresh Worker/D1 installation, Force Deploy over an existing standard-name installation, delete-and-fresh-install and Telegram Update Center interaction. These are owner-reported tests, not an independent security assessment or a complete live regression matrix.
 
 The following remain separate:
-- Live exercise of the 40-tool candidate through a supported third-party MCP client and Telegram bot.
-- Broader independent review of OAuth/CIMD, MCP scopes, webhook boundaries, data retention, file handling and CI/CD permissions.
+- Independent review of OAuth/CIMD, MCP scopes, webhook validation, public Deployer handling, Worker-secret token storage, archive retention, file handling and CI/CD permissions.
+- Non-production scheduled OTA, manual OTA, failure/retry and rollback exercises, including schema compatibility. Worker code rollback does not automatically reverse D1 migrations.
+- D1 integrity, export/restore and restored-Worker recovery drills. No backup/restore CLI is included in the current product.
 - Safe admin transfer/recovery and incident procedures.
-- Production verification of the deployed v2.2.0 source after a separately authorized merge and deployment.
+- Expanded live execution of all 40 tools through supported third-party MCP clients.
 
-main is currently unprotected. Its push-triggered deployment workflow includes Gitleaks, npm audit, unit tests and compatibility checks, but those gates are not the same as branch protection or a protected deployment-environment approval.
+The installer Verify step checks the Worker `/health` response and Telegram webhook URL. The public health handler reports the application schema constant; it does not itself run migrations or query the live D1 `_migrations` table. The install/Force Deploy Cron step writes the project's three fixed schedules and should not be assumed to preserve arbitrary custom Cron Triggers.
+
+The Deployer `DEPLOYER_VERSION` source constant is currently `2.3.0` while its Wrangler `SERVICE_VERSION` variable is `2.3.1`; this is a version-reporting inconsistency. The repository's `main` branch is unprotected by owner preference. Push to `main` deploys the central Deployer and Pages; legacy primary-Worker deployment is manual-only. No protected-environment approval gate or independent audit is claimed.
 
 See [Security requirements](SECURITY-REQUIREMENTS.md), [Testing](TESTING.md), [Operations](OPERATIONS.md) and [Verification evidence](../EVIDENCE.md).
 

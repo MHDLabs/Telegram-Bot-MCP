@@ -2,48 +2,60 @@
 
 ## Product objective
 
-Maintain a single-owner Telegram Bot API controller exposed as a typed, OAuth-protected MCP server on Cloudflare Workers and D1. Preserve least-privilege scopes, Telegram owner consent, bounded data handling and a small operational footprint.
+Maintain a single-owner Telegram Bot API controller exposed as a typed, OAuth-protected MCP server on Cloudflare Workers and D1. Preserve explicit Telegram owner consent, per-client scopes, bounded data handling and a small serverless footprint.
 
-## Published release baseline
+## Published release and current source
 
-The latest published release is v2.1.0, with 33 MCP tools and D1 schema version 5. The earlier immutable v2.0.0 release contains 18 tools. v1.0.0 is an unauthenticated prototype and must not be deployed for public or sensitive use.
+The latest stable release is [v2.3.1](https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v2.3.1), published 31 December 2026. The current application exposes 40 typed MCP tools and D1 schema version 12. The self-service installer, central Deployer, release artifacts and Telegram Update Center are implemented and published.
 
-## Current source candidate: v2.2.0
+The installer is live at https://mhdlabs.github.io/Telegram-Bot-MCP/ and the Deployer is live at https://telegram-bot-mcp-deployer.mhdlab.workers.dev/.
 
-The release/v2.2.0 branch carries the following work:
+## Completed implementation
 
-1. Enforce authenticated client identity and token ownership on OAuth revocation.
+1. Enforce authenticated OAuth client identity and token ownership on revocation.
 2. Invalidate grant-related access tokens when a refresh-token family is revoked.
-3. Add telegram:archive as a separate permission for the four archive-content tools, and explain scope meaning in the Telegram owner consent prompt.
+3. Add `telegram:archive` as a separate permission for the four archive-content tools and explain scope meaning in the Telegram owner consent prompt.
 4. Return machine-readable state when Telegram accepts an operation but D1 archive persistence fails.
-5. Run Gitleaks and npm audit before production deployment and release build; use Node.js 24 throughout the release workflow.
-6. Align source/package/Worker metadata and docs to 40 tools and D1 schema v11.
-7. Remove the unused D1 backup/restore CLI, tests and runbook, plus the stale phase handoff document.
+5. Run Gitleaks and npm audit before CI/deploy/release gates; use Node.js 24 throughout repository workflows.
+6. Maintain the 30-day bounded archive and append-only migration history.
+7. Add the central stateless Deployer and GitHub Pages installer.
+8. Add independent Worker + D1 provisioning, standard-name existing-resource detection, Force Deploy and confirmed delete-and-fresh-install UI flows.
+9. Add stable-release discovery, release manifest and SHA-256 bundle verification.
+10. Add in-Worker migrations 0001–0012 and OTA state.
+11. Add six-hour update checks and the Telegram Update Center.
+12. Change main-push deployment so it deploys the central Deployer and Pages; retain direct primary-Worker deployment as an explicit manual-only workflow.
+13. Publish v2.3.1 with `worker.js`, `manifest.json` and `worker.js.sha256`.
 
-No new D1 migration or data deletion is included. Migrations 0007, 0010 and 0011 remain append-only compatibility schema. The 15-minute cleanup for legacy rows remains enabled.
+## Automated and live verification
 
-## Automated validation
+Current main-head CI run [52981571310](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52981571310) passed on 31 December 2026: 194 unit tests, 33 Worker/MCP compatibility checks, Gitleaks and `npm audit --audit-level=high`.
 
-The final documentation-and-deletion candidate commit 9d598f9547daed892bdcd15cc625f88b1759172b passed GitHub Actions run 52942309571 on 31 December 2026: 165 unit tests, 33 compatibility checks, Gitleaks with no findings and npm audit with no high-severity findings. The preceding source-only candidate commit 0984457920649ff8600faf4cc285bfe61f293dc5 passed run 52941010672 with 180 unit tests before the backup/restore test suite was removed. This automated evidence does not prove live Telegram, third-party client or production D1 behavior.
+Deploy Platform run [52981571268](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52981571268) successfully deployed the Deployer and GitHub Pages. v2.3.1 release build run [52981707419](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52981707419) passed its release validation and artifact upload.
 
-## Remaining acceptance work
+The owner separately confirmed live tests for a fresh Worker/D1 installation, Force Deploy over an existing standard-name installation, delete-and-fresh-install, and Telegram Update Center interaction. These are owner-reported results; see [EVIDENCE.md](../EVIDENCE.md).
 
-| Area | Goal | Gate |
+## Remaining work
+
+| Area | Goal | Status |
 | --- | --- | --- |
-| PR review | Inspect the exact source/docs diff and final PR text | Owner approves complete PR preview |
-| Production deployment | Merge to main and verify automatic Worker/D1/webhook flow | Separate owner authorization; main is unprotected |
-| Live interoperability | Test OAuth and all 40 tools with a supported MCP client and dedicated Telegram test chat | Separate authorization and exact test destinations |
-| Security assurance | Independent review of OAuth, scopes, webhook, archive retention and CI/CD | Findings and regression tests documented |
-| Operational continuity | Safe admin transfer/recovery, credential rotation and retry policy | Threat model, tests and runbooks |
+| Independent security assurance | Review OAuth/CIMD, Deployer, token storage, scopes, webhook, archive and CI/CD permissions | Open |
+| OTA reliability | Exercise scheduled update, manual update, failure/retry, rollback and schema compatibility on non-production | Open |
+| D1 integrity and recovery | Inspect actual migration state; perform isolated D1 export/restore and restored-Worker checks | Open |
+| Existing-resource handling | Generalize beyond fixed Worker/D1 names and verify Worker-to-D1 identity before destructive actions | Open |
+| Cron handling | Decide whether Force Deploy should merge project schedules with custom Cron Triggers | Open |
+| Deployer version | Align `DEPLOYER_VERSION` code constant with the Deployer Wrangler `SERVICE_VERSION` | Open |
+| Owner continuity | Design owner transfer/recovery, credential rotation and incident procedures | Open |
+| Live interoperability | Expand live tests of all 40 tools and supported third-party MCP clients | Open |
 
-## Current architecture
+## Current architecture and workflows
 
-- Telegram is the only owner administration surface.
+- Telegram remains the only owner-administration surface.
 - OAuth Authorization Code + PKCE S256 protects the MCP endpoint.
 - Scope checks and input validation run before Telegram operations.
-- D1 stores OAuth state, webhook metadata, audit events, rate limits and a bounded message archive.
-- GitHub Actions owns project builds, tests and deployment checks.
-- Production deployment runs automatically on pushes to main.
+- D1 stores OAuth state, webhook metadata, audit events, rate limits, message archive and OTA state.
+- GitHub Actions owns project CI, central Deployer/Pages deployment and release bundle builds.
+- Push to `main` deploys the central Deployer and Pages. Legacy direct deployment of the maintainer's primary Worker is manual-only and requires `confirm_legacy=LEGACY`.
+- `main` is unprotected by owner preference; no branch-protection or protected-environment approval gate is claimed.
 
 ## Engineering rules
 
@@ -51,5 +63,6 @@ The final documentation-and-deletion candidate commit 9d598f9547daed892bdcd15cc6
 - Use Node.js 24 for repository tooling.
 - Keep SQL migrations append-only and preserve old migrations.
 - Do not add new Cloudflare products or non-requested features.
-- Distinguish automated checks from live verification.
+- Distinguish automated checks from owner-reported live verification.
 - Never modify published tags or release assets.
+- Do not describe the current Deployer/Force/Delete flows as supporting arbitrary custom Worker/D1 naming until those cases are implemented and tested.

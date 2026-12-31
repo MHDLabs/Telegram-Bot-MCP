@@ -2,7 +2,9 @@
 
 All notable public changes to this project are documented here. Published release entries describe the exact tagged source; subsequent changes remain under Unreleased until a new version is prepared.
 
-## [2.3.1] - Unreleased
+## [Unreleased]
+
+## [2.3.1] - 2026-12-31
 
 ### Fixed
 - Release discovery no longer uses the rate-limited unauthenticated GitHub API: the latest stable release is resolved through the `releases/latest` redirect and assets are downloaded from `releases/download/<tag>/...` with SHA-256 verification unchanged.
@@ -12,6 +14,10 @@ All notable public changes to this project are documented here. Published releas
 
 ### Changed
 - Installer is fully automatic: deployment names are hardcoded (`telegram-bot-mcp`), there is no deployment-settings section, no validate button and no install/adopt mode toggle. If a Worker or D1 database with the hardcoded name already exists, the installer warns before changing anything and offers force deploy (replace Worker, keep database) or delete-and-reinstall.
+
+### Verification
+- GitHub Actions on the 31 December 2026 main head passed 194 unit tests, 33 Worker/MCP compatibility checks, Gitleaks and `npm audit --audit-level=high`; Deployer and Pages deployment jobs and the v2.3.1 release build also passed.
+- The owner confirmed live tests for a fresh Worker/D1 installation, force deployment over an existing installation, delete-and-fresh-install, and Telegram Update Center interaction. These are owner-reported live results; see [EVIDENCE.md](EVIDENCE.md).
 
 ## [2.3.0] - 2026-12-31
 

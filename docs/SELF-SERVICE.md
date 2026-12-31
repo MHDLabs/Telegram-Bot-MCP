@@ -1,16 +1,16 @@
 # Self-Service Platform
 
-This document describes the self-service installation and update platform in the **v2.3.0 source candidate** on the `feat/self-service-platform` branch.
+This document describes the deployed self-service installation and update platform, currently distributed with the **v2.3.1** release. The platform consists of a static GitHub Pages installer, a stateless central Cloudflare Deployer Worker, and independent user Workers with their own D1 databases.
 
 > [!IMPORTANT]
-> v2.3.0 is **not published and not deployed**. The latest published release remains **v2.1.0** (D1 schema version 5, 33 tools). The installer and deployer URLs are pending publication, and no live self-service installation, adoption or over-the-air (OTA) update has been verified yet. Anything below describes source behavior, not a live service, until the maintainer checklist at the end of this document has been completed and verified.
+> The latest stable release is [v2.3.1](https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v2.3.1) (40 typed MCP tools, D1 schema version 12). The live endpoints are [the installer](https://mhdlabs.github.io/Telegram-Bot-MCP/) and [the Deployer](https://telegram-bot-mcp-deployer.mhdlab.workers.dev/). The owner has confirmed live tests for fresh Worker/D1 installation, Force Deploy, delete-and-fresh-install, and Telegram Update Center interaction. These results are owner-reported; see [EVIDENCE.md](../EVIDENCE.md) for the exact scope and remaining assurance limits.
 
 ## Goals and constraints
 
 - Each user runs an **independent installation**: one owner, one Telegram bot, one Cloudflare Worker and one D1 database, in the user's own Cloudflare account. This is not a multi-tenant SaaS product; the central components never host user bots or user data.
 - **Free tier only:** Cloudflare Workers + D1. No Queues, Durable Objects, KV, R2 or paid Cloudflare features are required. Cloudflare free-plan usage limits still apply.
 - Installation and updates must not require the user to fork the repository, run GitHub Actions, or run Wrangler.
-- Existing installations must be **adoptable** without data loss: adoption never deletes the Worker, the database, OAuth state or the message archive.
+- Existing installations can use **Force Deploy** to replace the Worker while retaining the existing bindings and D1 data in the supported standard-name layout. A separate **Delete and fresh install** option is destructive and removes the selected Worker and named D1 database only after a two-step UI confirmation.
 - Updates must be verifiable: a release is only applied after its manifest and bundle checksum verify.
 
 ## Architecture
@@ -97,32 +97,25 @@ The installer performs the installation as a sequence of discrete steps. Each st
 | 5 | `secrets` | Writes the Worker secrets (Telegram bot token, webhook secret, Cloudflare API token and account ID). |
 | 6 | `cron` | Configures the Worker's cron triggers: `*/15` legacy cleanup, `17 3` daily retention cleanup and `23 */6 * * *` OTA update check. |
 | 7 | `webhook` | Registers the Telegram webhook for the deployed Worker URL with its webhook secret. |
-| 8 | `verify` | Verifies the result end to end (Worker reachable, health/schema reporting, webhook registered) before declaring success. |
+| 8 | `verify` | Checks that the Worker responds with the expected service identity and verifies the Telegram webhook URL. This is a Worker/webhook smoke check; it does not itself query the live D1 migration registry. |
 
 After `verify`, the completion card shows the MCP URL and the bot's `t.me` link; the user opens the bot in Telegram and sends `/start` in a private chat. The bot also shows the MCP server URL in its `/start` reply and under the main menu's 🔗 لینک MCP button, derived from the registered webhook URL (or an explicit `WORKER_URL` variable when set). The first private account to start the bot becomes the single admin, unless the optional `TELEGRAM_ADMIN_ID` variable restricts who may claim that role.
 
+**Migration timing:** in-Worker migrations run automatically when the first D1-backed application route or scheduled path calls `applyMigrations`. The public `/health` endpoint reports the code's schema version but does not itself apply migrations or inspect the live `_migrations` table. A successful installer health check should therefore not be described as a standalone D1 integrity/restore test.
+
 ### Automatic existing-installation handling
 
-The installer is fully automatic. When the `validate` step finds an
-existing Worker and/or D1 database named `telegram-bot-mcp` on the
-account, it stops before changing anything and shows a warning naming
-what exists, with three choices:
+The installer currently hardcodes both the Worker name and D1 database name to `telegram-bot-mcp`. During `validate`, it checks for resources with those names. If either exists, it pauses before any write and offers three choices:
 
-- **Force deploy (replace)** — deploys the new version over the existing
-  Worker (existing bindings/secrets are preserved), reuses the existing
-  D1 database and its data, and rewrites the Telegram/Cloudflare secrets
-  and webhook from the form values.
-- **Delete and fresh install** — after an explicit two-step confirmation
-  in the UI, calls the deployer's `delete` step to delete the existing
-  Worker and D1 database (404s tolerated), then installs from scratch.
-  Nothing is ever deleted without that explicit confirmation.
-- **Cancel** — nothing is changed.
+- **Force deploy (replace Worker, keep D1)** — uploads the latest verified Worker release over the existing Worker, retains the existing Worker bindings (including a D1 binding) and inherits existing secret bindings during the version upload. The following `secrets` step refreshes the Telegram and Cloudflare secrets from the values entered in the form, and the webhook is registered for the new Worker URL. In the tested standard layout, the D1 database and its data remain in place.
+- **Delete and fresh install** — after the UI's two-step confirmation, calls the explicit `delete` API step. The Deployer deletes the Worker named `telegram-bot-mcp` and then the D1 database it finds under the fixed database name; the installer then starts a new install. D1 deletion is permanent. Confirm that both named resources belong only to the installation being removed.
+- **Cancel** — leaves the existing resources untouched.
 
-When neither resource exists, installation proceeds directly; a missing
-Worker (settings read returning 404) is a fresh install, not an error.
-The backend still accepts an `adopt` mode for API compatibility
-(preserves the existing Worker/D1, never deletes, writes only provided
-secrets), but the installer UI no longer exposes it.
+When neither resource exists, installation proceeds as a fresh install. A missing Worker (settings endpoint returning 404) is expected and is handled by creating the script before creating its first Worker Version.
+
+The Deployer still accepts an `adopt` API mode for compatibility with existing integrations. The current public installer UI does **not** expose an Install/Adopt mode toggle; its existing-installation choices are Force Deploy, Delete and fresh install, or Cancel.
+
+**Existing-installation edge cases:** the current UI and default configuration assume the Worker and D1 are both named `telegram-bot-mcp`. The install-mode database step locates/reuses D1 by that fixed name, while the deploy step preserves an existing Worker D1 binding. If an old Worker uses a differently named D1 database, do not assume Force Deploy will reconcile that nonstandard layout safely; inspect the binding/database identity first. Similarly, do not use Delete and fresh install where the same-name D1 is shared with another Worker or is not the database you intend to delete.
 
 ## Deployer API
 
@@ -148,7 +141,7 @@ One call executes **one** real installation step (`validate`, `database`, `relea
 
 - The request identifies the step to run and carries everything that step needs: the user's Cloudflare credentials, the Telegram bot token where relevant, and the installation choices (for example fresh vs. adopt and the target Worker/database identity). Credentials are supplied **per request** by the installer page.
 - The response reports whether the step succeeded and returns the non-secret identifiers the installer needs for subsequent steps (for example the database identity, Worker name/URL and target version). Secrets are never echoed back.
-- The exact field names are defined by the installer and deployer source in `site/` and `deployer/`; this document fixes the contract principles, not a frozen wire schema. Treat the source as authoritative until the API is published.
+- The exact field names are defined by the deployed installer and Deployer source in `site/` and `deployer/`. Treat the source as authoritative when making client integrations.
 
 ### Errors
 
@@ -158,7 +151,7 @@ One call executes **one** real installation step (`validate`, `database`, `relea
 
 ### CORS and statelessness
 
-- The installer is a static GitHub Pages site on a different origin from the deployer, so the deployer answers CORS preflight requests and allows the installer origin to call `POST /api/step` from the browser. CORS is a browser mechanism, not an authentication boundary: the real authorization is the user's own Cloudflare/Telegram credentials in each request, which is also why the deployer can be public and stateless.
+- The installer is a static GitHub Pages site on a different origin from the Deployer. The Deployer currently returns wildcard CORS (`Access-Control-Allow-Origin: *`) and handles preflight requests. CORS is a browser mechanism, not an authentication boundary: authorization for Cloudflare and Telegram operations comes from the credentials supplied in each request. The Deployer itself is public and stateless.
 - The deployer **does not store or log** the credentials it receives, keeps no sessions and holds no user data between requests. The installer page likewise does not persist credentials beyond the flow. The only durable copy of the Cloudflare API token is the Worker secret written into the user's own Worker during the `secrets` step (see the security note below).
 
 ## Over-the-air updates (OTA)
@@ -185,7 +178,9 @@ The admin bot menu gains an Update Center, **🔄 آپدیت‌ها**, with:
 
 - **Check** — run an update check immediately instead of waiting for the 6-hour cron.
 - **Manual update** — apply an available update on demand.
-- **Auto-update toggle** — enable or disable automatic application of new releases (backed by the `AUTO_UPDATE` variable/state). With auto-update off, the admin is still notified once per version and can update manually.
+- **Auto-update toggle** — enable or disable automatic application of new stable releases (backed by the `update_state` preference and Worker configuration). With auto-update off, the admin can still check and apply updates manually.
+
+The owner has confirmed that the Update Center interaction works in a live Telegram bot. This is not a claim that every scheduled OTA, failure-recovery or rollback scenario has been independently exercised; see [EVIDENCE.md](../EVIDENCE.md).
 
 ### Update state
 
@@ -193,10 +188,11 @@ OTA state is persisted in the `update_state` table added by migration 0012: the 
 
 ## Migration lifecycle
 
-- Migrations are **append-only** and numbered 1–12 in the v2.3.0 candidate. Never edit or delete an applied migration.
-- **In-Worker migrations 1–12 run automatically** for both fresh and existing databases: a newly installed Worker creates its tables on first use, and an adopted or OTA-updated Worker applies any pending migrations itself. No Wrangler migration run is needed to create or upgrade tables in the self-service flow.
-- Migration 0012 adds the `update_state` table and raises the schema version to **12**. The published v2.1.0 release remains at schema version 5; do not infer a live database's version from source documentation alone — check the Worker's `/health` reporting.
-- The legacy GitHub Actions deployment still applies numbered migrations externally for the maintainer's production Worker until that path is replaced and verified.
+- Migrations are **append-only** and numbered 0001–0012 in v2.3.1. Never edit or delete an applied migration.
+- The runtime migration registry is in `src/migrations.js`; the corresponding SQL files are in `migrations/`. The application runs pending migrations when a D1-backed route or scheduled handler invokes `applyMigrations`.
+- Fresh Worker deployment creates/attaches the D1 binding, but the installer's public `/health` verification does not itself run migrations. The first D1-backed operation (for example OAuth, webhook, MCP or scheduled maintenance) applies pending migrations.
+- Migration 0012 adds the `update_state` table for OTA state and raises the application schema constant to **12**.
+- The historical GitHub Actions direct-deploy path applies SQL migrations through Wrangler. It is now manual-only; ordinary pushes to `main` deploy the central Deployer and Pages instead.
 
 ## Release manifest
 
@@ -251,23 +247,32 @@ Create a **dedicated** Cloudflare API token for this installation — do not reu
 - Never paste the token into chats, issues, screenshots or commits. If exposure is suspected, **rotate** it: create a replacement token, re-run the installer with force deploy (or update the Worker secret) with the new value, then **revoke** the old token in the Cloudflare dashboard. Revoking without replacing first disables OTA updates (and installer operations) until a new token is provided; the bot itself keeps running.
 - The same rotate/revoke guidance applies to the Telegram bot token (via BotFather) if it is ever exposed; after rotating it, re-run the installer with force deploy so the Worker secret and webhook are refreshed.
 
-## Limitations and unverified areas
+## Known limitations and remaining assurance
 
-- **No live deployment yet.** The installer site, the deployer Worker and v2.3.0 itself are unpublished; installer/deployer URLs are pending. No fresh install, adoption, OTA check/update, Update Center interaction or in-Worker migration has been verified against a real Cloudflare account, real D1 or the live Telegram Bot API.
-- The maintainer's legacy path is still the production path: a push to `main` currently still triggers the GitHub Actions production deployment workflow. The self-service platform does not replace it until published and verified.
-- The stored broad Cloudflare API token is a known, deferred security trade-off (see above), not a solved problem.
-- Free-tier limits apply: Workers/D1 quotas, Telegram Bot API limits and GitHub release-asset availability bound installation and update behavior. OTA depends on GitHub Releases being reachable from the Worker.
-- One installation remains one owner, one bot, one Worker and one D1 database. There is no multi-tenancy, no shared hosting of user bots, and no owner-transfer/recovery flow in this phase.
-- Automated tests and CI, where they pass, use fixtures/stubs and do not by themselves prove live Cloudflare, D1, Telegram or GitHub behavior.
+The platform is deployed and the owner has confirmed the core live install/replace/delete-reinstall and Telegram Update Center interaction flows. The following boundaries remain important:
 
-## Maintainer release/deploy checklist (summary)
+- **D1 verification:** the installer's `verify` step checks Worker `/health` and the Telegram webhook URL. `/health` reports the source schema constant and does not inspect the live D1 `_migrations` table. Migrations execute on the first D1-backed route/scheduled operation.
+- **Cron preservation:** the install/Force Deploy `cron` step writes the three project Cron Triggers (`*/15 * * * *`, `17 3 * * *`, `23 */6 * * *`). Treat that as configuring the project's schedule set, not merging arbitrary custom Cron Triggers from an existing Worker.
+- **Fixed resource names:** the current UI fixes Worker and D1 names to `telegram-bot-mcp`. The owner-confirmed Force Deploy test covers the standard-name layout. A Worker bound to a differently named D1 needs a separate identity review before Force Deploy; the database step finds D1 by the fixed name, while deployment preserves existing D1 bindings.
+- **Destructive reinstall:** Delete and fresh install permanently deletes the Worker with the fixed name and the D1 found by the fixed database name. The two-step UI confirmation is a guard, not a backup. Never use the option unless both resources have been checked and belong to the installation being replaced.
+- **OTA assurance:** the owner confirmed live Update Center interaction. A complete scheduled auto-update, Cloudflare failure/retry, rollback and schema-compatibility drill is not claimed here.
+- **Security:** autonomous OTA stores the user's Cloudflare API token as a Worker secret. This is a known security-deferred trade-off, not a least-privilege design or independent audit.
+- **Recovery and ownership:** there is no built-in owner transfer/recovery workflow and the old D1 backup/restore CLI was intentionally removed. Plan recovery separately before relying on the service for irreplaceable data.
+- **Platform limits:** Cloudflare Workers/D1 quotas, Telegram API limits and GitHub Release reachability constrain operation. The product remains one owner, one bot, one Worker and one D1 per installation; it is not multi-tenant hosting.
 
-Publishing the self-service platform is a separate, explicitly approved sequence. Summary only — each step needs its own authorization and verification:
+The Deployer's `/health` version is currently sourced from a code constant that has not yet been aligned with the Deployer Wrangler `SERVICE_VERSION` variable. At the reviewed source head, the endpoint reports `2.3.0` while the Wrangler variable is `2.3.1`; treat this as a reporting inconsistency, not as the user Worker release version.
 
-1. **Workflow changes (pending browser editing):** the GitHub Actions workflow changes for building/publishing the installer, deployer and release manifest still have to be made through the GitHub website in a browser, individually, as their own commits. They are not part of the source candidate yet.
-2. **Release assets:** build `worker.js` and `manifest.json` (via `scripts/build-manifest.mjs`), verify the SHA-256 in the manifest matches the bundle, and publish them with the v2.3.0 GitHub Release. Published tags/assets stay immutable afterwards.
-3. **Deployer:** deploy `telegram-bot-mcp-deployer` and confirm `POST /api/step` behavior, CORS for the installer origin, and that no credentials are stored or logged.
-4. **Installer:** publish the GitHub Pages site and confirm it drives all eight steps against the live deployer.
-5. **Live verification:** with a dedicated test account/bot, verify a fresh install, adoption of an existing installation (data/OAuth/archive preserved, secrets untouched unless provided), the 6-hour OTA check, a manual and an automatic update through the Update Center, in-Worker migrations on fresh and existing databases, and `/health` reporting schema version 12.
-6. **Cutover decision:** only after the above is verified, decide separately whether/when to retire or change the legacy push-to-`main` production deployment. Until then, merging to `main` remains a production-affecting action.
-7. **Documentation:** update README/CHANGELOG/ROADMAP from "source candidate / Unreleased" to the published state, with the real installer and deployer URLs, in the same change that publishes them.
+## Maintainer release/deploy checklist (current status)
+
+The initial self-service publication sequence is complete:
+
+1. **GitHub workflows:** `.github/workflows/ci.yml`, `deploy.yml` and `release.yml` are in the repository. CI uses Node.js 24; push to `main` deploys the Deployer and Pages; a `v*` tag builds and attaches release artifacts.
+2. **Release assets:** v2.3.1 is published with `worker.js`, `manifest.json` and `worker.js.sha256`.
+3. **Deployer:** `telegram-bot-mcp-deployer` is deployed at [the Deployer URL](https://telegram-bot-mcp-deployer.mhdlab.workers.dev/). The Actions deployment job passed its health and release-discovery smoke checks.
+4. **Installer:** GitHub Pages is published at [the installer URL](https://mhdlabs.github.io/Telegram-Bot-MCP/).
+5. **Live verification:** the owner confirmed a real fresh Worker/D1 installation, Force Deploy over an existing installation, delete-and-fresh-install, and Telegram Update Center interaction. This is owner-reported evidence; exact limits are listed in [EVIDENCE.md](../EVIDENCE.md).
+6. **Legacy deployment:** the old direct deployment of the maintainer's primary Worker is manual-only via `workflow_dispatch` with `confirm_legacy=LEGACY`. A normal push to `main` deploys the Deployer and Pages, not that primary Worker.
+7. **Documentation:** current release, deployed URLs, CI evidence, live-test scope and known limitations are recorded across this document, [README](../README.md), [CHANGELOG](../CHANGELOG.md), [ROADMAP](ROADMAP.md) and [EVIDENCE](../EVIDENCE.md).
+
+Remaining work is assurance and hardening, not initial publication: independent security review, recovery/rollback drills, full live tool/interoperability coverage and resolution of the fixed-name/Cron/D1-verification limitations above.
+
