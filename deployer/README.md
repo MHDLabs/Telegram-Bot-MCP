@@ -41,7 +41,7 @@ The backend retains an `adopt` mode for compatibility. In that mode it preserves
 
 ### D1 reference scan limits
 
-The Deployer checks Worker scripts and their D1 bindings before reusing an unbound same-name D1 or deleting a D1. To remain within the Cloudflare Workers Free subrequest budget, the check inspects at most **40 other Workers**. If pagination metadata is missing, Cloudflare cannot be queried reliably, or the account exceeds that limit, the operation fails closed and does not reuse/delete the D1. This is a deliberate safety/availability trade-off, not a complete account inventory for larger accounts.
+The Deployer checks Worker scripts and their D1 bindings before reusing an unbound same-name D1 or deleting a D1. To remain within the Cloudflare Workers Free subrequest budget, the check inspects at most **40 other Workers**. If pagination metadata is missing, Cloudflare cannot be queried reliably, the account exceeds that limit, or Cloudflare reports a non-default Worker environment whose D1 binding the available settings endpoint cannot inspect, the operation fails closed and does not reuse/delete the D1. This is a deliberate safety/availability trade-off, not a complete inventory of all Worker environments.
 
 ## Request and error behavior
 

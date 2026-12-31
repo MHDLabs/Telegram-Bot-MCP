@@ -37,14 +37,14 @@ The separate `Push on main` workflow run 52981571362 had the JavaScript/TypeScri
 
 ## Unreleased Deployer safety fixes — fix branch
 
-Fix branch: `fix/deployer-d1-cron-verify-20261231`, commit `3ccf2c4fdc6bfcb410a966c1758b65898ee7872b`.
+Fix branch: `fix/deployer-d1-cron-verify-20261231`, code commit `193d3cdf47bb3613705c9e8be0f54ac3a3756971`.
 
-- [CI run 52999220940](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52999220940) passed.
-- **208 unit tests passed, 0 failed.**
+- [CI run 53001045937](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/53001045937) passed.
+- **210 unit tests passed, 0 failed.**
 - **33 Worker/MCP compatibility checks passed, 0 failed.**
 - Gitleaks scanned fetched Git history and reported no leaks.
 - `npm audit --audit-level=high` reported **0 vulnerabilities**.
-- New unit tests cover actual D1 binding selection, same-name decoy rejection, refusal to reuse a D1 already bound to another Worker, custom Cron preservation, safe partial-delete retries, Free-plan scan-budget refusal and actual migration-registry verification.
+- New unit tests cover actual D1 binding selection, same-name decoy rejection, refusal to reuse a D1 already bound to another Worker, custom Cron preservation, safe partial-delete retries, Free-plan scan-budget refusal, non-default Worker-environment fail-closed handling and actual migration-registry verification.
 
 These results apply to the fix branch only. They do not prove deployment or live Cloudflare/D1 behavior. The new Deployer Verify step requires a Worker release containing `/internal/verify-installation`; the published v2.3.1 bundle does not contain this endpoint. Publish that Worker release before deploying the updated Deployer.
 
@@ -64,7 +64,7 @@ The owner also confirmed that the Update Center interaction works in Telegram. T
 
 The public Worker `/health` handler still reports the application's schema constant and does not itself run migrations. The fix branch adds a secret-protected `/internal/verify-installation` endpoint that applies migrations and checks the real `_migrations` registry; the Deployer calls it during `verify`. This route is not in the published v2.3.1 bundle, so the compatible Worker release must be published before the Deployer update is deployed.
 
-The fix branch resolves the existing Worker's actual D1 binding by UUID during Force Deploy, rejects a same-name decoy, and checks D1 sharing before reusing an unbound same-name database. Delete checks the D1 identity and whether another Worker uses it before any DELETE. This safety scan is limited to 40 other Workers to remain under the Free-plan subrequest budget; larger accounts fail closed. The Cron step reads and merges existing schedules with the project's three schedules. These are CI-tested branch changes, not yet live-tested or deployed.
+The fix branch resolves the existing Worker's actual D1 binding by UUID during Force Deploy, rejects a same-name decoy, and checks D1 sharing before reusing an unbound same-name database. Delete checks the D1 identity and whether another Worker uses it before any DELETE. This safety scan is limited to 40 other Workers to remain under the Free-plan subrequest budget; larger accounts fail closed. If Cloudflare lists a non-default Worker environment whose D1 binding cannot be inspected safely, reuse/delete also fail closed. The Cron step reads and merges existing schedules with the project's three schedules. These are CI-tested branch changes, not yet live-tested or deployed.
 
 Still open:
 - Full live execution matrix for all 40 tools through supported third-party MCP clients.

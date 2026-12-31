@@ -23,7 +23,7 @@
 - [x] Fix branch refuses to reuse a same-name D1 if another Worker is already bound to it.
 - [x] Fix branch preserves existing custom Cron Triggers while adding required schedules.
 - [x] Fix branch's installer Verify endpoint applies and checks the real D1 migration registry.
-- [x] Fix branch refuses destructive D1 operations when a database is shared, identity is mismatched, reference metadata is incomplete or the account exceeds the safe 40-other-Worker scan limit.
+- [x] Fix branch refuses destructive D1 operations when a database is shared, identity is mismatched, reference metadata is incomplete, a non-default environment cannot be inspected, or the account exceeds the safe 40-other-Worker scan limit.
 - [x] Deployer version constant now aligns with `SERVICE_VERSION` in the fix branch.
 - [x] Owner confirmed Delete and fresh install.
 - [x] Owner confirmed live Telegram Update Center interaction.
@@ -67,4 +67,4 @@
 
 ## Evidence limits
 
-The fix branch CI run 52999220940 passed 208 unit tests and 33 compatibility checks with Gitleaks clean and npm audit reporting zero vulnerabilities. These tests use mocks/fixtures; they do not prove that the new code has been deployed or exercised against a real Cloudflare account. The owner-reported live install and Update Center tests predate these code fixes. Publish the matching Worker bundle first, then deploy the Deployer and perform a dedicated live regression. See [Testing](TESTING.md), [Self-Service](SELF-SERVICE.md) and [Verification evidence](../EVIDENCE.md).
+The fix branch CI run 53001045937 passed 210 unit tests and 33 compatibility checks with Gitleaks clean and npm audit reporting zero vulnerabilities. These tests use mocks/fixtures; they do not prove that the new code has been deployed or exercised against a real Cloudflare account. The owner-reported live install and Update Center tests predate these code fixes. Publish the matching Worker bundle first, then deploy the Deployer and perform a dedicated live regression. See [Testing](TESTING.md), [Self-Service](SELF-SERVICE.md) and [Verification evidence](../EVIDENCE.md).

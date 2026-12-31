@@ -6,7 +6,7 @@
 - **Current application surface:** 40 typed MCP tools, D1 schema version 12, including the 30-day archive and the dedicated `telegram:archive` OAuth scope.
 - **Self-service platform:** published and deployed. [Installer](https://mhdlabs.github.io/Telegram-Bot-MCP/), [Deployer](https://telegram-bot-mcp-deployer.mhdlab.workers.dev/).
 - **Latest main head reviewed:** `542c39b1a2dd620ca7a4c2fd7f3c4a57bb58c154`.
-- **Unreleased fix branch:** `fix/deployer-d1-cron-verify-20261231`, commit `3ccf2c4fdc6bfcb410a966c1758b65898ee7872b`. Its CI passed, but the fixes are not part of v2.3.1 and are not deployed.
+- **Unreleased fix branch:** `fix/deployer-d1-cron-verify-20261231`, code commit `193d3cdf47bb3613705c9e8be0f54ac3a3756971`. Its CI passed, but the fixes are not part of v2.3.1 and are not deployed.
 - **Previous releases:** [v2.3.0](https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v2.3.0), [v2.1.0](https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v2.1.0), [v2.0.0](https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v2.0.0).
 - **Legacy v1.0.0:** unauthenticated prototype; do not deploy for public or sensitive access.
 
@@ -37,7 +37,7 @@ The fix branch contains CI-tested changes that are not yet shipped:
 - Force Deploy selects the D1 UUID from the existing Worker's actual binding and reuses that exact database. A same-name decoy cannot replace it.
 - A fresh install does not reuse a same-name D1 that is already bound to another Worker.
 - Delete verifies the exact D1 identity and checks other Worker bindings before the first DELETE. Ambiguous/shared/unverifiable databases fail closed.
-- The D1 sharing scan checks at most 40 other Workers to stay within the Workers Free external-subrequest budget. Larger accounts refuse the affected reuse/delete operation rather than making an incomplete safety decision.
+- The D1 sharing scan checks at most 40 other Workers to stay within the Workers Free external-subrequest budget. Larger accounts refuse the affected reuse/delete operation rather than making an incomplete safety decision. Reuse/deletion also stops if a non-default Worker environment is reported but its D1 binding cannot be inspected.
 - Cron updates read the current schedules, merge the three project schedules, deduplicate and preserve custom schedules.
 - Installer Verify calls a protected Worker route that runs migrations and reads the actual D1 `_migrations` registry.
 - Deployer version reporting is aligned with `SERVICE_VERSION`.
@@ -56,7 +56,7 @@ The fix branch contains CI-tested changes that are not yet shipped:
 
 ## Verification snapshot
 
-Main-head CI passed 194 unit tests and 33 compatibility checks. The unreleased fix branch CI run [52999220940](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52999220940) passed **208 unit tests**, **33 compatibility checks**, Gitleaks and npm audit with zero vulnerabilities. The fix-branch tests are automated and do not prove deployment or live Cloudflare/D1 behavior. See [Testing](TESTING.md) and [Verification evidence](../EVIDENCE.md).
+Main-head CI passed 194 unit tests and 33 compatibility checks. The unreleased fix branch CI run [53001045937](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/53001045937) passed **210 unit tests**, **33 compatibility checks**, Gitleaks and npm audit with zero vulnerabilities. The fix-branch tests are automated and do not prove deployment or live Cloudflare/D1 behavior. See [Testing](TESTING.md) and [Verification evidence](../EVIDENCE.md).
 
 ## Scope boundaries
 

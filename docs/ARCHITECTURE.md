@@ -47,7 +47,7 @@ The fix branch resolves the existing Worker's actual D1 binding by UUID before F
 
 The Deployer API retains an `adopt` mode for compatibility, but the current UI does not expose an Install/Adopt toggle. It uses Force Deploy or Delete and fresh install for an existing named installation.
 
-**Operational edge cases:** the UI fixes the target Worker name and fresh-install D1 name, but the fix branch preserves an unambiguous existing D1 binding even when that database has a different name. A same-name D1 already used by another Worker is not reused. Delete checks the exact D1 UUID and Worker references before the first DELETE. The account-wide reference scan is limited to 40 other Workers under the Free-plan subrequest budget; larger or incompletely paginated accounts fail closed. The fix branch merges the project's Cron schedules with existing custom triggers.
+**Operational edge cases:** the UI fixes the target Worker name and fresh-install D1 name, but the fix branch preserves an unambiguous existing D1 binding even when that database has a different name. A same-name D1 already used by another Worker is not reused. Delete checks the exact D1 UUID and Worker references before the first DELETE. The account-wide reference scan is limited to 40 other Workers under the Free-plan subrequest budget; larger or incompletely paginated accounts fail closed. It also fails closed if Cloudflare reports a non-default environment whose D1 bindings cannot be inspected safely. The fix branch merges the project's Cron schedules with existing custom triggers.
 
 ## Data flow
 

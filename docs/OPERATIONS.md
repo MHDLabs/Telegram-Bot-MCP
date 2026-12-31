@@ -44,7 +44,7 @@ When the installer finds a Worker or D1 with the fixed name, it pauses before wr
 - **Delete and fresh install:** after a two-step confirmation, deletes the Worker named `telegram-bot-mcp` and the D1 database found under the same fixed name, then begins a new installation. This permanently deletes that D1 database and its data.
 - **Cancel:** exits without making the installation changes.
 
-The owner confirmed live tests of a fresh install, Force Deploy, delete-and-fresh-install, and Telegram Update Center interaction. The new D1 identity, shared-database guards and migration verification are CI-tested on the fix branch only; they have not been deployed or live-tested. The UI still fixes the target Worker name and fresh-install D1 name, but the fix branch can preserve the actual bound D1 name during Force Deploy.
+The owner confirmed live tests of a fresh install, Force Deploy, delete-and-fresh-install, and Telegram Update Center interaction. The new D1 identity, shared-database guards, non-default environment refusal and migration verification are CI-tested on the fix branch only; they have not been deployed or live-tested. The UI still fixes the target Worker name and fresh-install D1 name, but the fix branch can preserve the actual bound D1 name during Force Deploy.
 
 ### Maintainer GitHub Actions
 

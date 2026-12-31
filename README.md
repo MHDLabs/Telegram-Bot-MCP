@@ -64,7 +64,7 @@ The Worker runs on Cloudflare Workers with D1 persistence. The project targets C
 
 ## Verification snapshot
 
-For the published main head on 31 December 2026, GitHub Actions reported 194 unit tests and 33 compatibility checks passed. The unreleased fix branch later passed [CI run 52999220940](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52999220940) with **208 unit tests**, **33 compatibility checks**, no Gitleaks findings and **0 npm audit vulnerabilities**. The fix branch is not deployed; see [EVIDENCE.md](EVIDENCE.md) for its release-order dependency.
+For the published main head on 31 December 2026, GitHub Actions reported 194 unit tests and 33 compatibility checks passed. The unreleased fix branch later passed [CI run 53001045937](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/53001045937) with **210 unit tests**, **33 compatibility checks**, no Gitleaks findings and **0 npm audit vulnerabilities**. The fix branch is not deployed; see [EVIDENCE.md](EVIDENCE.md) for its release-order dependency.
 
 These automated results are not a substitute for a security audit or a full production regression matrix. The owner separately confirmed the live installation and Telegram tests listed above. See [EVIDENCE.md](EVIDENCE.md).
 
