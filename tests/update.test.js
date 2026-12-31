@@ -39,15 +39,24 @@ function manifestPayload(version = "2.4.0", sha = SHA) {
 }
 
 // Mock GitHub + Cloudflare. Records every call for payload assertions.
-function mockFetch(calls, { version = "2.4.0", sha = SHA } = {}) {
+function mockFetch(calls, { version = "2.4.0", sha = SHA, manifest404 = false, badRedirect = false } = {}) {
   return async (url, init = {}) => {
     const u = String(url);
     calls.push({ url: u, init });
     const json = (body, status = 200) => new Response(JSON.stringify(body), {
       status, headers: { "content-type": "application/json" },
     });
-    if (new URL(u).hostname === "api.github.com") return json(releasePayload(version));
-    if (u.endsWith("/manifest.json")) return json(manifestPayload(version, sha));
+    if (u.endsWith("/releases/latest")) {
+      if (badRedirect) return new Response("nope", { status: 403 });
+      return new Response(null, { status: 302, headers: {
+        location: "https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v" + version,
+      } });
+    }
+    if (new URL(u).hostname === "api.github.com") return json([releasePayload(version)]);
+    if (u.endsWith("/manifest.json")) {
+      if (manifest404) return new Response("not found", { status: 404 });
+      return json(manifestPayload(version, sha));
+    }
     if (u.endsWith("/worker.js")) return new Response(BUNDLE, { status: 200 });
     if (u.endsWith("/worker.js.sha256")) {
       return new Response(sha + "  worker.js\n", { status: 200 });
@@ -99,15 +108,34 @@ test("selectRelease skips drafts and prereleases unless allowed", () => {
     selectRelease(releases, { allowPrerelease: true }).tag_name, "v2.5.0-beta.1");
 });
 
-test("fetchLatestRelease requires verifiable assets", async () => {
+test("fetchLatestRelease uses releases/latest redirect, never the GitHub API", async () => {
   const calls = [];
   const release = await fetchLatestRelease({}, mockFetch(calls));
   assert.equal(release.version, "2.4.0");
+  assert.equal(release.tag, "v2.4.0");
   assert.match(calls[0].init.headers["user-agent"], /telegram-bot-mcp/u);
+  assert.equal(calls[0].init.redirect, "manual");
+  assert.ok(!calls.some((c) => new URL(c.url).hostname === "api.github.com"));
+  assert.equal(release.assets.worker.browser_download_url,
+    "https://github.com/MHDLabs/Telegram-Bot-MCP/releases/download/v2.4.0/worker.js");
 
+  await assert.rejects(
+    fetchLatestRelease({}, mockFetch([], { badRedirect: true })),
+    /release lookup failed \(HTTP 403\)/u);
+
+  // Prerelease opt-in still uses the API list and validates assets.
   const bare = async () => new Response(JSON.stringify(
-    releasePayload("2.4.0", { assets: [] })), { status: 200 });
-  await assert.rejects(fetchLatestRelease({}, bare), /no worker\.js asset/u);
+    [releasePayload("2.4.0", { assets: [] })]), { status: 200 });
+  await assert.rejects(
+    fetchLatestRelease({ ALLOW_PRERELEASE: "1" }, bare), /no worker\.js asset/u);
+});
+
+test("downloadVerifiedBundle falls back to checksum when manifest 404s", async () => {
+  const fetchFn = mockFetch([], { manifest404: true });
+  const release = await fetchLatestRelease({}, fetchFn);
+  const { manifest, sha256 } = await downloadVerifiedBundle(release, fetchFn);
+  assert.equal(sha256, SHA);
+  assert.equal(manifest.version, "2.4.0");
 });
 
 test("downloadVerifiedBundle verifies SHA-256 and rejects mismatch", async () => {

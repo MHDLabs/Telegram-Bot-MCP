@@ -17,7 +17,7 @@
 // are unchanged. Cron triggers are script-level and set afterwards.
 export const DEPLOYER_VERSION = "2.3.0";
 const RELEASE_REPO = "MHDLabs/Telegram-Bot-MCP";
-const GITHUB_API = "https://api.github.com";
+const GITHUB_WEB = "https://github.com";
 const CLOUDFLARE_API = "https://api.cloudflare.com/client/v4";
 const TELEGRAM_API = "https://api.telegram.org";
 const USER_AGENT = "telegram-bot-mcp-deployer";
@@ -171,42 +171,47 @@ async function telegram(ctx, method, payload = {}) {
 // ------------------------------------------------------------ release side
 
 async function fetchLatestRelease(ctx) {
-  const { response, body } = await callJson(
-    ctx.fetchFn,
-    GITHUB_API + "/repos/" + RELEASE_REPO + "/releases/latest",
-    { headers: { accept: "application/vnd.github+json" } }, ctx.secrets);
-  if (!response.ok || !body?.tag_name) {
+  // Stable-release discovery without api.github.com: unauthenticated API
+  // calls from Cloudflare's shared egress IPs hit GitHub's rate limit
+  // (HTTP 403). github.com/.../releases/latest redirects to the latest
+  // stable tag page; asset URLs are then constructed deterministically.
+  let response;
+  try {
+    response = await ctx.fetchFn(
+      GITHUB_WEB + "/" + RELEASE_REPO + "/releases/latest",
+      { redirect: "manual", headers: { "user-agent": USER_AGENT },
+        signal: AbortSignal.timeout(20000) });
+  } catch {
     throw new StepError("release_lookup",
-      "Latest stable GitHub release lookup failed (HTTP " + response.status + ").",
-      502, response.status);
+      "Latest stable GitHub release lookup failed (network error).", 502);
   }
-  if (body.draft || body.prerelease) {
+  const location = response.headers.get("location") ?? "";
+  const match = /\/releases\/tag\/(v\d+\.\d+\.\d+)$/u
+    .exec(new URL(location || "https://invalid.example/", GITHUB_WEB).pathname);
+  if (response.status < 300 || response.status >= 400 || !match) {
     throw new StepError("release_lookup",
-      "Latest GitHub release is not a stable release.", 502);
+      "Latest stable GitHub release lookup failed (HTTP " +
+      response.status + ").", 502, response.status);
   }
-  const assets = Array.isArray(body.assets) ? body.assets : [];
-  const byName = (name) => assets.find((asset) => asset?.name === name) ?? null;
-  const worker = byName("worker.js");
-  const manifestAsset = byName("manifest.json");
-  const checksum = byName("worker.js.sha256");
-  if (!worker?.browser_download_url) {
-    throw new StepError("release_assets",
-      "Release " + body.tag_name + " has no worker.js asset.", 502);
-  }
-  if (!manifestAsset?.browser_download_url && !checksum?.browser_download_url) {
-    throw new StepError("release_assets",
-      "Release " + body.tag_name +
-      " has no manifest.json or worker.js.sha256; refusing unverified deploy.", 502);
-  }
-  const version = body.tag_name.replace(/^v/u, "");
+  const tag = match[1];
+  const version = tag.slice(1);
+  const download = GITHUB_WEB + "/" + RELEASE_REPO +
+    "/releases/download/" + tag + "/";
+  const assets = {
+    worker: download + "worker.js",
+    manifest: download + "manifest.json",
+    checksum: download + "worker.js.sha256",
+  };
   let manifest = null;
-  if (manifestAsset?.browser_download_url) {
-    const got = await callJson(ctx.fetchFn,
-      manifestAsset.browser_download_url, {}, ctx.secrets);
-    if (!got.response.ok || !got.body) {
-      throw new StepError("manifest", "Downloading manifest.json failed.", 502,
-        got.response.status);
-    }
+  const got = await callJson(ctx.fetchFn, assets.manifest, {}, ctx.secrets);
+  if (got.response.status === 404) {
+    // Older releases predate manifest.json; the checksum file is the
+    // verification fallback (enforced in downloadVerifiedBundle).
+    assets.manifest = null;
+  } else if (!got.response.ok || !got.body) {
+    throw new StepError("manifest", "Downloading manifest.json failed.", 502,
+      got.response.status);
+  } else {
     manifest = got.body;
     if (manifest.version && manifest.version !== version) {
       throw new StepError("manifest",
@@ -214,15 +219,11 @@ async function fetchLatestRelease(ctx) {
     }
   }
   return {
-    tag: body.tag_name,
+    tag,
     version,
-    htmlUrl: body.html_url ?? null,
+    htmlUrl: GITHUB_WEB + "/" + RELEASE_REPO + "/releases/tag/" + tag,
     manifest,
-    assets: {
-      worker: worker.browser_download_url,
-      manifest: manifestAsset?.browser_download_url ?? null,
-      checksum: checksum?.browser_download_url ?? null,
-    },
+    assets,
   };
 }
 

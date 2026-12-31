@@ -20,6 +20,7 @@ import { nowSeconds } from "./db.js";
 export const RELEASE_REPO = "MHDLabs/Telegram-Bot-MCP";
 export const UPDATE_CRON = "23 */6 * * *";
 const GITHUB_API = "https://api.github.com";
+const GITHUB_WEB = "https://github.com";
 const CLOUDFLARE_API = "https://api.cloudflare.com/client/v4";
 const USER_AGENT = "telegram-bot-mcp-updater";
 
@@ -179,14 +180,54 @@ export function releaseAssets(release) {
   };
 }
 
+function constructedAssets(tag) {
+  const download = GITHUB_WEB + "/" + RELEASE_REPO +
+    "/releases/download/" + tag + "/";
+  const asset = (name) => ({ name, browser_download_url: download + name });
+  return {
+    worker: asset("worker.js"),
+    manifest: asset("manifest.json"),
+    checksum: asset("worker.js.sha256"),
+  };
+}
+
 export async function fetchLatestRelease(env = {}, fetchFn = fetch) {
   const allowPrerelease = env.ALLOW_PRERELEASE === "1";
-  const url = allowPrerelease
-    ? GITHUB_API + "/repos/" + RELEASE_REPO + "/releases?per_page=20"
-    : GITHUB_API + "/repos/" + RELEASE_REPO + "/releases/latest";
-  const { response, body } = await fetchJson(fetchFn, url, {
-    headers: { accept: "application/vnd.github+json" },
-  });
+  if (!allowPrerelease) {
+    // Stable discovery without api.github.com: unauthenticated API calls
+    // from Cloudflare's shared egress IPs hit GitHub's rate limit
+    // (HTTP 403). releases/latest redirects to the latest stable tag;
+    // asset URLs are constructed and verified by SHA-256 at download.
+    let response;
+    try {
+      response = await fetchFn(
+        GITHUB_WEB + "/" + RELEASE_REPO + "/releases/latest",
+        { redirect: "manual", headers: { "user-agent": USER_AGENT },
+          signal: AbortSignal.timeout(20000) });
+    } catch {
+      throw updateError("network",
+        "GitHub release lookup failed (network error).");
+    }
+    const location = response.headers.get("location") ?? "";
+    const match = /\/releases\/tag\/(v\d+\.\d+\.\d+)$/u
+      .exec(new URL(location || "https://invalid.example/", GITHUB_WEB).pathname);
+    if (response.status < 300 || response.status >= 400 || !match) {
+      throw updateError("release_lookup",
+        "GitHub release lookup failed (HTTP " + response.status + ").");
+    }
+    const tag = match[1];
+    return {
+      tag,
+      version: parseSemver(tag).version,
+      prerelease: false,
+      htmlUrl: GITHUB_WEB + "/" + RELEASE_REPO + "/releases/tag/" + tag,
+      assets: constructedAssets(tag),
+    };
+  }
+  // Prerelease opt-in only: list releases via the API (may rate-limit).
+  const { response, body } = await fetchJson(fetchFn,
+    GITHUB_API + "/repos/" + RELEASE_REPO + "/releases?per_page=20",
+    { headers: { accept: "application/vnd.github+json" } });
   if (!response.ok) {
     throw updateError("release_lookup",
       "GitHub release lookup failed (HTTP " + response.status + ").");
@@ -222,7 +263,7 @@ export async function sha256HexOf(bytes) {
     .map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-async function downloadBytes(fetchFn, url, label) {
+async function downloadBytes(fetchFn, url, label, { allow404 = false } = {}) {
   let response;
   try {
     response = await fetchFn(url, {
@@ -232,6 +273,7 @@ async function downloadBytes(fetchFn, url, label) {
   } catch {
     throw updateError("network", "Downloading " + label + " failed.");
   }
+  if (allow404 && response.status === 404) return null;
   if (!response.ok) {
     throw updateError("download",
       "Downloading " + label + " failed (HTTP " + response.status + ").");
@@ -246,13 +288,17 @@ export async function downloadVerifiedBundle(release, fetchFn = fetch) {
   let manifest = null;
   if (release.assets.manifest?.browser_download_url) {
     const bytes = await downloadBytes(
-      fetchFn, release.assets.manifest.browser_download_url, "manifest.json");
-    try {
-      manifest = JSON.parse(new TextDecoder().decode(bytes));
-    } catch {
-      throw updateError("manifest", "Release manifest.json is not valid JSON.");
+      fetchFn, release.assets.manifest.browser_download_url, "manifest.json",
+      { allow404: true });
+    if (bytes) {
+      try {
+        manifest = JSON.parse(new TextDecoder().decode(bytes));
+      } catch {
+        throw updateError("manifest", "Release manifest.json is not valid JSON.");
+      }
     }
-    if (manifest.version && manifest.version !== release.version) {
+    // manifest stays null on 404 (older releases): checksum fallback below.
+    if (manifest?.version && manifest.version !== release.version) {
       throw updateError("manifest",
         "Manifest version " + manifest.version +
         " does not match release " + release.version + ".");

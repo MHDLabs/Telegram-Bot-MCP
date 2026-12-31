@@ -155,6 +155,7 @@ Once installed or adopted, the user Worker updates itself from GitHub Releases o
 
 - A cron trigger runs the update check **every 6 hours**: `23 */6 * * *` (UTC). The existing maintenance triggers are unchanged: `*/15` legacy cleanup and the daily `17 3` retention cleanup.
 - The check reads the latest release's `manifest.json`, compares its version with the running `APP_VERSION`/`SERVICE_VERSION`, and records the outcome in the `update_state` table (migration 0012, schema version 12).
+- Stable-release discovery (installer `release` step and OTA alike) follows the `github.com/MHDLabs/Telegram-Bot-MCP/releases/latest` redirect and constructs asset download URLs from the tag — it never calls `api.github.com`, whose unauthenticated rate limit (HTTP 403) is easily exhausted from Cloudflare's shared egress IPs. Only the `ALLOW_PRERELEASE=1` opt-in lists releases via the API. A missing `manifest.json` (older releases) falls back to `worker.js.sha256` verification.
 - When a newer version is available, the Telegram admin is **notified once per version** — repeated checks for the same version do not re-notify.
 
 ### Applying an update

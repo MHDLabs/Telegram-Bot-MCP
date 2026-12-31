@@ -16,7 +16,7 @@ const CONFIG = {
   autoUpdate: true,
 };
 
-function mockFetch(calls, { existing = false, sha = SHA } = {}) {
+function mockFetch(calls, { existing = false, sha = SHA, manifest404 = false, badRedirect = false } = {}) {
   return async (url, init = {}) => {
     const u = String(url);
     const method = init.method ?? "GET";
@@ -25,17 +25,17 @@ function mockFetch(calls, { existing = false, sha = SHA } = {}) {
       status, headers: { "content-type": "application/json" },
     });
     const cf = (result, status = 200) => json({ success: status < 400, result }, status);
-    if (new URL(u).hostname === "api.github.com") {
-      return json({
-        tag_name: "v2.3.0", draft: false, prerelease: false,
-        html_url: "https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v2.3.0",
-        assets: [
-          { name: "worker.js", browser_download_url: "https://dl.example/worker.js" },
-          { name: "manifest.json", browser_download_url: "https://dl.example/manifest.json" },
-        ],
-      });
+    if (u.endsWith("/releases/latest")) {
+      if (badRedirect) return new Response("nope", { status: 403 });
+      return new Response(null, { status: 302, headers: {
+        location: "https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v2.3.0",
+      } });
+    }
+    if (u.endsWith("/worker.js.sha256")) {
+      return new Response(sha + "  worker.js\n", { status: 200 });
     }
     if (u.endsWith("/manifest.json")) {
+      if (manifest404) return new Response("not found", { status: 404 });
       return json({
         name: "telegram-bot-mcp", version: "2.3.0", tag: "v2.3.0",
         schema_version: 12, compatibility_date: "2026-12-08",
@@ -117,6 +117,25 @@ test("health, release and CORS preflight", async () => {
   const body = await release.json();
   assert.equal(body.version, "2.3.0");
   assert.equal(body.manifest.schema_version, 12);
+  assert.ok(!calls.some((c) => new URL(c.url).hostname === "api.github.com"));
+  const latest = calls.find((c) => c.url.endsWith("/releases/latest"));
+  assert.equal(latest.init.redirect, "manual");
+});
+
+test("release discovery: manifest 404 falls back to checksum; bad redirect errors", async () => {
+  const release = await handleRequest(
+    new Request("https://deployer.example/api/release"), {},
+    mockFetch([], { manifest404: true }));
+  const body = await release.json();
+  assert.equal(body.version, "2.3.0");
+  assert.equal(body.manifest, null);
+  assert.deepEqual(body.assets, ["worker", "checksum"]);
+
+  const bad = await handleRequest(
+    new Request("https://deployer.example/api/release"), {},
+    mockFetch([], { badRedirect: true }));
+  assert.equal(bad.status, 502);
+  assert.match((await bad.json()).error.message, /release lookup failed \(HTTP 403\)/u);
 });
 
 test("validation rejects bad config without echoing secrets", async () => {

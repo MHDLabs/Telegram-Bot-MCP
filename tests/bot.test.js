@@ -337,15 +337,12 @@ test("Telegram Update Center shows versions and toggles auto-update", async () =
   const env = await testEnv({ APP_VERSION: "2.3.0", AUTO_UPDATE: "0" });
   const calls = [];
   env.__telegramFetch = telegramStub(calls);
-  env.__updateFetch = async (url) => {
-    assert.match(String(url), /api\.github\.com/u);
-    return new Response(JSON.stringify({
-      tag_name: "v2.4.0", draft: false, prerelease: false,
-      assets: [
-        { name: "worker.js", browser_download_url: "https://dl.example/worker.js" },
-        { name: "manifest.json", browser_download_url: "https://dl.example/manifest.json" },
-      ],
-    }), { status: 200, headers: { "content-type": "application/json" } });
+  env.__updateFetch = async (url, init = {}) => {
+    assert.match(String(url), /github\.com\/MHDLabs\/Telegram-Bot-MCP\/releases\/latest$/u);
+    assert.equal(init.redirect, "manual");
+    return new Response(null, { status: 302, headers: {
+      location: "https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v2.4.0",
+    } });
   };
   await sendUpdate(env, {
     update_id: 50,
