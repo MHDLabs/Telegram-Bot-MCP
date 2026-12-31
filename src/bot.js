@@ -5,6 +5,7 @@ import { nowSeconds } from "./db.js";
 import { escapeHtml } from "./http.js";
 import { telegramRequest } from "./telegram.js";
 import { authorizeErrorRedirect, issueAuthorizationCode } from "./oauth-server.js";
+import { SCOPE_DESCRIPTIONS } from "./oauth.js";
 import {
   claimTelegramAdmin,
   getTelegramAdmin,
@@ -201,12 +202,16 @@ function requestTitle(validated) {
 function requestText(validated, expiresAt) {
   const client = validated.client;
   const name = requestTitle(validated);
+  const scopeText = validated.scopes.map((scope) =>
+    "<code>" + escapeHtml(scope) + "</code>: " +
+    escapeHtml(SCOPE_DESCRIPTIONS[scope] ?? "No description available.")
+  ).join("\n");
   return [
     "🔐 <b>درخواست دسترسی جدید</b>",
     "",
     "<b>برنامه:</b> " + escapeHtml(name),
     "<b>شناسه:</b> <code>" + escapeHtml(client.client_id) + "</code>",
-    "<b>دسترسی‌ها:</b> " + escapeHtml(validated.scopes.join(", ")),
+    "<b>دسترسی‌ها:</b>\n" + scopeText,
     "<b>مقصد:</b> <code>" + escapeHtml(validated.redirectUri) + "</code>",
     "<b>منبع:</b> <code>" + escapeHtml(validated.resource) + "</code>",
     "<b>اعتبار درخواست:</b> " + escapeHtml(new Date(expiresAt * 1000).toLocaleString("en-GB", { timeZone: "UTC", hour12: false })) + " UTC",

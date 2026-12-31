@@ -7,6 +7,7 @@ import { getAccessToken, getGrant } from "./store.js";
 
 export const SCOPES = [
   "telegram:read",
+  "telegram:archive",
   "telegram:send",
   "telegram:manage",
   "telegram:admin",
@@ -15,6 +16,8 @@ export const SCOPES = [
 export const SCOPE_DESCRIPTIONS = {
   "telegram:read":
     "Read bot identity, webhook status, observed chats, and event summaries.",
+  "telegram:archive":
+    "Read locally archived message content, retained media references, and pre-edit snapshots.",
   "telegram:send": "Send messages and supported media to explicit destinations.",
   "telegram:manage":
     "Edit, delete, and pin messages and perform other non-broadcast management operations.",

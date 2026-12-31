@@ -83,6 +83,7 @@ function telegramStub(calls, resultOverride = null) {
 }
 
 const readAuth = { grantId: "g1", clientId: "c1", scopes: ["telegram:read"] };
+const archiveAuth = { grantId: "g5", clientId: "c1", scopes: ["telegram:archive"] };
 const sendAuth = { grantId: "g2", clientId: "c1", scopes: ["telegram:read", "telegram:send"] };
 const manageAuth = { grantId: "g3", clientId: "c1", scopes: ["telegram:manage"] };
 const adminAuth = { grantId: "g4", clientId: "c1", scopes: ["telegram:admin"] };
@@ -248,7 +249,7 @@ test("list_archived_messages returns bounded chat-scoped pages from the 30-day a
   await seedArchivedMessage(env, "789", 99);
   const calls = [];
 
-  const first = await executeTool("list_archived_messages", env, readAuth, {
+  const first = await executeTool("list_archived_messages", env, archiveAuth, {
     chat_id: "456", limit: 2,
   }, telegramStub(calls));
   assert.equal(first.isError, undefined, first.content?.[0]?.text);
@@ -259,7 +260,7 @@ test("list_archived_messages returns bounded chat-scoped pages from the 30-day a
   assert.equal(firstPage.next_offset, 2);
   assert.equal("content_json" in firstPage.messages[0], false);
 
-  const second = await executeTool("list_archived_messages", env, readAuth, {
+  const second = await executeTool("list_archived_messages", env, archiveAuth, {
     chat_id: "456", limit: 2, offset: firstPage.next_offset,
   }, telegramStub(calls));
   assert.equal(second.isError, undefined, second.content?.[0]?.text);
@@ -268,13 +269,13 @@ test("list_archived_messages returns bounded chat-scoped pages from the 30-day a
   assert.equal(secondPage.has_more, false);
   assert.equal(secondPage.next_offset, null);
 
-  const denied = await executeTool("list_archived_messages", env, manageAuth, {
+  const denied = await executeTool("list_archived_messages", env, readAuth, {
     chat_id: "456",
   }, telegramStub(calls));
   assert.equal(denied.isError, true);
-  assert.match(denied.content[0].text, /telegram:read/u);
+  assert.match(denied.content[0].text, /telegram:archive/u);
 
-  const invalid = await executeTool("list_archived_messages", env, readAuth, {
+  const invalid = await executeTool("list_archived_messages", env, archiveAuth, {
     chat_id: "456", limit: 101,
   }, telegramStub(calls));
   assert.equal(invalid.isError, true);
@@ -965,6 +966,26 @@ test("Rich Message sends structured HTML and bounded media uploads directly", as
   assert.equal(calls.length, 1);
   env.DB.close();
 });
+test("message archive tools require telegram:archive instead of telegram:read", async () => {
+  clearRateLimits();
+  const env = await testEnv();
+  await seedArchivedMessage(env, "456", 10);
+  const cases = [
+    ["list_archived_messages", { chat_id: "456" }],
+    ["get_archived_message", { chat_id: "456", message_id: 10 }],
+    ["find_archived_message_by_file_id", { file_id: "archived-photo" }],
+    ["list_archived_message_versions", { chat_id: "456", message_id: 10 }],
+  ];
+  for (const [name, args] of cases) {
+    const denied = await executeTool(name, env, readAuth, args, telegramStub([]));
+    assert.equal(denied.isError, true);
+    assert.match(denied.content[0].text, /telegram:archive/u);
+    const allowed = await executeTool(name, env, archiveAuth, args, telegramStub([]));
+    assert.doesNotMatch(allowed.content[0].text, /Insufficient scope/u);
+  }
+  env.DB.close();
+});
+
 test("archive read tools expose latest state, historical media references and prior revisions", async () => {
   clearRateLimits();
   const env = await testEnv();
@@ -1000,7 +1021,7 @@ test("archive read tools expose latest state, historical media references and pr
   const calls = [];
   const stub = telegramStub(calls);
 
-  const current = await executeTool("get_archived_message", env, readAuth, {
+  const current = await executeTool("get_archived_message", env, archiveAuth, {
     chat_id: "456", message_id: 10,
   }, stub);
   assert.equal(current.isError, undefined, current.content?.[0]?.text);
@@ -1010,7 +1031,7 @@ test("archive read tools expose latest state, historical media references and pr
   assert.equal(currentMessage.content.reply_markup.inline_keyboard[0][0].text, "New");
   assert.equal(currentMessage.content.reply_markup.inline_keyboard[0][0].callback_data, "new:1");
 
-  const oldMedia = await executeTool("find_archived_message_by_file_id", env, readAuth, {
+  const oldMedia = await executeTool("find_archived_message_by_file_id", env, archiveAuth, {
     file_id: "archived-photo",
   }, stub);
   assert.equal(oldMedia.isError, undefined, oldMedia.content?.[0]?.text);
@@ -1019,13 +1040,13 @@ test("archive read tools expose latest state, historical media references and pr
   assert.equal(oldMediaMessage.text, "Updated archived text");
   assert.equal(oldMediaMessage.revision, 2);
 
-  const currentMedia = await executeTool("find_archived_message_by_file_id", env, readAuth, {
+  const currentMedia = await executeTool("find_archived_message_by_file_id", env, archiveAuth, {
     file_id: "new-archive-document",
   }, stub);
   assert.equal(currentMedia.isError, undefined, currentMedia.content?.[0]?.text);
   assert.equal(JSON.parse(currentMedia.content[0].text).media_type, "document");
 
-  const versions = await executeTool("list_archived_message_versions", env, readAuth, {
+  const versions = await executeTool("list_archived_message_versions", env, archiveAuth, {
     chat_id: "456", message_id: 10, limit: 5,
   }, stub);
   assert.equal(versions.isError, undefined, versions.content?.[0]?.text);
@@ -1159,4 +1180,24 @@ test("audio and voice runtime descriptions match their file_id-only schemas", ()
     const definition = TOOL_DEFS.find(item => item.name === name);
     assert.match(definition.description, /bounded base64 upload/u);
   }
+});
+
+test("Telegram send success remains explicit when local archive persistence fails", async () => {
+  clearRateLimits();
+  const env = await testEnv();
+  env.DB.exec(`CREATE TRIGGER reject_telegram_archive BEFORE INSERT ON telegram_messages
+    BEGIN SELECT RAISE(FAIL, 'archive storage unavailable'); END;`);
+  const calls = [];
+  const result = await executeTool("send_message", env, sendAuth, {
+    chat_id: "123", text: "Accepted by Telegram",
+  }, telegramStub(calls));
+  assert.equal(result.isError, undefined);
+  const payload = JSON.parse(result.content[0].text);
+  assert.equal(payload.ok, true);
+  assert.equal(payload.delivery_status, "sent");
+  assert.equal(payload.archived, false);
+  assert.match(payload.archive_error, /D1 archival failed/u);
+  assert.match(payload.retry_guidance, /Do not retry automatically/u);
+  assert.equal(calls.length, 1);
+  env.DB.close();
 });

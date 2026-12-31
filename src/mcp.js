@@ -246,12 +246,15 @@ async function performTelegramWrite(env, method, payload, fetchFn, uploads = [],
       });
     }
     return textResult(JSON.stringify({ ok: true, method, ...summary }));
-  } catch (error) {
-    return errorResult(
-      "Telegram accepted the operation, but its result could not be archived safely. " +
-      "Do not retry automatically; inspect Telegram before attempting the operation again. " +
-      String(error?.message ?? "archive error"),
-    );
+  } catch {
+    return textResult(JSON.stringify({
+      ok: true,
+      method,
+      delivery_status: "sent",
+      archived: false,
+      archive_error: "Telegram accepted the operation, but D1 archival failed.",
+      retry_guidance: "Do not retry automatically. Inspect the Telegram destination before any retry.",
+    }));
   }
 }
 
@@ -402,7 +405,7 @@ export const TOOL_DEFS = [
   },
   {
     name: "list_archived_messages",
-    scope: "telegram:read",
+    scope: "telegram:archive",
     description: "List messages observed by this bot webhook or sent through this MCP server in one numeric chat. Results are limited to the 30-day local archive; this is not Telegram chat-history access.",
     inputSchema: z.object({
       chat_id: chatIdSchema,
@@ -427,7 +430,7 @@ export const TOOL_DEFS = [
   },
   {
     name: "get_archived_message",
-    scope: "telegram:read",
+    scope: "telegram:archive",
     description: "Read a message previously observed by this bot webhook or sent through this MCP server. Only messages in the 30-day local archive are available; Telegram has no general arbitrary chat history method.",
     inputSchema: z.object({ chat_id: chatIdSchema, message_id: z.number().int().positive() }),
     async handler(env, auth, args) {
@@ -443,7 +446,7 @@ export const TOOL_DEFS = [
   },
   {
     name: "find_archived_message_by_file_id",
-    scope: "telegram:read",
+    scope: "telegram:archive",
     description: "Find the latest locally archived message whose retained history referenced this Telegram media file_id, including IDs seen in earlier revisions. A file_id identifies media, not a message; the lookup result returns the latest archived message state.",
     inputSchema: z.object({ file_id: z.string().min(1).max(1024) }),
     async handler(env, auth, args) {
@@ -458,7 +461,7 @@ export const TOOL_DEFS = [
   },
   {
     name: "list_archived_message_versions",
-    scope: "telegram:read",
+    scope: "telegram:archive",
     description: "List stored previous versions of one archived message. Pre-edit snapshots are retained for 30 days.",
     inputSchema: z.object({
       chat_id: chatIdSchema,
@@ -1209,7 +1212,7 @@ export async function executeTool(name, env, auth, rawArgs, fetchFn = fetch, con
 export function createMcpServer(env, auth, options = {}) {
   const server = new McpServer({
     name: "telegram-bot-mcp",
-    version: env.APP_VERSION ?? "2.1.0",
+    version: env.APP_VERSION ?? "2.2.0",
   });
   const fetchFn = options.fetchFn ?? fetch;
   const sendScopeGuidance =

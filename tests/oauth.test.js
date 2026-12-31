@@ -38,12 +38,16 @@ async function setupAndLogin(env) {
   return "";
 }
 
-async function register(env, redirectUris = [REDIRECT]) {
+async function register(env, redirectUris = [REDIRECT], tokenEndpointAuthMethod = "none") {
   const response = await worker.fetch(
     new Request(ORIGIN + "/oauth/register", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ redirect_uris: redirectUris, client_name: "Test Client" }),
+      body: JSON.stringify({
+        redirect_uris: redirectUris,
+        client_name: "Test Client",
+        token_endpoint_auth_method: tokenEndpointAuthMethod,
+      }),
     }),
     env,
     {},
@@ -125,11 +129,13 @@ async function authorize(env, cookie, clientId, {
   };
 }
 
-async function exchange(env, { code, verifier, clientId, redirectUri = REDIRECT }) {
+async function exchange(env, { code, verifier, clientId, clientSecret, redirectUri = REDIRECT }) {
+  const headers = { "content-type": "application/x-www-form-urlencoded" };
+  if (clientSecret) headers.authorization = "Basic " + btoa(clientId + ":" + clientSecret);
   return worker.fetch(
     new Request(ORIGIN + "/oauth/token", {
       method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
+      headers,
       body: form({
         grant_type: "authorization_code",
         code,
@@ -150,6 +156,7 @@ test("metadata endpoints describe the real endpoints and scopes", async () => {
   assert.equal(prm.resource, ORIGIN + "/mcp");
   assert.deepEqual(prm.authorization_servers, [ORIGIN]);
   assert.ok(prm.scopes_supported.includes("telegram:send"));
+  assert.ok(prm.scopes_supported.includes("telegram:archive"));
 
   const prmMcp = await (await worker.fetch(new Request(ORIGIN + "/.well-known/oauth-protected-resource/mcp"), env, {})).json();
   assert.equal(prmMcp.resource, ORIGIN + "/mcp");
@@ -471,12 +478,159 @@ test("revocation rejects the revoked access token; unknown tokens return 200", a
     new Request(ORIGIN + "/oauth/revoke", {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: form({ token: "no-such-token" }),
+      body: form({ token: "no-such-token", client_id: client.client_id }),
     }),
     env,
     {},
   );
   assert.equal(unknown.status, 200);
+});
+
+test("revocation requires client authentication and cannot revoke another client's token", async () => {
+  const env = await testEnv();
+  const cookie = await setupAndLogin(env);
+  const ownerClient = await register(env);
+  const otherClient = await register(env);
+  const verifier = randomToken(32);
+  const { code } = await authorize(env, cookie, ownerClient.client_id, { verifier });
+  const tokens = await (await exchange(env, {
+    code, verifier, clientId: ownerClient.client_id,
+  })).json();
+
+  const revoke = (body) => worker.fetch(
+    new Request(ORIGIN + "/oauth/revoke", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: form(body),
+    }),
+    env,
+    {},
+  );
+
+  const unauthenticated = await revoke({
+    token: tokens.access_token, token_type_hint: "access_token",
+  });
+  assert.equal(unauthenticated.status, 401);
+
+  const foreign = await revoke({
+    token: tokens.access_token,
+    token_type_hint: "access_token",
+    client_id: otherClient.client_id,
+  });
+  assert.equal(foreign.status, 200);
+
+  const stillValid = await worker.fetch(
+    new Request(ORIGIN + "/mcp", {
+      method: "POST",
+      headers: { authorization: "Bearer " + tokens.access_token },
+      body: "{}",
+    }),
+    env,
+    {},
+  );
+  assert.notEqual(stillValid.status, 401);
+
+  const owned = await revoke({
+    token: tokens.access_token,
+    token_type_hint: "access_token",
+    client_id: ownerClient.client_id,
+  });
+  assert.equal(owned.status, 200);
+
+  const revoked = await worker.fetch(
+    new Request(ORIGIN + "/mcp", {
+      method: "POST",
+      headers: { authorization: "Bearer " + tokens.access_token },
+      body: "{}",
+    }),
+    env,
+    {},
+  );
+  assert.equal(revoked.status, 401);
+});
+
+test("confidential clients must authenticate to revoke their own tokens", async () => {
+  const env = await testEnv();
+  const cookie = await setupAndLogin(env);
+  const client = await register(env, [REDIRECT], "client_secret_basic");
+  assert.ok(client.client_secret);
+  const verifier = randomToken(32);
+  const { code } = await authorize(env, cookie, client.client_id, { verifier });
+  const tokensResponse = await exchange(env, {
+    code, verifier, clientId: client.client_id, clientSecret: client.client_secret,
+  });
+  assert.equal(tokensResponse.status, 200);
+  const tokens = await tokensResponse.json();
+
+  const unauthenticated = await worker.fetch(
+    new Request(ORIGIN + "/oauth/revoke", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: form({
+        token: tokens.access_token,
+        token_type_hint: "access_token",
+        client_id: client.client_id,
+      }),
+    }),
+    env,
+    {},
+  );
+  assert.equal(unauthenticated.status, 401);
+
+  const authenticated = await worker.fetch(
+    new Request(ORIGIN + "/oauth/revoke", {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        authorization: "Basic " + btoa(client.client_id + ":" + client.client_secret),
+      },
+      body: form({
+        token: tokens.access_token,
+        token_type_hint: "access_token",
+        client_id: client.client_id,
+      }),
+    }),
+    env,
+    {},
+  );
+  assert.equal(authenticated.status, 200);
+  env.DB.close();
+});
+
+test("revoking a refresh token also invalidates access tokens for its grant", async () => {
+  const env = await testEnv();
+  const cookie = await setupAndLogin(env);
+  const client = await register(env);
+  const verifier = randomToken(32);
+  const { code } = await authorize(env, cookie, client.client_id, { verifier });
+  const tokens = await (await exchange(env, { code, verifier, clientId: client.client_id })).json();
+
+  const revoked = await worker.fetch(
+    new Request(ORIGIN + "/oauth/revoke", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: form({
+        token: tokens.refresh_token,
+        token_type_hint: "refresh_token",
+        client_id: client.client_id,
+      }),
+    }),
+    env,
+    {},
+  );
+  assert.equal(revoked.status, 200);
+
+  const mcp = await worker.fetch(
+    new Request(ORIGIN + "/mcp", {
+      method: "POST",
+      headers: { authorization: "Bearer " + tokens.access_token },
+      body: "{}",
+    }),
+    env,
+    {},
+  );
+  assert.equal(mcp.status, 401);
+  env.DB.close();
 });
 
 test("CIMD clients are fetched, validated, and can complete the flow", async () => {
