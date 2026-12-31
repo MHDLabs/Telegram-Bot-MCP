@@ -1,5 +1,7 @@
 # Architecture
 
+> Status: the latest published release is v2.1.0 (D1 schema version 5, 33 tools). The v2.3.0 source candidate (40 tools, schema version 12) adds the self-service platform described at the end of this document; it is not published or deployed yet, and the installer/deployer URLs are pending. See [SELF-SERVICE.md](SELF-SERVICE.md).
+
 ## Product model
 
 One Cloudflare Worker serves one Telegram bot, one D1 database and one Telegram admin. Telegram is the only owner interface. The browser is used only for the OAuth handoff and a minimal waiting page.
@@ -48,3 +50,31 @@ D1 is the only persistent database. Migration 0003 adds Telegram admin and pendi
 | `/mcp` | Protected MCP resource |
 | `/.well-known/oauth-authorization-server` | Authorization-server metadata |
 | `/.well-known/oauth-protected-resource` | Protected-resource metadata |
+
+## Self-service platform (v2.3.0 source candidate)
+
+The v2.3.0 candidate adds a distribution layer around the same single-owner Worker; it does not change the product model above. Full detail is in [SELF-SERVICE.md](SELF-SERVICE.md).
+
+- **Installer (`site/`, GitHub Pages):** static page that collects the user's Cloudflare and Telegram credentials in the browser and drives installation one real step per request: `validate`, `database`, `release`, `deploy`, `secrets`, `cron`, `webhook`, `verify`.
+- **Deployer Worker (`deployer/`, `telegram-bot-mcp-deployer`):** stateless central Worker exposing `POST /api/step`. It executes exactly one step per call against the Cloudflare/Telegram APIs using credentials supplied with that request, and stores and logs nothing. CORS allows the installer origin; authorization is the user's own credentials, not the origin.
+- **Independent user Workers:** each installation is deployed into the user's own Cloudflare account with its own D1 database, on the Workers + D1 free tier only. The central components never host user bots or data.
+- **Adoption:** existing installations can be adopted in place. The existing Worker, D1 database, OAuth state and message archive are preserved, nothing is deleted, and secrets are written only when the user provides them.
+- **Release distribution:** GitHub Releases of `MHDLabs/Telegram-Bot-MCP` carry `manifest.json` (built by `scripts/build-manifest.mjs`) and `worker.js` with a SHA-256 checksum, consumed by both the installer and the OTA updater.
+
+## Over-the-air updates and scheduled work (v2.3.0 source candidate)
+
+The user Worker's scheduled handler runs three cron triggers:
+
+| Cron (UTC) | Task |
+| --- | --- |
+| `*/15` | Legacy message-review cleanup (unchanged). |
+| `17 3` | Daily OAuth/archive retention cleanup (unchanged). |
+| `23 */6 * * *` | OTA update check against GitHub Releases (new in v2.3.0). |
+
+The OTA check compares the latest release manifest with the running version, records state in the `update_state` table (migration 0012, schema version 12), and notifies the Telegram admin once per available version. Applying an update verifies the `worker.js` SHA-256 against `manifest.json`, then creates a new version/deployment through the Cloudflare Worker Versions and Deployments APIs while preserving the D1 binding, secrets and cron triggers. The Telegram Update Center menu (🔄 آپدیت‌ها) exposes check, manual update and an auto-update toggle.
+
+In-Worker migrations 1–12 run automatically for fresh and existing databases, so neither installation nor OTA updates need a Wrangler migration run. Migrations remain append-only.
+
+Configuration on the user Worker: plain variables `APP_VERSION`, `SERVICE_VERSION`, `WORKER_NAME`, `AUTO_UPDATE` and optional `TELEGRAM_ADMIN_ID` (restricts who may claim the admin role); secrets `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Honest security note: autonomous OTA in this phase stores a broad Cloudflare API token as a Worker secret by design; use a dedicated token scoped to Workers Scripts Edit, D1 Edit and Account Settings Read, with rotate/revoke guidance in [SELF-SERVICE.md](SELF-SERVICE.md). Tokens sent to the deployer are per-request and are not stored or logged by the deployer or installer page.
+
+Until the platform is published and verified, the maintainer's legacy GitHub Actions deployment remains the production path: a push to `main` currently still triggers it.

@@ -120,3 +120,111 @@ One call executes **one** real installation step (`validate`, `database`, `relea
 
 - The installer is a static GitHub Pages site on a different origin from the deployer, so the deployer answers CORS preflight requests and allows the installer origin to call `POST /api/step` from the browser. CORS is a browser mechanism, not an authentication boundary: the real authorization is the user's own Cloudflare/Telegram credentials in each request, which is also why the deployer can be public and stateless.
 - The deployer **does not store or log** the credentials it receives, keeps no sessions and holds no user data between requests. The installer page likewise does not persist credentials beyond the flow. The only durable copy of the Cloudflare API token is the Worker secret written into the user's own Worker during the `secrets` step (see the security note below).
+
+## Over-the-air updates (OTA)
+
+Once installed or adopted, the user Worker updates itself from GitHub Releases of `MHDLabs/Telegram-Bot-MCP`. No fork, GitHub Actions run or Wrangler command is involved.
+
+### Update check
+
+- A cron trigger runs the update check **every 6 hours**: `23 */6 * * *` (UTC). The existing maintenance triggers are unchanged: `*/15` legacy cleanup and the daily `17 3` retention cleanup.
+- The check reads the latest release's `manifest.json`, compares its version with the running `APP_VERSION`/`SERVICE_VERSION`, and records the outcome in the `update_state` table (migration 0012, schema version 12).
+- When a newer version is available, the Telegram admin is **notified once per version** — repeated checks for the same version do not re-notify.
+
+### Applying an update
+
+1. Download `worker.js` from the release and verify it against the **SHA-256 checksum** in `manifest.json`. A bundle that fails verification is never deployed.
+2. Create a new Worker version and deployment through the Cloudflare **Worker Versions** and **Deployments** APIs, using the `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` Worker secrets.
+3. The update **preserves** the D1 binding, all existing secrets and the cron triggers; only the Worker code (and version variables) change.
+4. On the next requests, in-Worker migrations bring the database schema up to date automatically (see below).
+
+### Telegram Update Center
+
+The admin bot menu gains an Update Center, **🔄 آپدیت‌ها**, with:
+
+- **Check** — run an update check immediately instead of waiting for the 6-hour cron.
+- **Manual update** — apply an available update on demand.
+- **Auto-update toggle** — enable or disable automatic application of new releases (backed by the `AUTO_UPDATE` variable/state). With auto-update off, the admin is still notified once per version and can update manually.
+
+### Update state
+
+OTA state is persisted in the `update_state` table added by migration 0012: the last check, the latest known version, whether the admin was already notified for that version, and the auto-update preference. Keeping this in D1 means restarts and redeploys do not cause duplicate notifications or lost preferences.
+
+## Migration lifecycle
+
+- Migrations are **append-only** and numbered 1–12 in the v2.3.0 candidate. Never edit or delete an applied migration.
+- **In-Worker migrations 1–12 run automatically** for both fresh and existing databases: a newly installed Worker creates its tables on first use, and an adopted or OTA-updated Worker applies any pending migrations itself. No Wrangler migration run is needed to create or upgrade tables in the self-service flow.
+- Migration 0012 adds the `update_state` table and raises the schema version to **12**. The published v2.1.0 release remains at schema version 5; do not infer a live database's version from source documentation alone — check the Worker's `/health` reporting.
+- The legacy GitHub Actions deployment still applies numbered migrations externally for the maintainer's production Worker until that path is replaced and verified.
+
+## Release manifest
+
+Each release that the installer and OTA updater can consume publishes, alongside the existing release assets:
+
+- `worker.js` — the single-file Worker bundle.
+- `manifest.json` — built by `scripts/build-manifest.mjs`, identifying the release version and the bundle, and carrying the bundle's **SHA-256 checksum** so both the installer (`release` step) and the OTA updater can verify the exact bytes before deploying them.
+
+Verification rules:
+
+- The manifest version must be newer than the running version for an OTA update to apply.
+- The downloaded `worker.js` must match the manifest SHA-256; on mismatch the update/install step fails and nothing is deployed.
+- Published release tags and assets are immutable project history; a bad release is superseded by a new version, never rewritten in place.
+
+## Environment: variables and secrets
+
+On the **user Worker**:
+
+| Name | Kind | Purpose |
+| --- | --- | --- |
+| `APP_VERSION` | Plain variable | Version of the deployed bundle, used by the OTA check and health reporting. |
+| `SERVICE_VERSION` | Plain variable | Service version reported to clients/health. |
+| `WORKER_NAME` | Plain variable | The Worker's own name, used when calling the Cloudflare Versions/Deployments APIs for OTA. |
+| `AUTO_UPDATE` | Plain variable | Initial/default auto-update preference for OTA. |
+| `TELEGRAM_ADMIN_ID` | Plain variable, optional | When set, restricts which Telegram account may claim the single admin role on `/start`. |
+| `TELEGRAM_BOT_TOKEN` | Secret | Telegram Bot API token for the installation's bot. |
+| `TELEGRAM_WEBHOOK_SECRET` | Secret | Secret token Telegram presents on webhook calls; validated by the Worker. |
+| `CLOUDFLARE_API_TOKEN` | Secret | Token the Worker uses for autonomous OTA updates (Versions/Deployments APIs). See the security note below. |
+| `CLOUDFLARE_ACCOUNT_ID` | Secret | The user's Cloudflare account ID, used with the API token for OTA. |
+
+The D1 database is attached as a Worker binding, not an environment variable. The deployer itself holds **no user credentials** and needs no per-user configuration; credentials arrive per request from the installer page.
+
+## Cloudflare API token guidance
+
+### Security-deferred note (honest status)
+
+Autonomous OTA in this phase requires the user Worker to hold a Cloudflare API token powerful enough to deploy new versions of itself. That token is therefore stored as a **Worker secret** in the user's own account, by design, and it is broader than a least-privilege ideal: whoever obtains it could act on the account within its scopes. Narrowing this (for example a more restricted update mechanism) is **deferred** to a later phase; this document does not claim the current arrangement is least-privilege.
+
+### Recommended token scope
+
+Create a **dedicated** Cloudflare API token for this installation — do not reuse a general-purpose or account-wide token — with only:
+
+- **Workers Scripts: Edit** — deploy/update the Worker (installer and OTA).
+- **D1: Edit** — create/attach the installation's database during install/adopt.
+- **Account Settings: Read** — resolve account information during validation.
+
+### Handling rules
+
+- The token is entered in the installer page, sent **per request** to the deployer, and is **not stored or logged** by the deployer or the installer page. Its only durable copy is the `CLOUDFLARE_API_TOKEN` secret in the user's own Worker.
+- Never paste the token into chats, issues, screenshots or commits. If exposure is suspected, **rotate** it: create a replacement token, re-run the installer in adopt mode (or update the Worker secret) with the new value, then **revoke** the old token in the Cloudflare dashboard. Revoking without replacing first disables OTA updates (and installer operations) until a new token is provided; the bot itself keeps running.
+- The same rotate/revoke guidance applies to the Telegram bot token (via BotFather) if it is ever exposed; after rotating it, re-run adopt mode so the Worker secret and webhook are refreshed.
+
+## Limitations and unverified areas
+
+- **No live deployment yet.** The installer site, the deployer Worker and v2.3.0 itself are unpublished; installer/deployer URLs are pending. No fresh install, adoption, OTA check/update, Update Center interaction or in-Worker migration has been verified against a real Cloudflare account, real D1 or the live Telegram Bot API.
+- The maintainer's legacy path is still the production path: a push to `main` currently still triggers the GitHub Actions production deployment workflow. The self-service platform does not replace it until published and verified.
+- The stored broad Cloudflare API token is a known, deferred security trade-off (see above), not a solved problem.
+- Free-tier limits apply: Workers/D1 quotas, Telegram Bot API limits and GitHub release-asset availability bound installation and update behavior. OTA depends on GitHub Releases being reachable from the Worker.
+- One installation remains one owner, one bot, one Worker and one D1 database. There is no multi-tenancy, no shared hosting of user bots, and no owner-transfer/recovery flow in this phase.
+- Automated tests and CI, where they pass, use fixtures/stubs and do not by themselves prove live Cloudflare, D1, Telegram or GitHub behavior.
+
+## Maintainer release/deploy checklist (summary)
+
+Publishing the self-service platform is a separate, explicitly approved sequence. Summary only — each step needs its own authorization and verification:
+
+1. **Workflow changes (pending browser editing):** the GitHub Actions workflow changes for building/publishing the installer, deployer and release manifest still have to be made through the GitHub website in a browser, individually, as their own commits. They are not part of the source candidate yet.
+2. **Release assets:** build `worker.js` and `manifest.json` (via `scripts/build-manifest.mjs`), verify the SHA-256 in the manifest matches the bundle, and publish them with the v2.3.0 GitHub Release. Published tags/assets stay immutable afterwards.
+3. **Deployer:** deploy `telegram-bot-mcp-deployer` and confirm `POST /api/step` behavior, CORS for the installer origin, and that no credentials are stored or logged.
+4. **Installer:** publish the GitHub Pages site and confirm it drives all eight steps against the live deployer.
+5. **Live verification:** with a dedicated test account/bot, verify a fresh install, adoption of an existing installation (data/OAuth/archive preserved, secrets untouched unless provided), the 6-hour OTA check, a manual and an automatic update through the Update Center, in-Worker migrations on fresh and existing databases, and `/health` reporting schema version 12.
+6. **Cutover decision:** only after the above is verified, decide separately whether/when to retire or change the legacy push-to-`main` production deployment. Until then, merging to `main` remains a production-affecting action.
+7. **Documentation:** update README/CHANGELOG/ROADMAP from "source candidate / Unreleased" to the published state, with the real installer and deployer URLs, in the same change that publishes them.
