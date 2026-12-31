@@ -1,26 +1,33 @@
-// Telegram Bot MCP self-service installer.
-// Vanilla JS, no dependencies, no persistence: tokens live only in the
-// form fields and are sent to the Deployer per step. Progress items map
-// to real /api/step backend calls (one step per request).
+// Telegram Bot MCP self-service installer (Persian RTL UI).
+// Vanilla JS, no dependencies. Tokens live only in the form fields and are
+// sent to the Deployer per step; they are never persisted. The only
+// localStorage entry is deployment history (worker name/url/version/mode/
+// date) — never tokens, secrets or the account id. Progress items and the
+// terminal log map to real /api/step backend calls (one step per request).
 (function () {
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
+  var HISTORY_KEY = "telegram-bot-mcp-deploys-v1";
 
   // 10 progress items -> 8 backend steps (deploy covers items 4 and 5).
   var ITEMS = [
-    { step: "validate", label: "Validating Cloudflare connection" },
-    { step: "database", label: "Creating / finding D1 database" },
-    { step: "release", label: "Downloading latest stable release" },
-    { step: "deploy", label: "Creating Worker version" },
-    { step: "deploy", label: "Deploying Worker" },
-    { step: "secrets", label: "Configuring secrets and bindings" },
-    { step: "cron", label: "Configuring Cron Triggers" },
-    { step: "webhook", label: "Registering Telegram webhook" },
-    { step: "verify", label: "Verifying deployment" },
-    { step: null, label: "Done" },
+    { step: "validate", label: "بررسی اتصال Cloudflare" },
+    { step: "database", label: "ساخت / پیدا کردن دیتابیس D1" },
+    { step: "release", label: "دانلود آخرین ریلیز پایدار" },
+    { step: "deploy", label: "ساخت نسخهٔ Worker" },
+    { step: "deploy", label: "دیپلوی Worker" },
+    { step: "secrets", label: "تنظیم Secretها و بایندینگ‌ها" },
+    { step: "cron", label: "تنظیم Cron Triggerها" },
+    { step: "webhook", label: "ثبت Webhook تلگرام" },
+    { step: "verify", label: "بررسی نهایی دیپلوی" },
+    { step: null, label: "تمام شد" },
   ];
   var STEP_ORDER = ["validate", "database", "release", "deploy",
     "secrets", "cron", "webhook", "verify"];
+  var STEP_LABEL = {};
+  ITEMS.forEach(function (item) {
+    if (item.step && !STEP_LABEL[item.step]) STEP_LABEL[item.step] = item.label;
+  });
 
   var state = {};
   var results = {};
@@ -51,29 +58,29 @@
   function validateClient(cfg) {
     var errors = [];
     if (!/^[0-9a-f]{32}$/i.test(cfg.cloudflareAccountId)) {
-      errors.push("Cloudflare Account ID must be 32 hex characters.");
+      errors.push("Account ID باید ۳۲ نویسهٔ هگز باشد.");
     }
     if (cfg.cloudflareApiToken.length < 10) {
-      errors.push("Cloudflare API token is required.");
+      errors.push("Cloudflare API Token لازم است.");
     }
     if (!/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(cfg.workerName)) {
-      errors.push("Worker name must be lowercase letters, digits and hyphens.");
+      errors.push("نام Worker فقط حروف کوچک، عدد و خط تیره می‌تواند باشد.");
     }
     if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$/.test(cfg.databaseName)) {
-      errors.push("Database name is invalid.");
+      errors.push("نام دیتابیس معتبر نیست.");
     }
     if ((mode() === "install" || cfg.telegramBotToken) &&
         !/^\d+:[A-Za-z0-9_-]{30,}$/.test(cfg.telegramBotToken)) {
-      errors.push("Telegram Bot Token format is invalid.");
+      errors.push("قالب Telegram Bot Token معتبر نیست.");
     }
     if (cfg.webhookSecret && !/^[A-Za-z0-9_-]{1,256}$/.test(cfg.webhookSecret)) {
-      errors.push("Webhook secret must use A–Z a–z 0–9 _ - only.");
+      errors.push("Webhook Secret فقط A–Z a–z 0–9 _ - می‌تواند باشد.");
     }
     if (cfg.adminId && !/^-?\d{1,20}$/.test(cfg.adminId)) {
-      errors.push("Admin ID must be numeric.");
+      errors.push("شناسهٔ ادمین باید عددی باشد.");
     }
     if (!/^https:\/\//.test(deployerBase())) {
-      errors.push("Deployer URL must be an https URL.");
+      errors.push("Deployer URL باید نشانی https باشد.");
     }
     return errors;
   }
@@ -87,6 +94,21 @@
     return out;
   }
 
+  // ---------------------------------------------------------- terminal log
+  function logLine(message, isError) {
+    var term = $("term");
+    term.hidden = false;
+    var div = document.createElement("div");
+    div.className = "line" + (isError ? " err" : "");
+    div.textContent = message;
+    $("termLog").appendChild(div);
+    $("termLog").scrollTop = $("termLog").scrollHeight;
+  }
+  function clearLog() {
+    $("termLog").innerHTML = "";
+    $("term").hidden = true;
+  }
+
   function renderProgress(statusByStep) {
     var list = $("progress");
     list.innerHTML = "";
@@ -97,7 +119,8 @@
       if (status) li.className = status;
       if (status === "done") li.textContent += " ✓";
       if (status === "active") li.textContent += " …";
-      if (status === "skipped") li.textContent += " (skipped)";
+      if (status === "skipped") li.textContent += " (رد شد)";
+      if (status === "failed") li.textContent += " ✗";
       list.appendChild(li);
     });
   }
@@ -115,7 +138,7 @@
     if (!body || body.ok !== true) {
       var message = body && body.error
         ? body.error.message
-        : "Deployer request failed (HTTP " + response.status + ").";
+        : "درخواست به Deployer ناموفق بود (HTTP " + response.status + ").";
       throw new Error(message);
     }
     state = body.state || state;
@@ -124,12 +147,13 @@
   }
 
   function setBusy(busy) {
-    ["installBtn", "validateBtn", "retryBtn"].forEach(function (id) {
+    ["installBtn", "validateBtn", "retryBtn", "accountBtn"].forEach(function (id) {
       $(id).disabled = busy;
     });
-    document.querySelectorAll("input").forEach(function (input) {
+    document.querySelectorAll("input, select").forEach(function (input) {
       input.disabled = busy;
     });
+    if (!busy) syncAccountButton();
   }
 
   async function runFrom(startStep) {
@@ -146,12 +170,16 @@
         var step = STEP_ORDER[i];
         statusByStep[step] = "active";
         renderProgress(statusByStep);
+        logLine(STEP_LABEL[step] + " …");
         var result = await callStep(step);
         statusByStep[step] = result && result.skipped ? "skipped" : "done";
         renderProgress(statusByStep);
+        logLine(STEP_LABEL[step] +
+          (result && result.skipped ? " — رد شد (حفظ شد)" : " — انجام شد ✓"));
       }
       statusByStep.done = "done";
       renderProgress(statusByStep);
+      logLine("دیپلوی کامل شد ✓");
       failedStep = null;
       showDone();
     } catch (error) {
@@ -160,8 +188,11 @@
       }) || startStep;
       statusByStep[failedStep] = "failed";
       renderProgress(statusByStep);
+      logLine("قدم «" + STEP_LABEL[failedStep] + "» ناموفق بود: " +
+        error.message, true);
       var box = $("installError");
-      box.textContent = "Step \"" + failedStep + "\" failed: " + error.message;
+      box.textContent = "قدم «" + STEP_LABEL[failedStep] +
+        "» ناموفق بود: " + error.message;
       box.hidden = false;
       $("retryBtn").hidden = false;
     } finally {
@@ -169,38 +200,138 @@
     }
   }
 
-  function copyButton(value) {
+  function copyButton(value, label) {
     var button = document.createElement("button");
     button.type = "button";
-    button.textContent = "Copy";
+    button.className = "ghost";
+    button.textContent = label || "کپی";
     button.addEventListener("click", function () {
       navigator.clipboard.writeText(value).then(function () {
-        button.textContent = "Copied ✓";
-        setTimeout(function () { button.textContent = "Copy"; }, 1500);
+        button.textContent = "کپی شد ✓";
+        setTimeout(function () { button.textContent = label || "کپی"; }, 1500);
       });
     });
     return button;
   }
 
+  // --------------------------------------------------------------- history
+  // Only non-secret deployment facts are stored: worker name/url, version,
+  // mode and date. Never tokens, secrets or the account id.
+  function loadHistory() {
+    try {
+      var list = JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]");
+      return Array.isArray(list) ? list : [];
+    } catch (error) {
+      return [];
+    }
+  }
+  function saveHistory(entry) {
+    var list = loadHistory().filter(function (item) {
+      return item.workerUrl !== entry.workerUrl;
+    });
+    list.unshift(entry);
+    try {
+      localStorage.setItem(HISTORY_KEY, JSON.stringify(list.slice(0, 40)));
+    } catch (error) { /* history is best-effort */ }
+    renderHistory();
+  }
+  function renderHistory() {
+    var wrap = $("historyList");
+    var list = loadHistory();
+    wrap.innerHTML = "";
+    if (!list.length) {
+      var empty = document.createElement("div");
+      empty.className = "empty";
+      empty.textContent = "هنوز دیپلویی در این مرورگر ثبت نشده است.";
+      wrap.appendChild(empty);
+      return;
+    }
+    list.forEach(function (entry) {
+      var card = document.createElement("div");
+      card.className = "card";
+      var top = document.createElement("div");
+      top.className = "top";
+      var left = document.createElement("div");
+      var name = document.createElement("div");
+      name.className = "name";
+      name.textContent = entry.workerName || "worker";
+      var meta = document.createElement("div");
+      meta.className = "meta";
+      meta.textContent = (entry.mode === "adopt" ? "پذیرش نصب موجود" : "نصب جدید") +
+        (entry.version ? " · نسخهٔ " + entry.version : "");
+      left.appendChild(name);
+      left.appendChild(meta);
+      var time = document.createElement("div");
+      time.className = "time";
+      time.textContent = entry.date
+        ? new Date(entry.date).toLocaleString("fa-IR",
+            { dateStyle: "short", timeStyle: "short" })
+        : "";
+      top.appendChild(left);
+      top.appendChild(time);
+      card.appendChild(top);
+
+      var linkRow = document.createElement("div");
+      linkRow.className = "link-row";
+      var code = document.createElement("code");
+      code.textContent = entry.workerUrl || "";
+      code.title = entry.workerUrl || "";
+      linkRow.appendChild(code);
+      if (entry.workerUrl) linkRow.appendChild(copyButton(entry.workerUrl, "کپی لینک"));
+      card.appendChild(linkRow);
+
+      var actions = document.createElement("div");
+      actions.className = "actions";
+      if (entry.workerUrl) {
+        var health = document.createElement("button");
+        health.type = "button";
+        health.className = "btn ok";
+        health.textContent = "تست سلامت";
+        health.addEventListener("click", function () {
+          window.open(entry.workerUrl + "/health", "_blank", "noopener");
+        });
+        actions.appendChild(health);
+        var open = document.createElement("button");
+        open.type = "button";
+        open.className = "btn ghost sm";
+        open.textContent = "باز کردن Worker";
+        open.addEventListener("click", function () {
+          window.open(entry.workerUrl, "_blank", "noopener");
+        });
+        actions.appendChild(open);
+      }
+      card.appendChild(actions);
+      wrap.appendChild(card);
+    });
+  }
+  $("clearHistoryBtn").addEventListener("click", function () {
+    if (!loadHistory().length) return;
+    if (window.confirm("تاریخچهٔ دیپلوی این مرورگر پاک شود؟")) {
+      localStorage.removeItem(HISTORY_KEY);
+      renderHistory();
+    }
+  });
+  renderHistory();
+
   function showDone() {
     var workerUrl = state.workerUrl || "";
     var version = state.version || (results.deploy || {}).version || "";
     var webhook = results.webhook && results.webhook.skipped
-      ? "Preserved (adopt)"
+      ? "حفظ شد (adopt)"
       : (results.verify && results.verify.webhook
-        ? (results.verify.webhook.matches ? "Registered ✓" : "Mismatch ⚠")
-        : "Registered ✓");
+        ? (results.verify.webhook.matches ? "ثبت شد ✓" : "عدم تطابق ⚠")
+        : "ثبت شد ✓");
     var rows = [
-      ["Worker URL", workerUrl, true],
-      ["MCP endpoint", workerUrl ? workerUrl + "/mcp" : "", true],
-      ["Worker name", $("workerName").value.trim(), false],
-      ["Database name", $("databaseName").value.trim(), false],
-      ["Installed version", version, true],
-      ["Telegram webhook", webhook, false],
-      ["Mode", mode() === "adopt" ? "Adopted existing installation" : "New installation", false],
+      ["نشانی Worker", workerUrl, true],
+      ["نشانی MCP", workerUrl ? workerUrl + "/mcp" : "", true],
+      ["نام Worker", $("workerName").value.trim(), false],
+      ["نام دیتابیس", $("databaseName").value.trim(), false],
+      ["نسخهٔ نصب‌شده", version, true],
+      ["Webhook تلگرام", webhook, false],
+      ["حالت", mode() === "adopt" ? "پذیرش نصب موجود" : "نصب جدید", false],
     ];
     if (generatedSecret) {
-      rows.push(["Generated webhook secret", $("webhookSecret").value, true]);
+      rows.push(["Webhook Secret ساخته‌شده", $("webhookSecret").value, true]);
     }
     var dl = $("doneList");
     dl.innerHTML = "";
@@ -208,10 +339,11 @@
       var dt = document.createElement("dt");
       dt.textContent = row[0];
       var dd = document.createElement("dd");
-      if (row[0] === "Worker URL" && row[1]) {
+      if (row[0] === "نشانی Worker" && row[1]) {
         var link = document.createElement("a");
         link.href = row[1];
         link.textContent = row[1];
+        link.target = "_blank";
         link.rel = "noopener";
         dd.appendChild(link);
       } else {
@@ -223,14 +355,95 @@
     });
     $("doneCard").hidden = false;
     $("doneCard").scrollIntoView({ behavior: "smooth" });
+    if (workerUrl) {
+      saveHistory({
+        workerName: $("workerName").value.trim(),
+        workerUrl: workerUrl,
+        version: version,
+        mode: mode(),
+        date: new Date().toISOString(),
+      });
+    }
   }
 
+  // ------------------------------------------------------- account detect
+  function syncAccountButton() {
+    $("accountBtn").disabled = $("cfToken").value.trim().length < 10;
+  }
+  $("cfToken").addEventListener("input", syncAccountButton);
+  syncAccountButton();
+
+  $("accountBtn").addEventListener("click", async function () {
+    var out = $("accountResult");
+    var token = $("cfToken").value.trim();
+    if (!/^https:\/\//.test(deployerBase())) {
+      out.textContent = "Deployer URL باید نشانی https باشد.";
+      out.className = "status";
+      return;
+    }
+    $("accountBtn").disabled = true;
+    out.textContent = "در حال دریافت اکانت‌ها از Cloudflare…";
+    out.className = "status";
+    try {
+      var response = await fetch(deployerBase() + "/api/accounts", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ cloudflareApiToken: token }),
+      });
+      var body = await response.json().catch(function () { return null; });
+      if (!body || body.ok !== true) {
+        throw new Error(body && body.error
+          ? body.error.message
+          : "درخواست ناموفق بود (HTTP " + response.status + ").");
+      }
+      var accounts = body.accounts || [];
+      if (!accounts.length) {
+        out.textContent = "این توکن به هیچ اکانتی دسترسی ندارد؛ " +
+          "دسترسی‌های توکن را بررسی کنید.";
+        $("accountSelectWrap").hidden = true;
+        return;
+      }
+      if (accounts.length === 1) {
+        $("cfAccount").value = accounts[0].id;
+        $("accountSelectWrap").hidden = true;
+        out.textContent = "Account ID پیدا شد ✓" +
+          (accounts[0].name ? " اکانت: " + accounts[0].name : "");
+        out.className = "status ok";
+        logLine("Account ID به‌صورت خودکار دریافت شد ✓");
+        return;
+      }
+      var select = $("accountSelect");
+      select.innerHTML = "";
+      accounts.forEach(function (account) {
+        var option = document.createElement("option");
+        option.value = account.id;
+        option.textContent = (account.name || "اکانت") + " — " + account.id;
+        select.appendChild(option);
+      });
+      $("cfAccount").value = accounts[0].id;
+      $("accountSelectWrap").hidden = false;
+      out.textContent = accounts.length +
+        " اکانت پیدا شد؛ اکانت مقصد را انتخاب کنید.";
+      out.className = "status ok";
+    } catch (error) {
+      out.textContent = "دریافت Account ID ناموفق بود: " + error.message;
+      out.className = "status";
+      logLine("دریافت Account ID ناموفق بود: " + error.message, true);
+    } finally {
+      syncAccountButton();
+    }
+  });
+  $("accountSelect").addEventListener("change", function () {
+    $("cfAccount").value = $("accountSelect").value;
+  });
+
+  // ----------------------------------------------------------------- misc
   document.querySelectorAll("[data-toggle]").forEach(function (button) {
     button.addEventListener("click", function () {
       var input = $(button.getAttribute("data-toggle"));
       var show = input.type === "password";
       input.type = show ? "text" : "password";
-      button.textContent = show ? "Hide" : "Show";
+      button.textContent = show ? "مخفی" : "نمایش";
     });
   });
 
@@ -252,21 +465,23 @@
       out.className = "status";
       return;
     }
-    out.textContent = "Validating…";
+    out.textContent = "در حال بررسی…";
     try {
       var result = await callStep("validate");
       results.validate = result;
-      out.textContent = "Connected ✓" +
-        (result.accountName ? " Account: " + result.accountName + "." : "") +
+      out.textContent = "متصل شد ✓" +
+        (result.accountName ? " اکانت: " + result.accountName + "." : "") +
         (result.bot && result.bot.username
-          ? " Bot: @" + result.bot.username + "." : "") +
+          ? " ربات: @" + result.bot.username + "." : "") +
         (result.existingWorker
-          ? " Existing Worker found with bindings: " +
-            result.existingWorker.bindingNames.join(", ") + "." : "");
+          ? " Worker موجود با بایندینگ‌های " +
+            result.existingWorker.bindingNames.join("، ") + " پیدا شد." : "");
       out.className = "status ok";
+      logLine("اتصال Cloudflare و تلگرام تأیید شد ✓");
     } catch (error) {
-      out.textContent = "Validation failed: " + error.message;
+      out.textContent = "بررسی اتصال ناموفق بود: " + error.message;
       out.className = "status";
+      logLine("بررسی اتصال ناموفق بود: " + error.message, true);
     }
   });
 
@@ -285,6 +500,10 @@
     state = {};
     results = {};
     $("doneCard").hidden = true;
+    clearLog();
+    logLine(mode() === "adopt"
+      ? "شروع پذیرش نصب موجود…"
+      : "شروع دیپلوی جدید…");
     runFrom("validate");
   });
 
@@ -295,10 +514,10 @@
   document.querySelectorAll('input[name="mode"]').forEach(function (radio) {
     radio.addEventListener("change", function () {
       $("installBtn").textContent =
-        mode() === "adopt" ? "Adopt existing installation" : "Deploy";
+        mode() === "adopt" ? "پذیرش نصب موجود" : "شروع دیپلوی";
       $("botTokenOpt").textContent = mode() === "adopt"
-        ? "(optional in adopt mode)"
-        : "(from @BotFather)";
+        ? "(در حالت adopt اختیاری است)"
+        : "(از @BotFather)";
     });
   });
 
@@ -312,15 +531,15 @@
         .then(function (r) { return r.json(); })
         .catch(function () { return null; });
       out.textContent = health && health.ok
-        ? "Deployer online ✓" +
+        ? "Deployer آنلاین است ✓" +
           (release && release.ok
-            ? " Latest stable release: v" + release.version + "."
-            : " Latest release lookup unavailable.")
-        : "Deployer did not report healthy.";
+            ? " آخرین ریلیز پایدار: v" + release.version + "."
+            : " بررسی آخرین ریلیز در دسترس نیست.")
+        : "Deployer پاسخ سالم نداد.";
       if (health && health.ok) out.className = "status ok";
     } catch (error) {
-      out.textContent = "Deployer unreachable from here (" +
-        deployerBase() + "). Check the Advanced → Deployer URL.";
+      out.textContent = "Deployer از اینجا در دسترس نیست (" +
+        deployerBase() + "). نشانی بخش «پیشرفته» را بررسی کنید.";
     }
   })();
 })();

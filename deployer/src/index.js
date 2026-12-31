@@ -649,6 +649,52 @@ export async function handleRequest(request, env = {}, fetchFn = null) {
       }, error.status ?? 502);
     }
   }
+  if (url.pathname === "/api/accounts" && request.method === "POST") {
+    // Account ID auto-detect for the installer: list the accounts the
+    // supplied token can see. The token is used for this one call only
+    // and is never stored, logged or echoed (errors are sanitized).
+    let payload;
+    try {
+      payload = await request.json();
+    } catch {
+      return json({ ok: false, error: { code: "invalid_json", message: "Request body must be JSON." } }, 400);
+    }
+    const token = payload?.cloudflareApiToken;
+    if (typeof token !== "string" || token.length < 10) {
+      return json({
+        ok: false,
+        error: { code: "validation", message: "cloudflareApiToken is required." },
+      }, 400);
+    }
+    try {
+      const { response, body } = await callJson(doFetch, CLOUDFLARE_API + "/accounts", {
+        headers: { authorization: "Bearer " + token },
+      }, [token]);
+      if (!response.ok || body?.success === false) {
+        const detail = body?.errors?.[0]?.message;
+        throw new StepError("cloudflare",
+          sanitize("Cloudflare API failed (HTTP " + response.status + "): " +
+            (typeof detail === "string" ? detail : "request rejected"), [token]),
+          502, response.status);
+      }
+      const accounts = (Array.isArray(body?.result) ? body.result : [])
+        .filter((account) => account && typeof account.id === "string")
+        .map((account) => ({
+          id: account.id,
+          name: typeof account.name === "string" ? account.name : "",
+        }));
+      return json({ ok: true, accounts });
+    } catch (error) {
+      return json({
+        ok: false,
+        error: {
+          code: error.code ?? "error",
+          message: sanitize(error.message, [token]),
+          ...(error.upstreamStatus ? { upstream_status: error.upstreamStatus } : {}),
+        },
+      }, error.status ?? 502);
+    }
+  }
   if (url.pathname === "/api/step" && request.method === "POST") {
     let payload;
     try {

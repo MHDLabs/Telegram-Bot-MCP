@@ -237,3 +237,62 @@ test("adopt of a missing Worker and checksum mismatch fail cleanly", async () =>
   assert.equal(bad.body.error.code, "checksum");
   assert.ok(!JSON.stringify(bad.body).includes(CONFIG.cloudflareApiToken));
 });
+
+test("accounts endpoint lists token accounts without echoing the token", async () => {
+  const calls = [];
+  const fetchFn = async (url, init = {}) => {
+    calls.push({ url: String(url), init });
+    return new Response(JSON.stringify({
+      success: true,
+      result: [
+        { id: "a".repeat(32), name: "Main account" },
+        { id: "b".repeat(32), name: "Second" },
+        { name: "no id, dropped" },
+      ],
+    }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  const response = await handleRequest(new Request(
+    "https://deployer.example/api/accounts", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ cloudflareApiToken: CONFIG.cloudflareApiToken }),
+    }), {}, fetchFn);
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.ok, true);
+  assert.deepEqual(body.accounts, [
+    { id: "a".repeat(32), name: "Main account" },
+    { id: "b".repeat(32), name: "Second" },
+  ]);
+  assert.equal(calls[0].url, "https://api.cloudflare.com/client/v4/accounts");
+  assert.equal(calls[0].init.headers.authorization,
+    "Bearer " + CONFIG.cloudflareApiToken);
+  assert.ok(!JSON.stringify(body).includes(CONFIG.cloudflareApiToken));
+});
+
+test("accounts endpoint rejects missing token and maps upstream errors", async () => {
+  const missing = await handleRequest(new Request(
+    "https://deployer.example/api/accounts", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({}),
+    }), {}, async () => { throw new Error("must not be called"); });
+  assert.equal(missing.status, 400);
+  assert.equal((await missing.json()).error.code, "validation");
+
+  const forbidden = await handleRequest(new Request(
+    "https://deployer.example/api/accounts", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ cloudflareApiToken: CONFIG.cloudflareApiToken }),
+    }), {}, async () => new Response(JSON.stringify({
+      success: false,
+      errors: [{ message: "Invalid access token " + CONFIG.cloudflareApiToken }],
+    }), { status: 403, headers: { "content-type": "application/json" } }));
+  const body = await forbidden.json();
+  assert.equal(forbidden.status, 502);
+  assert.equal(body.ok, false);
+  assert.equal(body.error.code, "cloudflare");
+  assert.equal(body.error.upstream_status, 403);
+  assert.ok(!JSON.stringify(body).includes(CONFIG.cloudflareApiToken));
+});

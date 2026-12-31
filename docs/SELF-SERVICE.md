@@ -68,6 +68,21 @@ The deployer is deliberately **stateless**: it keeps no database, no sessions an
 
 ## Installer workflow
 
+The installer UI is Persian and right-to-left (technical terms such as
+Cloudflare API Token, Account ID, Worker, D1 and Webhook Secret stay in
+English), styled as dark glass cards with a terminal-style log that mirrors
+the real step progress. A prominent token button opens the Cloudflare
+API-token page with the required permission groups prefilled
+(`workers_scripts` edit, `d1` edit, `account_settings` read,
+`user_details` read), and an "auto-detect Account ID" button lists the
+accounts the pasted token can see via `POST /api/accounts` (below) so the
+user does not have to copy the account id by hand. Completed installs and
+adoptions are kept in a browser-local history
+(`localStorage` key `telegram-bot-mcp-deploys-v1`) containing **only** the
+worker name, worker URL, installed version, mode and date — never tokens,
+secrets or the account id — with copy-link and health-test actions and a
+clear-history button.
+
 The installer performs the installation as a sequence of discrete steps. Each step is one `POST /api/step` call to the deployer and does real work; there is no dry-run or simulated progress. A step must succeed before the installer advances, and a failed step can be retried without restarting the whole flow.
 
 | # | Step | What it does |
@@ -96,11 +111,21 @@ Adoption is the migration path for existing users; there is no requirement to st
 
 ## Deployer API
 
-The deployer exposes a single operation:
+The deployer exposes one installation operation plus a small account
+lookup used by the installer's Account ID auto-detect:
 
 ```text
 POST /api/step
+POST /api/accounts
 ```
+
+`POST /api/accounts` takes `{ "cloudflareApiToken": "..." }`, calls
+`GET https://api.cloudflare.com/client/v4/accounts` with that token, and
+returns `{ "ok": true, "accounts": [{ "id": "...", "name": "..." }] }`.
+The token is used for that single call only and is never stored, logged or
+echoed; a missing token is a 400 validation error and an upstream
+Cloudflare failure is a sanitized 502 with the upstream status. CORS is the
+same as for `/api/step`.
 
 One call executes **one** real installation step (`validate`, `database`, `release`, `deploy`, `secrets`, `cron`, `webhook` or `verify`) and returns its result. The installer drives the sequence; the deployer does not remember where a given installation left off.
 
@@ -201,6 +226,8 @@ Create a **dedicated** Cloudflare API token for this installation — do not reu
 - **Workers Scripts: Edit** — deploy/update the Worker (installer and OTA).
 - **D1: Edit** — create/attach the installation's database during install/adopt.
 - **Account Settings: Read** — resolve account information during validation.
+- **User Details: Read** — lets the installer's Account ID auto-detect list
+  the accounts the token can access.
 
 ### Handling rules
 
