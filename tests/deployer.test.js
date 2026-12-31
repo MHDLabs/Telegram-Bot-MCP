@@ -596,6 +596,23 @@ test("Delete fails closed when Worker search pagination metadata is missing", as
   assert.equal(calls.some((call) => call.method === "DELETE"), false);
 });
 
+test("Delete stops safely when the account has more Workers than the Free-plan scan budget", async () => {
+  const calls = [];
+  const otherWorkers = Array.from({ length: 41 }, (_, index) => "other-worker-" + index);
+  const fetchFn = mockFetch(calls, {
+    existing: true,
+    otherWorkers,
+    otherWorkerDatabaseIds: otherWorkers.map(() => null),
+  });
+  const validation = await step(fetchFn, "validate");
+  const deletion = await step(fetchFn, "delete", { state: validation.body.state });
+  assert.equal(deletion.body.ok, false);
+  assert.equal(deletion.body.error.code, "database_reference_check");
+  assert.match(deletion.body.error.message, /more than 40 other Workers/u);
+  assert.equal(calls.some((call) => call.method === "DELETE"), false);
+  assert.equal(calls.filter((call) => call.url.endsWith("/settings")).length, 1);
+});
+
 test("Existing Worker without a D1 binding cannot silently attach a same-name D1", async () => {
   const fetchFn = async (url) => {
     const u = String(url);

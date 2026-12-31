@@ -853,8 +853,11 @@ async function stepVerify(ctx) {
 }
 
 async function findOtherWorkersUsingDatabase(ctx, databaseId) {
+  // The central Deployer targets Workers Free (50 external subrequests per
+  // invocation). Leave headroom for validation, D1 lookups and the DELETEs.
   const perPage = 100;
-  const maxPages = 50;
+  const maxPages = 1;
+  const maxOtherWorkers = 40;
   const scripts = [];
   let totalPages = 1;
 
@@ -872,14 +875,24 @@ async function findOtherWorkersUsingDatabase(ctx, databaseId) {
     scripts.push(...body.result);
     if (page === 1) {
       const reportedPages = Number(body.result_info?.total_pages);
-      if (!Number.isInteger(reportedPages) || reportedPages < 0) {
+      const totalCount = Number(body.result_info?.total_count);
+      if (!Number.isInteger(reportedPages) || reportedPages < 0 ||
+          !Number.isInteger(totalCount) || totalCount < 0) {
         throw new StepError("database_reference_check",
-          "Cloudflare did not provide valid pagination metadata; refusing to assume the D1 is unshared.", 502);
+          "Cloudflare did not provide valid Worker-list metadata; refusing to assume the D1 is unshared.", 502);
+      }
+      const targetListed = body.result.some((script) =>
+        script?.script_name === ctx.config.workerName);
+      const otherWorkerCount = Math.max(0, totalCount - (targetListed ? 1 : 0));
+      if (otherWorkerCount > maxOtherWorkers) {
+        throw new StepError("database_reference_check",
+          "This account has more than " + maxOtherWorkers +
+          " other Workers. The D1 sharing check exceeds the safe Free-plan request budget; no resources were deleted.", 409);
       }
       totalPages = Math.max(1, reportedPages);
       if (totalPages > maxPages) {
         throw new StepError("database_reference_check",
-          "The account has too many Workers to verify D1 references safely; no resources were deleted.", 409);
+          "Cloudflare returned multiple Worker-list pages; refusing deletion to stay within the Free-plan request budget.", 409);
       }
     }
   }
@@ -888,6 +901,10 @@ async function findOtherWorkersUsingDatabase(ctx, databaseId) {
     .map((script) => script?.script_name)
     .filter((name) => typeof name === "string" && name.length > 0 &&
       name !== ctx.config.workerName))];
+  if (names.length > maxOtherWorkers) {
+    throw new StepError("database_reference_check",
+      "The account has too many distinct Workers for a safe D1 sharing check; no resources were deleted.", 409);
+  }
   for (let offset = 0; offset < names.length; offset += 8) {
     const batch = names.slice(offset, offset + 8);
     const checks = await Promise.all(batch.map(async (name) => {
