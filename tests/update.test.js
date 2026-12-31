@@ -46,7 +46,7 @@ function mockFetch(calls, { version = "2.4.0", sha = SHA } = {}) {
     const json = (body, status = 200) => new Response(JSON.stringify(body), {
       status, headers: { "content-type": "application/json" },
     });
-    if (u.includes("api.github.com")) return json(releasePayload(version));
+    if (new URL(u).hostname === "api.github.com") return json(releasePayload(version));
     if (u.endsWith("/manifest.json")) return json(manifestPayload(version, sha));
     if (u.endsWith("/worker.js")) return new Response(BUNDLE, { status: 200 });
     if (u.endsWith("/worker.js.sha256")) {

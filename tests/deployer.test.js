@@ -25,7 +25,7 @@ function mockFetch(calls, { existing = false, sha = SHA } = {}) {
       status, headers: { "content-type": "application/json" },
     });
     const cf = (result, status = 200) => json({ success: status < 400, result }, status);
-    if (u.includes("api.github.com")) {
+    if (new URL(u).hostname === "api.github.com") {
       return json({
         tag_name: "v2.3.0", draft: false, prerelease: false,
         html_url: "https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v2.3.0",
@@ -45,7 +45,7 @@ function mockFetch(calls, { existing = false, sha = SHA } = {}) {
       });
     }
     if (u.endsWith("/worker.js")) return new Response(BUNDLE, { status: 200 });
-    if (u.includes("api.telegram.org")) {
+    if (new URL(u).hostname === "api.telegram.org") {
       const tgMethod = u.split("/").pop();
       if (tgMethod === "getMe") {
         return json({ ok: true, result: { id: 123456789, username: "mcp_bot" } });
