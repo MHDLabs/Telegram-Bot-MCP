@@ -191,7 +191,7 @@ function constructedAssets(tag) {
   };
 }
 
-export async function fetchLatestRelease(env = {}, fetchFn = fetch) {
+export async function fetchLatestRelease(env = {}, fetchFn = (...args) => fetch(...args)) {
   const allowPrerelease = env.ALLOW_PRERELEASE === "1";
   if (!allowPrerelease) {
     // Stable discovery without api.github.com: unauthenticated API calls
@@ -304,7 +304,7 @@ async function downloadBytes(fetchFn, url, label, { allow404 = false } = {}) {
 // Downloads manifest (or checksum file) + bundle and verifies SHA-256.
 // Returns { manifest, bundle } where manifest may be synthesized from the
 // checksum file for older releases.
-export async function downloadVerifiedBundle(release, fetchFn = fetch) {
+export async function downloadVerifiedBundle(release, fetchFn = (...args) => fetch(...args)) {
   let manifest = null;
   if (release.assets.manifest?.browser_download_url) {
     const bytes = await downloadBytes(
@@ -409,7 +409,7 @@ export function mergeBindings(existing, plainTextUpdates) {
 }
 
 export async function deployWorkerVersion(env, {
-  fetchFn = fetch, bundle, manifest, version, extraPlainText = {},
+  fetchFn = (...args) => fetch(...args), bundle, manifest, version, extraPlainText = {},
 } = {}) {
   const config = selfUpdateConfig(env);
   if (!config) {
@@ -471,7 +471,7 @@ export function installedVersion(env = {}) {
 
 // Checks GitHub, records state, and reports whether a newer release exists.
 // Does not install anything.
-export async function checkForUpdate(db, env, fetchFn = fetch) {
+export async function checkForUpdate(db, env, fetchFn = (...args) => fetch(...args)) {
   const current = installedVersion(env);
   try {
     const release = await fetchLatestRelease(env, fetchFn);
@@ -495,7 +495,7 @@ export async function checkForUpdate(db, env, fetchFn = fetch) {
 // The result is written to D1 before the deployment call as well as after,
 // because the code swap means the confirming reply may come from the new
 // version; update_state is the durable record either way.
-export async function performUpdate(db, env, fetchFn = fetch) {
+export async function performUpdate(db, env, fetchFn = (...args) => fetch(...args)) {
   const current = installedVersion(env);
   const check = await checkForUpdate(db, env, fetchFn);
   if (!check.available) {

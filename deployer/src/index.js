@@ -640,7 +640,7 @@ const STEP_HANDLERS = {
 // ------------------------------------------------------------------ router
 
 export async function handleRequest(request, env = {}, fetchFn = null) {
-  const doFetch = fetchFn ?? env.__fetch ?? fetch;
+  const doFetch = fetchFn ?? env.__fetch ?? ((...args) => fetch(...args));
   const url = new URL(request.url);
   if (request.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: CORS_HEADERS });

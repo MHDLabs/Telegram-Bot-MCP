@@ -68,8 +68,8 @@ function waitingResponse(requestId) {
 // version, and install automatically when the owner enabled auto-update.
 // Failures are recorded in update_state; they must not break other crons.
 async function runScheduledUpdateCheck(db, env) {
-  const fetchFn = env.__updateFetch ?? fetch;
-  const telegramFetch = env.__telegramFetch ?? fetch;
+  const fetchFn = env.__updateFetch ?? ((...args) => fetch(...args));
+  const telegramFetch = env.__telegramFetch ?? ((...args) => fetch(...args));
   let check;
   try {
     check = await checkForUpdate(db, env, fetchFn);

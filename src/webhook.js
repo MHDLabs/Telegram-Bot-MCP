@@ -80,7 +80,7 @@ export async function handleWebhookSetup(request, env) {
   }
 
   const webhookUrl = new URL("/webhook/telegram", request.url).toString();
-  const fetchFn = env.__telegramFetch ?? fetch;
+  const fetchFn = env.__telegramFetch ?? ((...args) => fetch(...args));
   try {
     const previousInfo = await telegramRequest(env, "getWebhookInfo", {}, fetchFn);
     const previousUpdates = Array.isArray(previousInfo?.allowed_updates)

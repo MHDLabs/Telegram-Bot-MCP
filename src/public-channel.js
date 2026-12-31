@@ -80,7 +80,7 @@ export function parsePublicChannelPreview(html, username, limit = 20) {
   return posts;
 }
 
-export async function fetchPublicChannelPosts(username, options = {}, fetchFn = fetch) {
+export async function fetchPublicChannelPosts(username, options = {}, fetchFn = (...args) => fetch(...args)) {
   if (!/^[A-Za-z0-9_]{5,32}$/u.test(username)) throw new Error("A public channel username is required.");
   const limit = Math.max(1, Math.min(20, Number(options.limit) || 20));
   const url = new URL("/s/" + encodeURIComponent(username), "https://t.me");

@@ -514,7 +514,7 @@ export const TOOL_DEFS = [
       limit: z.number().int().min(1).max(20).optional(),
       before_message_id: z.number().int().positive().optional(),
     }),
-    async handler(env, auth, args, fetchFn = fetch) {
+    async handler(env, auth, args, fetchFn = (...args) => fetch(...args)) {
       try {
         return textResult(JSON.stringify(await fetchPublicChannelPosts(
           args.channel_username,{limit:args.limit??20,beforeMessageId:args.before_message_id},fetchFn
@@ -1181,7 +1181,7 @@ const TOOL_MAP = new Map(TOOL_DEFS.map((def) => [def.name, def]));
 
 // Executes one tool with scope, schema, confirmation, and rate-limit
 // enforcement. Used by the MCP server and directly by tests.
-export async function executeTool(name, env, auth, rawArgs, fetchFn = fetch, context = {}) {
+export async function executeTool(name, env, auth, rawArgs, fetchFn = (...args) => fetch(...args), context = {}) {
   const def = TOOL_MAP.get(name);
   if (!def) return errorResult("Unknown tool: " + name);
   if (!auth || !hasScope(auth.scopes, def.scope)) {
@@ -1214,7 +1214,7 @@ export function createMcpServer(env, auth, options = {}) {
     name: "telegram-bot-mcp",
     version: env.APP_VERSION ?? "2.3.0",
   });
-  const fetchFn = options.fetchFn ?? fetch;
+  const fetchFn = options.fetchFn ?? ((...args) => fetch(...args));
   const sendScopeGuidance =
     "Delivery status is returned by the tool. If delivery_status is unknown, Telegram may already have accepted the request: do not retry automatically; inspect the destination before any retry. All telegram:send tools share a limit of 30 weighted units per OAuth grant per 60 seconds; each send_media_group item consumes one unit.";
   for (const def of TOOL_DEFS) {

@@ -45,7 +45,7 @@ const MAX_PENDING_AUTHORIZATIONS = 20;
 const MENU_ACTION_TTL = 24 * 60 * 60;
 
 function telegramFetch(env) {
-  return env.__telegramFetch ?? fetch;
+  return env.__telegramFetch ?? ((...args) => fetch(...args));
 }
 
 async function sendMessage(env, chatId, text, replyMarkup, replyToMessageId = null) {
@@ -457,7 +457,7 @@ async function showOta(db, env, message, note = null) {
 }
 
 async function handleOtaAction(db, env, callback, action) {
-  const fetchFn = env.__updateFetch ?? fetch;
+  const fetchFn = env.__updateFetch ?? ((...args) => fetch(...args));
   try {
     if (action === "toggle") {
       const state = await getUpdateState(db, env);

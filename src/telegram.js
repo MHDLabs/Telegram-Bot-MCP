@@ -80,7 +80,7 @@ export function isAllowedTelegramMethod(method) {
   return ALLOWED_METHODS.has(method);
 }
 
-export async function telegramRequest(env, method, payload = {}, fetchFn = fetch) {
+export async function telegramRequest(env, method, payload = {}, fetchFn = (...args) => fetch(...args)) {
   if (!env.TELEGRAM_BOT_TOKEN) {
     throw new Error("TELEGRAM_BOT_TOKEN is not configured.");
   }
@@ -156,7 +156,7 @@ export function validateFileId(value) {
   return null;
 }
 
-export async function telegramUpload(env, method, fields, files, fetchFn = fetch) {
+export async function telegramUpload(env, method, fields, files, fetchFn = (...args) => fetch(...args)) {
   if (!env.TELEGRAM_BOT_TOKEN) throw new Error("TELEGRAM_BOT_TOKEN is not configured.");
   const uploads = Array.isArray(files) ? files : [files];
   if (!["sendDocument", "sendAnimation", "sendSticker", "sendRichMessage"].includes(method)) {
@@ -234,7 +234,7 @@ export async function telegramUpload(env, method, fields, files, fetchFn = fetch
   return result.result;
 }
 
-export async function telegramDownload(env, filePath, fetchFn = fetch, maxBytes = 4 * 1024 * 1024) {
+export async function telegramDownload(env, filePath, fetchFn = (...args) => fetch(...args), maxBytes = 4 * 1024 * 1024) {
   if (!env.TELEGRAM_BOT_TOKEN) throw new Error("TELEGRAM_BOT_TOKEN is not configured.");
   if (typeof filePath !== "string" || !filePath || filePath.startsWith("/") ||
       filePath.includes("..") || !/^[A-Za-z0-9_./-]+$/u.test(filePath)) {

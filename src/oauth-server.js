@@ -160,7 +160,7 @@ export async function registerClient(db, request) {
 }
 
 // Fetch and validate CIMD without following redirects or buffering an unbounded body.
-export async function fetchClientMetadata(documentUrl, fetchFn = fetch) {
+export async function fetchClientMetadata(documentUrl, fetchFn = (...args) => fetch(...args)) {
   if (typeof documentUrl !== "string" || documentUrl.length > 2048) {
     return { error: "Client ID must be a valid HTTPS URL." };
   }
@@ -308,7 +308,7 @@ function trustedChatGPTClientMetadata(clientId) {
 
 // Resolves a client_id to a registered client. Unknown HTTPS URLs are
 // treated as Client ID Metadata Documents and registered on first use.
-export async function resolveClient(db, clientId, fetchFn = fetch) {
+export async function resolveClient(db, clientId, fetchFn = (...args) => fetch(...args)) {
   if (typeof clientId !== "string" || !clientId) return null;
   const existing = await getClient(db, clientId);
   if (existing) return existing;
@@ -352,7 +352,7 @@ export function redirectUriMatches(client, redirectUri) {
 // or an error descriptor. `redirectable` means the error may be returned
 // through the redirect URI; otherwise the error must be shown in-page
 // (the redirect URI itself is untrusted).
-export async function validateAuthorizeParams(db, params, origin, fetchFn = fetch, request = null) {
+export async function validateAuthorizeParams(db, params, origin, fetchFn = (...args) => fetch(...args), request = null) {
   const resource = params.resource ?? origin + "/mcp";
   const clientId = params.client_id;
   if (typeof clientId !== "string" || !clientId) {
