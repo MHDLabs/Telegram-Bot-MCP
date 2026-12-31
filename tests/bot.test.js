@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import worker from "../src/index.js";
 import { testEnv } from "./helpers.js";
 import { getTelegramAdmin } from "../src/store.js";
-import { requestAuthorizationApproval } from "../src/bot.js";
+import { mcpUrlFromWebhook, requestAuthorizationApproval } from "../src/bot.js";
 
 const ORIGIN = "https://example.workers.dev";
 const WEBHOOK_SECRET = "test-webhook-secret";
@@ -399,4 +399,55 @@ test("Telegram Update Center shows versions and toggles auto-update", async () =
     "SELECT auto_update, latest_version FROM update_state WHERE id = 1").first();
   assert.equal(row.auto_update, 1);
   assert.equal(row.latest_version, "2.4.0");
+});
+
+test("MCP link derives from webhook URL and shows in /start and menu", async () => {
+  assert.equal(
+    mcpUrlFromWebhook("https://telegram-bot-mcp.example.workers.dev/webhook/telegram"),
+    "https://telegram-bot-mcp.example.workers.dev/mcp");
+  assert.equal(mcpUrlFromWebhook("https://example.com/other"), null);
+  assert.equal(mcpUrlFromWebhook(""), null);
+  assert.equal(mcpUrlFromWebhook(undefined), null);
+
+  const env = await testEnv();
+  const calls = [];
+  env.__telegramFetch = async (url, init) => {
+    const method = String(url).split("/").pop();
+    const body = JSON.parse(init.body);
+    calls.push({ method, body });
+    const result = method === "getWebhookInfo"
+      ? { url: "https://telegram-bot-mcp.example.workers.dev/webhook/telegram" }
+      : method === "answerCallbackQuery" ? true
+      : { message_id: body.message_id ?? 1,
+          chat: { id: body.chat_id ?? 12345, type: "private" } };
+    return new Response(JSON.stringify({ ok: true, result }), {
+      status: 200, headers: { "content-type": "application/json" },
+    });
+  };
+  await sendUpdate(env, {
+    update_id: 60,
+    message: {
+      message_id: 1, chat: { id: 12345, type: "private" },
+      from: { id: 12345 }, text: "/start",
+    },
+  });
+  const sent = calls.find((call) => call.method === "sendMessage");
+  assert.match(sent.body.text,
+    /<code>https:\/\/telegram-bot-mcp\.example\.workers\.dev\/mcp<\/code>/u);
+  const buttons = sent.body.reply_markup.inline_keyboard.flat();
+  assert.ok(buttons.some((b) => b.callback_data === "menu:mcp"));
+  calls.length = 0;
+
+  await sendUpdate(env, {
+    update_id: 61,
+    callback_query: {
+      id: "cb-mcp", from: { id: 12345 },
+      message: { message_id: 2, chat: { id: 12345, type: "private" } },
+      data: "menu:mcp",
+    },
+  });
+  const edit = calls.find((call) => call.method === "editMessageText");
+  assert.match(edit.body.text, /لینک سرور MCP/u);
+  assert.match(edit.body.text,
+    /https:\/\/telegram-bot-mcp\.example\.workers\.dev\/mcp/u);
 });

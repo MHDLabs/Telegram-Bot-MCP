@@ -69,19 +69,20 @@ The deployer is deliberately **stateless**: it keeps no database, no sessions an
 ## Installer workflow
 
 The installer UI is Persian and right-to-left (technical terms such as
-Cloudflare API Token, Account ID, Worker, D1 and Webhook Secret stay in
-English), styled as dark glass cards with a terminal-style log that mirrors
-the real step progress. A prominent token button opens the Cloudflare
-API-token page with the required permission groups prefilled
-(`workers_scripts` edit, `d1` edit, `account_settings` read,
-`user_details` read), and an "auto-detect Account ID" button lists the
-accounts the pasted token can see via `POST /api/accounts` (below) so the
-user does not have to copy the account id by hand. Completed installs and
-adoptions are kept in a browser-local history
-(`localStorage` key `telegram-bot-mcp-deploys-v1`) containing **only** the
-worker name, worker URL, installed version, mode and date — never tokens,
-secrets or the account id — with copy-link and health-test actions and a
-clear-history button.
+Cloudflare API Token, Worker, D1 and Webhook Secret stay in English),
+styled as dark glass cards; the install section is a terminal window whose
+log lines mirror the real step progress. The Cloudflare section is
+token-only: a prominent token button opens the Cloudflare API-token page
+with the required permission groups prefilled (`workers_scripts` edit,
+`d1` edit, `account_settings` read, `user_details` read), and the account
+is then detected automatically from the pasted token via
+`POST /api/accounts` (below) — the account id is kept only in page memory
+and never displayed; an account select appears only when the token reaches
+several accounts. The page stores nothing: no history, no `localStorage`,
+no cookies. On completion it prominently shows the MCP server URL
+(`<worker>/mcp`, with a copy button) and the bot as a `https://t.me/`
+link (when the bot username is known; adopt without a Telegram token shows
+the Worker URL instead).
 
 The installer performs the installation as a sequence of discrete steps. Each step is one `POST /api/step` call to the deployer and does real work; there is no dry-run or simulated progress. A step must succeed before the installer advances, and a failed step can be retried without restarting the whole flow.
 
@@ -96,7 +97,7 @@ The installer performs the installation as a sequence of discrete steps. Each st
 | 7 | `webhook` | Registers the Telegram webhook for the deployed Worker URL with its webhook secret. |
 | 8 | `verify` | Verifies the result end to end (Worker reachable, health/schema reporting, webhook registered) before declaring success. |
 
-After `verify`, the user opens the bot in Telegram and sends `/start` in a private chat. The first private account to start the bot becomes the single admin, unless the optional `TELEGRAM_ADMIN_ID` variable restricts who may claim that role.
+After `verify`, the completion card shows the MCP URL and the bot's `t.me` link; the user opens the bot in Telegram and sends `/start` in a private chat. The bot also shows the MCP server URL in its `/start` reply and under the main menu's 🔗 لینک MCP button, derived from the registered webhook URL (or an explicit `WORKER_URL` variable when set). The first private account to start the bot becomes the single admin, unless the optional `TELEGRAM_ADMIN_ID` variable restricts who may claim that role.
 
 ### Fresh install vs. adopt mode
 
@@ -112,7 +113,7 @@ Adoption is the migration path for existing users; there is no requirement to st
 ## Deployer API
 
 The deployer exposes one installation operation plus a small account
-lookup used by the installer's Account ID auto-detect:
+lookup used by the installer's automatic account detection:
 
 ```text
 POST /api/step

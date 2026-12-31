@@ -169,6 +169,7 @@ function homeKeyboard() {
       { text: "🧹 پاکسازی", callback_data: "menu:maintenance" },
     ],
     [
+      { text: "🔗 لینک MCP", callback_data: "menu:mcp" },
       { text: "🔄 آپدیت‌ها", callback_data: "menu:ota" },
     ],
   ]);
@@ -352,6 +353,41 @@ async function showAudit(db, env, message) {
   await editMessage(env, message,
     "🧾 <b>رویدادهای اخیر</b>\n\n" + (summary || "رویدادی ثبت نشده است."),
     backKeyboard());
+}
+
+// The MCP endpoint clients connect to. Prefer an explicit WORKER_URL
+// variable; otherwise derive it from the registered webhook URL
+// (<worker>/webhook/telegram). Nothing is cached in the database.
+export function mcpUrlFromWebhook(webhookUrl) {
+  if (typeof webhookUrl !== "string") return null;
+  const match = webhookUrl.match(/^(https:\/\/[^/]+)\/webhook\/telegram\/?$/u);
+  return match ? match[1] + "/mcp" : null;
+}
+
+async function resolveMcpUrl(env) {
+  if (env.WORKER_URL) {
+    return String(env.WORKER_URL).replace(/\/+$/u, "") + "/mcp";
+  }
+  try {
+    const webhook = await telegramRequest(
+      env, "getWebhookInfo", {}, telegramFetch(env));
+    return mcpUrlFromWebhook(webhook?.url);
+  } catch {
+    return null;
+  }
+}
+
+async function mcpLinkText(env) {
+  const url = await resolveMcpUrl(env);
+  return url
+    ? "🔗 <b>لینک سرور MCP</b> (همین را در کلاینت MCP وارد کن):\n<code>" +
+      escapeHtml(url) + "</code>"
+    : "🔗 <b>لینک سرور MCP</b>\nنشانی Worker را از نصب‌کننده بگیر و " +
+      "<code>/mcp</code> را به انتهای آن اضافه کن.";
+}
+
+async function showMcp(env, message) {
+  await editMessage(env, message, await mcpLinkText(env), backKeyboard());
 }
 
 async function showStatus(db, env, message) {
@@ -618,6 +654,7 @@ async function handleCallback(db, env, callback) {
     case "audit": await showAudit(db, env, callback.message); break;
     case "status": await showStatus(db, env, callback.message); break;
     case "ota": await showOta(db, env, callback.message); break;
+    case "mcp": await showMcp(env, callback.message); break;
     case "maintenance": await showMaintenance(db, env, callback.message); break;
     default: await showHome(db, env, chatId, callback.message); break;
   }
@@ -646,7 +683,8 @@ async function handleStart(db, env, message) {
     return;
   }
   await sendMessage(env, chat.id,
-    "✅ <b>ربات مدیریت آماده است.</b>\nتمام درخواست‌های اتصال و مدیریت سرویس از همین گفت‌وگو انجام می‌شود.",
+    "✅ <b>ربات مدیریت آماده است.</b>\nتمام درخواست‌های اتصال و مدیریت سرویس از همین گفت‌وگو انجام می‌شود.\n\n" +
+    await mcpLinkText(env),
     homeKeyboard());
 }
 

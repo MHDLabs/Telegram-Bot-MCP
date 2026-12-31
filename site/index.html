@@ -3,9 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache">
 <title>Telegram Bot MCP — دیپلوی خودکار</title>
 <meta name="description" content="نصب نمونهٔ مستقل Telegram Bot MCP روی اکانت Cloudflare خودتان.">
-<link rel="stylesheet" href="styles.css?v=4">
+<link rel="stylesheet" href="styles.css?v=5">
 </head>
 <body>
 <div class="blob a" aria-hidden="true"></div>
@@ -60,21 +61,11 @@
       <input id="cfToken" class="ltr" type="password" autocomplete="off" spellcheck="false" placeholder="Token را وارد کنید">
       <button type="button" class="ghost" data-toggle="cfToken">نمایش</button>
     </span>
-    <label for="cfAccount">Cloudflare Account ID</label>
-    <span class="field">
-      <input id="cfAccount" class="ltr" type="text" autocomplete="off" spellcheck="false" placeholder="شناسهٔ ۳۲ نویسه‌ای هگز">
-      <button type="button" class="ghost" id="accountBtn" disabled>دریافت خودکار Account ID</button>
-    </span>
     <div id="accountSelectWrap" hidden>
-      <label for="accountSelect">چند اکانت پیدا شد؛ یکی را انتخاب کنید</label>
-      <select id="accountSelect" class="ltr"></select>
+      <label for="accountSelect">این توکن به چند اکانت دسترسی دارد؛ اکانت مقصد را انتخاب کنید</label>
+      <select id="accountSelect"></select>
     </div>
     <p id="accountResult" class="status" aria-live="polite"></p>
-    <details>
-      <summary>پیشرفته</summary>
-      <label for="deployerUrl">Deployer URL</label>
-      <input id="deployerUrl" class="ltr" type="url" autocomplete="off" spellcheck="false">
-    </details>
     <button type="button" id="validateBtn" class="btn ghost-btn">بررسی اتصال</button>
     <p id="validateResult" class="status" aria-live="polite"></p>
   </section>
@@ -114,35 +105,26 @@
 
   <section class="glass" aria-labelledby="installTitle">
     <h2 id="installTitle">۴. نصب</h2>
-    <ol id="progress" class="progress" aria-live="polite"></ol>
-    <div class="term" id="term" hidden>
+    <div class="term" id="term">
       <div class="term-bar" aria-hidden="true"><span></span><span></span><span></span></div>
-      <div class="term-body" id="termLog" aria-live="polite"></div>
+      <div class="term-body" id="termLog" aria-live="polite"><div class="line">آمادهٔ دیپلوی…</div></div>
     </div>
     <p id="installError" class="error" role="alert" hidden></p>
     <div class="row">
       <button type="button" id="installBtn" class="btn primary">شروع دیپلوی</button>
       <button type="button" id="retryBtn" class="btn ghost-btn" hidden>تلاش دوباره از قدم ناموفق</button>
     </div>
-    <p class="hint">توکن‌ها ذخیره نمی‌شوند و فقط برای قدم در حال اجرا به
-      Deployer فرستاده می‌شوند؛ فقط تاریخچهٔ دیپلوی (نام، نشانی و نسخه) در
-      همین مرورگر می‌ماند.</p>
+    <p class="hint">این صفحه هیچ‌چیز ذخیره نمی‌کند؛ توکن‌ها فقط برای قدم
+      در حال اجرا به Deployer فرستاده می‌شوند.</p>
   </section>
 
   <section class="glass" id="doneCard" aria-labelledby="doneTitle" hidden>
     <h2 id="doneTitle">۵. تمام شد 🎉</h2>
+    <div id="doneLinks"></div>
     <dl id="doneList"></dl>
     <p>قدم بعدی: ربات را در تلگرام باز کنید و در گفت‌وگوی خصوصی
     <code dir="ltr">/start</code> بفرستید تا ادمین شوید؛ بعد کلاینت MCP را به
     نشانی MCP بالا وصل کنید (تأیید OAuth در تلگرام انجام می‌شود).</p>
-  </section>
-
-  <section class="glass" aria-labelledby="historyTitle">
-    <div class="history-title">
-      <h2 id="historyTitle">دیپلوی‌های این مرورگر</h2>
-      <button type="button" class="btn ghost sm" id="clearHistoryBtn">پاک‌سازی تاریخچه</button>
-    </div>
-    <div id="historyList"></div>
   </section>
 
   <footer>
@@ -150,7 +132,7 @@
     GitHub Releases رسمی می‌آیند و قبل از نصب با SHA-256 بررسی می‌شوند.</p>
   </footer>
 </main>
-<script src="config.js?v=4"></script>
-<script src="app.js?v=4"></script>
+<script src="config.js?v=5"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>
