@@ -119,8 +119,7 @@ The Deployer still accepts an `adopt` API mode for compatibility with existing i
 
 ## Deployer API
 
-The deployer exposes one installation operation plus a small account
-lookup used by the installer's automatic account detection:
+The Deployer exposes one step API for installation, replacement and the explicit destructive delete operation, plus a small account lookup used by automatic Cloudflare account detection:
 
 ```text
 POST /api/step
@@ -135,7 +134,7 @@ echoed; a missing token is a 400 validation error and an upstream
 Cloudflare failure is a sanitized 502 with the upstream status. CORS is the
 same as for `/api/step`.
 
-One call executes **one** real installation step (`validate`, `database`, `release`, `deploy`, `secrets`, `cron`, `webhook` or `verify`) and returns its result. The installer drives the sequence; the deployer does not remember where a given installation left off.
+One call executes **one** real step (`validate`, `database`, `release`, `deploy`, `secrets`, `cron`, `webhook`, `verify` or the separate destructive `delete` step) and returns its result. The installer only calls `delete` after the user completes the two-step Delete and fresh install confirmation. The installer drives the sequence; the deployer does not remember where a given installation left off.
 
 ### Request and response contract
 
@@ -145,7 +144,7 @@ One call executes **one** real installation step (`validate`, `database`, `relea
 
 ### Errors
 
-- A failed step returns an error result for that step only; earlier steps are not rolled back, and later steps are not attempted by the deployer.
+- A failed step returns an error result for that step only; earlier steps are not rolled back, and later steps are not attempted by the Deployer. The `delete` step is destructive and is not a reversible reconciliation step.
 - The installer surfaces the failure, and the user can fix the cause (for example an under-scoped token) and retry the same step. Because steps reconcile existing resources rather than assuming a blank account, retrying a step — or re-running the installer — is the supported recovery path.
 - Error responses must not contain credential values.
 

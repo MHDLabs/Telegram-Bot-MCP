@@ -42,7 +42,7 @@ All notable public changes to this project are documented here. Published releas
 - Existing installations keep their Worker, D1 data, OAuth clients/grants and 30-day archive when adopted or updated; adoption never deletes resources.
 - Schema version moves from 11 to 12 through append-only migration 0012. Existing migrations are unchanged.
 - Security-deferred by design in this phase: a broad Cloudflare API token is stored as a Worker secret so OTA updates can run autonomously. Use a dedicated token scoped to Workers Scripts Edit, D1 Edit and Account Settings Read, and rotate or revoke it if exposure is suspected. Tokens are sent per request to the deployer and are not stored or logged by the deployer or the installer page. See [docs/SELF-SERVICE.md](docs/SELF-SERVICE.md).
-- The maintainer's existing GitHub Actions production deployment is unchanged for now: a push to `main` still triggers it until the self-service replacement is published and verified.
+- The main-push workflow deploys the central Deployer and publishes GitHub Pages. The previous direct deployment of the maintainer's primary Worker is manual-only through `workflow_dispatch` with `confirm_legacy=LEGACY`.
 - No live self-service installation or OTA update had been verified at publication time; see 2.3.1 for the fixes found by the first real install attempts.
 
 ## [2.2.0] - Unreleased
