@@ -1,121 +1,156 @@
 <!doctype html>
-<html lang="en">
+<html lang="fa" dir="rtl">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Telegram Bot MCP — Self-Service Installer</title>
-<meta name="description" content="Deploy your own independent Telegram Bot MCP instance to your Cloudflare account.">
-<link rel="stylesheet" href="styles.css?v=3">
+<title>Telegram Bot MCP — دیپلوی خودکار</title>
+<meta name="description" content="نصب نمونهٔ مستقل Telegram Bot MCP روی اکانت Cloudflare خودتان.">
+<link rel="stylesheet" href="styles.css?v=4">
 </head>
 <body>
+<div class="blob a" aria-hidden="true"></div>
+<div class="blob b" aria-hidden="true"></div>
 <main class="wrap">
-  <header>
-    <h1>Telegram Bot MCP</h1>
-    <p class="sub">Self-service installer — deploy your own independent instance
-    to <strong>your</strong> Cloudflare account (Workers + D1, free tier).</p>
-    <p class="note">Your tokens are sent only to the Deployer for the step being
-    executed. This page stores nothing (no local storage, no cookies), and the
-    Deployer is stateless. Source:
-    <a href="https://github.com/MHDLabs/Telegram-Bot-MCP" rel="noopener">MHDLabs/Telegram-Bot-MCP</a>.</p>
-    <p id="deployerStatus" class="status" aria-live="polite">Checking Deployer…</p>
+  <header class="hero">
+    <div class="badge"><i aria-hidden="true"></i> Telegram Bot MCP — One-Click Deploy</div>
+    <h1>دیپلوی خودکار</h1>
+    <p class="sub">ربات تلگرام + سرور MCP روی اکانت Cloudflare خودتان
+    (Workers + D1، پلن رایگان) — هر نصب کاملاً مستقل است.</p>
+    <a class="repo" href="https://github.com/MHDLabs/Telegram-Bot-MCP" target="_blank" rel="noopener">
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+      github.com/MHDLabs/Telegram-Bot-MCP
+    </a>
+    <p id="deployerStatus" class="status" aria-live="polite">در حال بررسی Deployer…</p>
   </header>
 
-  <fieldset class="card" id="modeCard">
-    <legend>Mode</legend>
-    <label class="radio">
-      <input type="radio" name="mode" value="install" checked>
-      <span><strong>Install new</strong> — create a new Worker and D1 database.</span>
-    </label>
-    <label class="radio">
-      <input type="radio" name="mode" value="adopt">
-      <span><strong>Adopt existing</strong> — connect an existing Worker and its
-      D1 database. Data, OAuth grants and archives are preserved; nothing is
-      deleted. Telegram token and webhook secret are optional here.</span>
-    </label>
+  <fieldset class="glass" id="modeCard">
+    <legend>حالت نصب</legend>
+    <div class="mode-grid">
+      <label class="radio">
+        <input type="radio" name="mode" value="install" checked>
+        <span><strong>نصب جدید</strong>
+        <small>ساخت Worker و دیتابیس D1 تازه روی اکانت شما.</small></span>
+      </label>
+      <label class="radio">
+        <input type="radio" name="mode" value="adopt">
+        <span><strong>پذیرش نصب موجود</strong>
+        <small>اتصال به Worker و D1 فعلی؛ داده‌ها، دسترسی‌های OAuth و آرشیو
+        حفظ می‌شوند و چیزی حذف نمی‌شود. توکن تلگرام و Webhook Secret در این
+        حالت اختیاری‌اند.</small></span>
+      </label>
+    </div>
   </fieldset>
 
-  <section class="card" aria-labelledby="cfTitle">
-    <h2 id="cfTitle">1. Cloudflare connection</h2>
-    <label>Cloudflare API token
-      <span class="field"><input id="cfToken" type="password" autocomplete="off" spellcheck="false" placeholder="API token">
-      <button type="button" class="ghost" data-toggle="cfToken">Show</button></span>
-    </label>
-    <p class="hint">Create a dedicated token at
-      <a href="https://dash.cloudflare.com/profile/api-tokens" rel="noopener">dash.cloudflare.com/profile/api-tokens</a>
-      with <em>Workers Scripts: Edit</em>, <em>D1: Edit</em> and
-      <em>Account Settings: Read</em> for your account. The token is also stored
-      as a secret on your own Worker so it can self-update (OTA).</p>
-    <label>Cloudflare Account ID
-      <input id="cfAccount" type="text" autocomplete="off" spellcheck="false" placeholder="32-character hex id">
-    </label>
+  <section class="glass" aria-labelledby="cfTitle">
+    <h2 id="cfTitle">۱. اتصال Cloudflare</h2>
+    <a class="token-btn" target="_blank" rel="noopener"
+       href="https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=%5B%7B%22key%22%3A%22workers_scripts%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22d1%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22account_settings%22%2C%22type%22%3A%22read%22%7D%2C%7B%22key%22%3A%22user_details%22%2C%22type%22%3A%22read%22%7D%5D&amp;accountId=%2A&amp;zoneId=all&amp;name=Telegram-Bot-MCP-Deployer">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3l1.5 4.5L18 9l-4.5 1.5L12 15l-1.5-4.5L6 9l4.5-1.5L12 3z" fill="currentColor" opacity=".9"/><path d="M18.5 14l.75 2.25L21.5 17l-2.25.75L18.5 20l-.75-2.25L15.5 17l2.25-.75L18.5 14z" fill="currentColor" opacity=".7"/></svg>
+      دریافت Token با دسترسی‌های لازم
+    </a>
+    <p class="hint">دکمهٔ بالا صفحهٔ ساخت توکن Cloudflare را با دسترسی‌های
+      ازپیش‌پرشده باز می‌کند: <span dir="ltr">Workers Scripts: Edit</span>،
+      <span dir="ltr">D1: Edit</span>،
+      <span dir="ltr">Account Settings: Read</span> و
+      <span dir="ltr">User Details: Read</span>.
+      توکن همچنین به‌صورت Secret روی Worker خودتان ذخیره می‌شود تا بتواند
+      خودش را آپدیت کند (OTA).</p>
+    <label for="cfToken">Cloudflare API Token</label>
+    <span class="field">
+      <input id="cfToken" class="ltr" type="password" autocomplete="off" spellcheck="false" placeholder="Token را وارد کنید">
+      <button type="button" class="ghost" data-toggle="cfToken">نمایش</button>
+    </span>
+    <label for="cfAccount">Cloudflare Account ID</label>
+    <span class="field">
+      <input id="cfAccount" class="ltr" type="text" autocomplete="off" spellcheck="false" placeholder="شناسهٔ ۳۲ نویسه‌ای هگز">
+      <button type="button" class="ghost" id="accountBtn" disabled>دریافت خودکار Account ID</button>
+    </span>
+    <div id="accountSelectWrap" hidden>
+      <label for="accountSelect">چند اکانت پیدا شد؛ یکی را انتخاب کنید</label>
+      <select id="accountSelect" class="ltr"></select>
+    </div>
+    <p id="accountResult" class="status" aria-live="polite"></p>
     <details>
-      <summary>Advanced</summary>
-      <label>Deployer URL
-        <input id="deployerUrl" type="url" autocomplete="off" spellcheck="false">
-      </label>
+      <summary>پیشرفته</summary>
+      <label for="deployerUrl">Deployer URL</label>
+      <input id="deployerUrl" class="ltr" type="url" autocomplete="off" spellcheck="false">
     </details>
-    <button type="button" id="validateBtn">Validate connection</button>
+    <button type="button" id="validateBtn" class="btn ghost-btn">بررسی اتصال</button>
     <p id="validateResult" class="status" aria-live="polite"></p>
   </section>
 
-  <section class="card" aria-labelledby="tgTitle">
-    <h2 id="tgTitle">2. Telegram configuration</h2>
-    <label>Telegram Bot Token <span class="opt" id="botTokenOpt">(from @BotFather)</span>
-      <span class="field"><input id="botToken" type="password" autocomplete="off" spellcheck="false" placeholder="123456789:AA…">
-      <button type="button" class="ghost" data-toggle="botToken">Show</button></span>
-    </label>
-    <label>Admin Telegram user ID <span class="opt">(optional — only this account can claim the bot)</span>
-      <input id="adminId" type="text" inputmode="numeric" autocomplete="off" placeholder="e.g. 123456789">
-    </label>
-    <label>Webhook secret <span class="opt">(optional — generated automatically if empty)</span>
-      <span class="field"><input id="webhookSecret" type="password" autocomplete="off" spellcheck="false" placeholder="A–Z a–z 0–9 _ -">
-      <button type="button" class="ghost" data-toggle="webhookSecret">Show</button></span>
-    </label>
+  <section class="glass" aria-labelledby="tgTitle">
+    <h2 id="tgTitle">۲. تنظیمات تلگرام</h2>
+    <label for="botToken">Telegram Bot Token <span class="opt" id="botTokenOpt">(از @BotFather)</span></label>
+    <span class="field">
+      <input id="botToken" class="ltr" type="password" autocomplete="off" spellcheck="false" placeholder="123456789:AA…">
+      <button type="button" class="ghost" data-toggle="botToken">نمایش</button>
+    </span>
+    <label for="adminId">شناسهٔ عددی ادمین تلگرام <span class="opt">(اختیاری — فقط همین حساب می‌تواند ربات را تصاحب کند)</span></label>
+    <input id="adminId" class="ltr" type="text" inputmode="numeric" autocomplete="off" placeholder="مثلاً 123456789">
+    <label for="webhookSecret">Webhook Secret <span class="opt">(اختیاری — اگر خالی باشد خودکار ساخته می‌شود)</span></label>
+    <span class="field">
+      <input id="webhookSecret" class="ltr" type="password" autocomplete="off" spellcheck="false" placeholder="A–Z a–z 0–9 _ -">
+      <button type="button" class="ghost" data-toggle="webhookSecret">نمایش</button>
+    </span>
     <div class="row">
-      <button type="button" id="generateSecretBtn" class="ghost">Generate secret</button>
-      <button type="button" id="copySecretBtn" class="ghost">Copy secret</button>
+      <button type="button" id="generateSecretBtn" class="ghost">ساخت Secret</button>
+      <button type="button" id="copySecretBtn" class="ghost">کپی Secret</button>
     </div>
   </section>
 
-  <section class="card" aria-labelledby="deployTitle">
-    <h2 id="deployTitle">3. Deployment configuration</h2>
-    <label>Worker name
-      <input id="workerName" type="text" value="telegram-bot-mcp" autocomplete="off" spellcheck="false">
-    </label>
-    <label>D1 database name
-      <input id="databaseName" type="text" value="telegram-bot-mcp" autocomplete="off" spellcheck="false">
-    </label>
+  <section class="glass" aria-labelledby="deployTitle">
+    <h2 id="deployTitle">۳. تنظیمات دیپلوی</h2>
+    <label for="workerName">نام Worker</label>
+    <input id="workerName" class="ltr" type="text" value="telegram-bot-mcp" autocomplete="off" spellcheck="false">
+    <label for="databaseName">نام دیتابیس D1</label>
+    <input id="databaseName" class="ltr" type="text" value="telegram-bot-mcp" autocomplete="off" spellcheck="false">
     <label class="check">
       <input id="autoUpdate" type="checkbox" checked>
-      <span>Enable automatic updates (checks GitHub Releases every 6 hours;
-      you can change this later in the bot's 🔄 update menu)</span>
+      <span>آپدیت خودکار فعال باشد (هر ۶ ساعت GitHub Releases بررسی می‌شود؛
+      بعداً از منوی 🔄 آپدیت‌های ربات قابل تغییر است)</span>
     </label>
   </section>
 
-  <section class="card" aria-labelledby="installTitle">
-    <h2 id="installTitle">4. Install</h2>
+  <section class="glass" aria-labelledby="installTitle">
+    <h2 id="installTitle">۴. نصب</h2>
     <ol id="progress" class="progress" aria-live="polite"></ol>
+    <div class="term" id="term" hidden>
+      <div class="term-bar" aria-hidden="true"><span></span><span></span><span></span></div>
+      <div class="term-body" id="termLog" aria-live="polite"></div>
+    </div>
     <p id="installError" class="error" role="alert" hidden></p>
     <div class="row">
-      <button type="button" id="installBtn" class="primary">Deploy</button>
-      <button type="button" id="retryBtn" hidden>Retry from failed step</button>
+      <button type="button" id="installBtn" class="btn primary">شروع دیپلوی</button>
+      <button type="button" id="retryBtn" class="btn ghost-btn" hidden>تلاش دوباره از قدم ناموفق</button>
     </div>
+    <p class="hint">توکن‌ها ذخیره نمی‌شوند و فقط برای قدم در حال اجرا به
+      Deployer فرستاده می‌شوند؛ فقط تاریخچهٔ دیپلوی (نام، نشانی و نسخه) در
+      همین مرورگر می‌ماند.</p>
   </section>
 
-  <section class="card" id="doneCard" aria-labelledby="doneTitle" hidden>
-    <h2 id="doneTitle">5. Done 🎉</h2>
+  <section class="glass" id="doneCard" aria-labelledby="doneTitle" hidden>
+    <h2 id="doneTitle">۵. تمام شد 🎉</h2>
     <dl id="doneList"></dl>
-    <p>Next step: open your bot in Telegram and send <code>/start</code> in a
-    private chat to claim admin, then connect your MCP client to the MCP
-    endpoint above (OAuth approval happens in Telegram).</p>
+    <p>قدم بعدی: ربات را در تلگرام باز کنید و در گفت‌وگوی خصوصی
+    <code dir="ltr">/start</code> بفرستید تا ادمین شوید؛ بعد کلاینت MCP را به
+    نشانی MCP بالا وصل کنید (تأیید OAuth در تلگرام انجام می‌شود).</p>
+  </section>
+
+  <section class="glass" aria-labelledby="historyTitle">
+    <div class="history-title">
+      <h2 id="historyTitle">دیپلوی‌های این مرورگر</h2>
+      <button type="button" class="btn ghost sm" id="clearHistoryBtn">پاک‌سازی تاریخچه</button>
+    </div>
+    <div id="historyList"></div>
   </section>
 
   <footer>
-    <p>One deployment = one owner, one Worker, one bot. Updates come only from
-    official GitHub Releases and are SHA-256 verified before deployment.</p>
+    <p class="hint">هر دیپلوی = یک مالک، یک Worker، یک ربات. آپدیت‌ها فقط از
+    GitHub Releases رسمی می‌آیند و قبل از نصب با SHA-256 بررسی می‌شوند.</p>
   </footer>
 </main>
-<script src="config.js?v=3"></script>
-<script src="app.js?v=3"></script>
+<script src="config.js?v=4"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>
