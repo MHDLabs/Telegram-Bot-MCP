@@ -1,22 +1,105 @@
-name: Deploy Worker
+name: Deploy Platform
 
 on:
   push:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      confirm_legacy:
+        description: "Type LEGACY to run the old direct production deploy"
+        required: false
+        default: ""
 
 permissions:
   contents: read
+  pages: write
+  id-token: write
 
 concurrency:
-  group: telegram-bot-mcp-production
+  group: telegram-bot-mcp-platform
   cancel-in-progress: false
 
 jobs:
-  deploy:
-    if: github.ref == 'refs/heads/main'
-    name: Deploy to Cloudflare
+  deploy-deployer:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    name: Deploy Deployer Worker
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout full Git history
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Install pinned Gitleaks scanner
+        uses: gacts/gitleaks@1a456184353648d3c8ccab6453fee4355b53759b # v1
+        with:
+          version: 8.30.0
+          run: false
+          generate-summary: false
+      - name: Scan all fetched Git history for secrets
+        run: gitleaks git --log-opts="--all" --redact=100 --no-banner .
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Audit dependencies
+        run: npm audit --audit-level=high
+      - name: Run checks
+        run: |
+          npm run check
+          npm run compat
+      - name: Deploy Deployer Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler deploy -c deployer/wrangler.jsonc
+      - name: Smoke test Deployer
+        env:
+          DEPLOYER_URL: ${{ vars.DEPLOYER_URL }}
+        run: |
+          set -euo pipefail
+          for attempt in {1..10}; do
+            if curl --fail --silent --show-error "$DEPLOYER_URL/health"; then break; fi
+            if [ "$attempt" = "10" ]; then exit 1; fi
+            sleep 3
+          done
+          echo
+          curl --silent --show-error "$DEPLOYER_URL/api/release" | head -c 500
+          echo
+
+  publish-pages:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: deploy-deployer
+    name: Publish installer to GitHub Pages
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Inject Deployer URL into installer config
+        env:
+          DEPLOYER_URL: ${{ vars.DEPLOYER_URL }}
+        run: |
+          set -euo pipefail
+          test -n "$DEPLOYER_URL"
+          printf 'window.DEPLOYER_URL = "%s";\n' "$DEPLOYER_URL" > site/config.js
+          cat site/config.js
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4
+
+  legacy-production-deploy:
+    if: github.event_name == 'workflow_dispatch' && inputs.confirm_legacy == 'LEGACY' && github.ref == 'refs/heads/main'
+    name: Legacy direct production deploy (manual only)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
