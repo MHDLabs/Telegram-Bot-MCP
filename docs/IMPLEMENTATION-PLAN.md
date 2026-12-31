@@ -24,7 +24,7 @@ No new D1 migration or data deletion is included. Migrations 0007, 0010 and 0011
 
 ## Automated validation
 
-Candidate commit 0984457920649ff8600faf4cc285bfe61f293dc5 passed GitHub Actions run 52941010672 on 31 December 2026: 180 unit tests, 33 compatibility checks, Gitleaks with no findings and npm audit with no high-severity findings. This automated evidence does not prove live Telegram, third-party client or production D1 behavior. The final docs-and-deletion commit must also pass CI before PR review.
+The final documentation-and-deletion candidate commit 9d598f9547daed892bdcd15cc625f88b1759172b passed GitHub Actions run 52942309571 on 31 December 2026: 165 unit tests, 33 compatibility checks, Gitleaks with no findings and npm audit with no high-severity findings. The preceding source-only candidate commit 0984457920649ff8600faf4cc285bfe61f293dc5 passed run 52941010672 with 180 unit tests before the backup/restore test suite was removed. This automated evidence does not prove live Telegram, third-party client or production D1 behavior.
 
 ## Remaining acceptance work
 

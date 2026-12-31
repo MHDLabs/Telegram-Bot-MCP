@@ -48,7 +48,7 @@ The published v2.0.0 release established the OAuth-protected single-owner archit
 
 ## Current automated evidence
 
-GitHub Actions run 52941010672 passed on commit 0984457920649ff8600faf4cc285bfe61f293dc5 on 31 December 2026: 180 unit tests, 33 Worker/MCP compatibility checks, Gitleaks with no findings and npm audit at the high severity threshold. The initial run found newly disclosed ws advisories; the candidate pinned patched ws 8.23.4 and the subsequent audit passed. This is automated CI evidence, not an independent security audit.
+GitHub Actions run 52942309571 passed on final candidate commit 9d598f9547daed892bdcd15cc625f88b1759172b on 31 December 2026: 165 unit tests, 33 Worker/MCP compatibility checks, Gitleaks with no findings and npm audit at the high severity threshold. The prior commit 0984457920649ff8600faf4cc285bfe61f293dc5 passed 180 tests before removal of the backup/restore test suite. The initial run found newly disclosed ws advisories; the candidate pinned patched ws 8.23.4 and the subsequent audit passed. This is automated CI evidence, not an independent security audit.
 
 ## Remaining assurance requirements
 

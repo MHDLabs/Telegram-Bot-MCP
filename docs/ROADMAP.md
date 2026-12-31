@@ -30,7 +30,7 @@
 
 ## Verification boundaries
 
-The 31 December 2026 CI run 52941010672 passed on commit 0984457920649ff8600faf4cc285bfe61f293dc5: 180 unit tests, 33 compatibility checks, Gitleaks with no findings and npm audit with no high-severity findings. These tests use fixtures, SQLite-backed D1 and Telegram stubs. They do not prove live Telegram integration, real D1 behavior, production deployment or an independent security audit.
+The final candidate CI run 52942309571 passed on commit 9d598f9547daed892bdcd15cc625f88b1759172b on 31 December 2026: 165 unit tests, 33 compatibility checks, Gitleaks with no findings and npm audit with no high-severity findings. The preceding pre-cleanup commit 0984457920649ff8600faf4cc285bfe61f293dc5 passed 180 tests before the approved recovery test suite was removed. These tests use fixtures, SQLite-backed D1 and Telegram stubs. They do not prove live Telegram integration, real D1 behavior, production deployment or an independent security audit.
 
 main is currently unprotected. A merge to main triggers the production deployment workflow. Merge/deployment and release publication are separate approval gates and must not be inferred from branch-level CI success.
 

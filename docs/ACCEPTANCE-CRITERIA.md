@@ -19,8 +19,8 @@
 
 ## Automated verification
 
-- [x] Node.js 24 CI run 52941010672 passed on candidate commit 0984457920649ff8600faf4cc285bfe61f293dc5.
-- [x] 180 unit tests passed and 33 Worker/MCP compatibility checks passed.
+- [x] Final Node.js 24 CI run 52942309571 passed on candidate commit 9d598f9547daed892bdcd15cc625f88b1759172b.
+- [x] 165 unit tests passed and 33 Worker/MCP compatibility checks passed. The earlier pre-cleanup commit passed 180 tests before the approved recovery-tool test suite was removed.
 - [x] Gitleaks 8.30.0 reported no findings on the fetched Git history.
 - [x] npm audit --audit-level=high passed after pinning patched ws 8.23.4.
 - [x] The compatibility test confirmed tools/list returns 40 tools.

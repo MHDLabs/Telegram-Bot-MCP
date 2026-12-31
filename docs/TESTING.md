@@ -30,16 +30,16 @@ The production workflow checks selected routes including health, OAuth discovery
 
 ## Current candidate CI evidence
 
-GitHub Actions Push CI run [52941010672](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52941010672) passed on branch release/v2.2.0 at commit 0984457920649ff8600faf4cc285bfe61f293dc5 on 31 December 2026.
+The pre-cleanup code commit 0984457920649ff8600faf4cc285bfe61f293dc5 passed GitHub Actions run 52941010672 with 180 unit tests. After removal of the backup/restore test suite, the final documentation-and-deletion candidate commit 9d598f9547daed892bdcd15cc625f88b1759172b passed [Push CI run 52942309571](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52942309571) on 31 December 2026.
 
 - Node.js 24 / unit + compatibility job: success.
 - Gitleaks 8.30.0 scanned the fetched Git history and reported no leaks.
 - npm audit --audit-level=high passed after pinning patched ws 8.23.4.
-- Unit tests: 180 passed, 0 failed.
+- Unit tests on the final candidate: 165 passed, 0 failed. (The earlier pre-cleanup commit passed 180.)
 - Worker/MCP compatibility: 33 passed, 0 failed.
 - The compatibility log confirms tools/list returns 40 tools.
 
-The immediately preceding candidate commit ae319a64329c376cd5fc84aee75abedb5c5991e7 failed before tests ran because npm audit found high-severity advisories in ws 8.23.1. The dependency override corrected the issue; the succeeding run above is the verified result.
+The initial candidate commit ae319a64329c376cd5fc84aee75abedb5c5991e7 failed before tests ran because npm audit found high-severity advisories in ws 8.23.1. The dependency override corrected the issue; both the pre-cleanup and final candidate runs passed audit. The final run also includes the approved recovery-tool and test removals.
 
 These tests use fixtures, a SQLite-backed D1 adapter and Telegram/network stubs. No live Telegram API operation, third-party MCP client session, real Cloudflare D1 mutation, production deployment or production smoke test was performed by this branch CI.
 

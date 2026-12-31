@@ -209,3 +209,18 @@ Push CI run [52941010672](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/ru
 - npm audit --audit-level=high passed after the patched ws override.
 
 The tests use fixtures, a SQLite-backed D1 adapter and Telegram/network stubs. This run does not prove live Telegram behavior, third-party OAuth interoperability, real Cloudflare D1 state, production deployment or an independent security audit. The later documentation/deletion commit must receive its own passing CI result before PR creation.
+
+## Final v2.2.0 candidate CI after documentation and approved cleanup — 31 December 2026
+
+Final branch head at the time of this verification: `release/v2.2.0`, commit `9d598f9547daed892bdcd15cc625f88b1759172b`.
+
+- [GitHub Actions Push CI run 52942309571](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52942309571) completed successfully.
+- Gitleaks 8.30.0 scanned the fetched Git history and reported no leaks.
+- `npm audit --audit-level=high` passed.
+- Unit tests: 165 passed, 0 failed.
+- Worker/MCP compatibility: 33 passed, 0 failed.
+- Compatibility output confirmed `tools/list` returns 40 tools.
+
+The preceding candidate commit `0984457920649ff8600faf4cc285bfe61f293dc5` passed run `52941010672` with 180 unit tests before the approved D1 recovery CLI and its 15-test suite were removed. The final 165-test count is after that removal.
+
+The final CI run uses the repository test harness, SQLite-backed D1 and stubbed Telegram/network calls. It does not prove live Telegram behavior, third-party MCP client interoperability, real Cloudflare D1 state, production deployment, production smoke behavior or an independent security audit. No production database, Worker or live Telegram chat was changed by this branch work.

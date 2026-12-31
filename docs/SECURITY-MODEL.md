@@ -63,7 +63,7 @@ The first private account to send /start during initial bootstrap becomes the ad
 
 ## Current assurance and remaining work
 
-GitHub Actions run 52941010672 passed on 31 December 2026 on candidate commit 0984457920649ff8600faf4cc285bfe61f293dc5: 180 unit tests, 33 Worker/MCP compatibility checks, Gitleaks 8.30.0 with no findings and npm audit at the high severity threshold. The audit initially identified advisories affecting locked ws 8.23.1; the candidate pins patched ws 8.23.4 and the subsequent audit passed. This is automated verification, not an independent security audit or live integration test.
+GitHub Actions run 52942309571 passed on 31 December 2026 on final candidate commit 9d598f9547daed892bdcd15cc625f88b1759172b: 165 unit tests, 33 Worker/MCP compatibility checks, Gitleaks 8.30.0 with no findings and npm audit at the high severity threshold. The preceding pre-cleanup source commit 0984457920649ff8600faf4cc285bfe61f293dc5 passed 180 tests before the backup/restore test suite was removed. The audit initially identified advisories affecting locked ws 8.23.1; the candidate pins patched ws 8.23.4 and the subsequent audit passed. This is automated verification, not an independent security audit or live integration test.
 
 The following remain separate:
 - Live exercise of the 40-tool candidate through a supported third-party MCP client and Telegram bot.
