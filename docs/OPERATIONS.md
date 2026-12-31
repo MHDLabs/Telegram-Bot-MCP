@@ -32,7 +32,7 @@ The installer accepts a Cloudflare API Token and Telegram Bot Token, detects the
 5. `secrets` — write Telegram and Cloudflare secrets to the user Worker.
 6. `cron` — configure the project's three Cron Triggers.
 7. `webhook` — register and verify the Telegram webhook.
-8. `verify` — check Worker `/health` and the registered Telegram webhook URL.
+8. `verify` — check Worker `/health` and the Telegram webhook URL. In the unreleased fix branch, it also calls `/internal/verify-installation` to apply and inspect the real D1 migration registry; this requires the matching new Worker release.
 
 Each step is a real request to the stateless Deployer. Failed steps are reported and can be retried; earlier successful steps are not rolled back automatically. See [Self-Service](SELF-SERVICE.md) for the API contract and recovery behavior.
 

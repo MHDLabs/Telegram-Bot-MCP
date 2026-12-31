@@ -6,6 +6,8 @@ The central Deployer is a stateless Cloudflare Worker behind the GitHub Pages in
 - **Deployer:** https://telegram-bot-mcp-deployer.mhdlab.workers.dev/
 - **Latest stable Worker release:** v2.3.1 (40 MCP tools, D1 schema 12)
 
+> **Branch status:** The safety/verification behavior described below is implemented on `fix/deployer-d1-cron-verify-20261231`, CI-tested, but not yet deployed. The currently live Deployer still runs the previous implementation. The updated Deployer requires a Worker release containing `/internal/verify-installation`; publish that Worker bundle before deploying this Deployer update.
+
 ## Endpoints
 
 - `GET /health` — `{ ok, service, version }`.

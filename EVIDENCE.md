@@ -4,7 +4,8 @@
 
 These changes are on the unmerged branch `fix/deployer-d1-cron-verify-20261231`, commit `3ccf2c4fdc6bfcb410a966c1758b65898ee7872b`. They are not part of the published v2.3.1 release and have not been deployed or live-tested.
 
-- [GitHub Actions CI run 52999220940](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52999220940) passed.
+- [GitHub Actions CI run 52999220940](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/52999220940) passed for the code-bearing fix commit.
+- [Documentation-sync CI run 53000379038](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/53000379038) passed for final branch HEAD `5b6728c8685a58e2dcff7c71ab0b0a27c56125de`, including the updated docs.
 - Unit suite: **208 passed, 0 failed**.
 - Worker/MCP compatibility: **33 passed, 0 failed**.
 - Gitleaks reported no leaks.
