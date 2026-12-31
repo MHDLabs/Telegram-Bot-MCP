@@ -339,10 +339,12 @@ test("Telegram Update Center shows versions and toggles auto-update", async () =
   env.__telegramFetch = telegramStub(calls);
   env.__updateFetch = async (url, init = {}) => {
     assert.match(String(url), /github\.com\/MHDLabs\/Telegram-Bot-MCP\/releases\/latest$/u);
-    assert.equal(init.redirect, "manual");
-    return new Response(null, { status: 302, headers: {
-      location: "https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v2.4.0",
-    } });
+    assert.notEqual(init.redirect, "manual");
+    const response = new Response("ok", { status: 200 });
+    Object.defineProperty(response, "url", {
+      value: "https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v2.4.0",
+    });
+    return response;
   };
   await sendUpdate(env, {
     update_id: 50,

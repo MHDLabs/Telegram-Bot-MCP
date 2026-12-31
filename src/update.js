@@ -198,20 +198,40 @@ export async function fetchLatestRelease(env = {}, fetchFn = fetch) {
     // from Cloudflare's shared egress IPs hit GitHub's rate limit
     // (HTTP 403). releases/latest redirects to the latest stable tag;
     // asset URLs are constructed and verified by SHA-256 at download.
-    let response;
-    try {
-      response = await fetchFn(
-        GITHUB_WEB + "/" + RELEASE_REPO + "/releases/latest",
-        { redirect: "manual", headers: { "user-agent": USER_AGENT },
-          signal: AbortSignal.timeout(20000) });
-    } catch {
-      throw updateError("network",
-        "GitHub release lookup failed (network error).");
+    // Follow redirects (default fetch): final response.url is the tag
+    // page; a 3xx Location header is a fallback. Retry once on network
+    // error and include the sanitized cause for diagnosability. Never
+    // use "fetch_redirect_error" compat flag: it breaks this in Workers.
+    let response = null;
+    let lastError = null;
+    for (let attempt = 0; attempt < 2 && !response; attempt += 1) {
+      try {
+        response = await fetchFn(
+          GITHUB_WEB + "/" + RELEASE_REPO + "/releases/latest",
+          { headers: { "user-agent": USER_AGENT },
+            signal: AbortSignal.timeout(20000) });
+      } catch (error) {
+        lastError = error;
+      }
     }
-    const location = response.headers.get("location") ?? "";
-    const match = /\/releases\/tag\/(v\d+\.\d+\.\d+)$/u
-      .exec(new URL(location || "https://invalid.example/", GITHUB_WEB).pathname);
-    if (response.status < 300 || response.status >= 400 || !match) {
+    if (!response) {
+      const cause = ((lastError?.name ?? "Error") + ": " +
+        (lastError?.message ?? "unknown")).slice(0, 200);
+      throw updateError("network",
+        "GitHub release lookup failed (network error: " + cause + ").");
+    }
+    const tagFrom = (value) => {
+      if (!value) return null;
+      try {
+        return /\/releases\/tag\/(v\d+\.\d+\.\d+)$/u
+          .exec(new URL(value, GITHUB_WEB).pathname);
+      } catch { return null; }
+    };
+    const match = tagFrom(response.url) ??
+      (response.status >= 300 && response.status < 400
+        ? tagFrom(response.headers.get("location"))
+        : null);
+    if (!match) {
       throw updateError("release_lookup",
         "GitHub release lookup failed (HTTP " + response.status + ").");
     }
@@ -409,8 +429,11 @@ export async function deployWorkerVersion(env, {
   const metadata = {
     main_module: "worker.js",
     compatibility_date: manifest?.compatibility_date ?? "2026-12-08",
-    compatibility_flags: manifest?.compatibility_flags ??
-      ["nodejs_compat", "global_fetch_strictly_public", "fetch_redirect_error"],
+    // Strip fetch_redirect_error even if an older manifest carries it:
+    // it breaks redirect-following fetches (release lookup/downloads).
+    compatibility_flags: (manifest?.compatibility_flags ??
+      ["nodejs_compat", "global_fetch_strictly_public"])
+      .filter((flag) => flag !== "fetch_redirect_error"),
     bindings,
   };
   const form = new FormData();

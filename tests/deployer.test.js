@@ -5,6 +5,13 @@ import { handleRequest, validateConfig } from "../deployer/src/index.js";
 
 const BUNDLE = new TextEncoder().encode("export default { fetch() {} };\n");
 const SHA = createHash("sha256").update(BUNDLE).digest("hex");
+
+function finalUrlResponse(url, body = "ok", status = 200) {
+  const response = new Response(body, { status });
+  Object.defineProperty(response, "url", { value: url });
+  return response;
+}
+
 const CONFIG = {
   cloudflareApiToken: "cf-secret-token-value",
   cloudflareAccountId: "b".repeat(32),
@@ -27,9 +34,9 @@ function mockFetch(calls, { existing = false, sha = SHA, manifest404 = false, ba
     const cf = (result, status = 200) => json({ success: status < 400, result }, status);
     if (u.endsWith("/releases/latest")) {
       if (badRedirect) return new Response("nope", { status: 403 });
-      return new Response(null, { status: 302, headers: {
-        location: "https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v2.3.0",
-      } });
+      // Redirects are followed: final response.url is the tag page.
+      return finalUrlResponse(
+        "https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v2.3.0");
     }
     if (u.endsWith("/worker.js.sha256")) {
       return new Response(sha + "  worker.js\n", { status: 200 });
@@ -119,7 +126,8 @@ test("health, release and CORS preflight", async () => {
   assert.equal(body.manifest.schema_version, 12);
   assert.ok(!calls.some((c) => new URL(c.url).hostname === "api.github.com"));
   const latest = calls.find((c) => c.url.endsWith("/releases/latest"));
-  assert.equal(latest.init.redirect, "manual");
+  assert.notEqual(latest.init.redirect, "manual");
+  assert.notEqual(latest.init.redirect, "error");
 });
 
 test("release discovery: manifest 404 falls back to checksum; bad redirect errors", async () => {
@@ -136,6 +144,33 @@ test("release discovery: manifest 404 falls back to checksum; bad redirect error
     mockFetch([], { badRedirect: true }));
   assert.equal(bad.status, 502);
   assert.match((await bad.json()).error.message, /release lookup failed \(HTTP 403\)/u);
+
+  // One retry on network error, then success.
+  let attempts = 0;
+  const inner = mockFetch([]);
+  const flaky = async (url, init) => {
+    if (String(url).endsWith("/releases/latest") && attempts++ === 0) {
+      throw new TypeError("fetch failed");
+    }
+    return inner(url, init);
+  };
+  const retried = await handleRequest(
+    new Request("https://deployer.example/api/release"), {}, flaky);
+  assert.equal((await retried.json()).version, "2.3.0");
+  assert.equal(attempts, 2);
+
+  // Persistent network failure reports the sanitized cause.
+  const down = async (url, init) => {
+    if (String(url).endsWith("/releases/latest")) {
+      throw new TypeError("fetch failed");
+    }
+    return inner(url, init);
+  };
+  const failed = await handleRequest(
+    new Request("https://deployer.example/api/release"), {}, down);
+  assert.equal(failed.status, 502);
+  assert.match((await failed.json()).error.message,
+    /network error: TypeError: fetch failed/u);
 });
 
 test("validation rejects bad config without echoing secrets", async () => {

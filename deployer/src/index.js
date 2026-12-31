@@ -23,8 +23,11 @@ const TELEGRAM_API = "https://api.telegram.org";
 const USER_AGENT = "telegram-bot-mcp-deployer";
 export const CRONS = ["*/15 * * * *", "17 3 * * *", "23 */6 * * *"];
 const COMPATIBILITY_DATE = "2026-12-08";
+// NOTE: never add "fetch_redirect_error": it makes redirect handling
+// throw in Workers, breaking release discovery and asset downloads
+// (github.com redirects to the tag page / release-assets host).
 const COMPATIBILITY_FLAGS = [
-  "nodejs_compat", "global_fetch_strictly_public", "fetch_redirect_error",
+  "nodejs_compat", "global_fetch_strictly_public",
 ];
 // Mirror of src/telegram-update-types.js SUPPORTED_TYPES (the Deployer is
 // a separate Worker bundle and cannot import the application source).
@@ -175,20 +178,41 @@ async function fetchLatestRelease(ctx) {
   // calls from Cloudflare's shared egress IPs hit GitHub's rate limit
   // (HTTP 403). github.com/.../releases/latest redirects to the latest
   // stable tag page; asset URLs are then constructed deterministically.
-  let response;
-  try {
-    response = await ctx.fetchFn(
-      GITHUB_WEB + "/" + RELEASE_REPO + "/releases/latest",
-      { redirect: "manual", headers: { "user-agent": USER_AGENT },
-        signal: AbortSignal.timeout(20000) });
-  } catch {
-    throw new StepError("release_lookup",
-      "Latest stable GitHub release lookup failed (network error).", 502);
+  // Follow redirects (default fetch): the final response.url is the tag
+  // page. A 3xx Location header is accepted as a fallback. Retry once on
+  // network error; the sanitized cause is included for diagnosability.
+  let response = null;
+  let lastError = null;
+  for (let attempt = 0; attempt < 2 && !response; attempt += 1) {
+    try {
+      response = await ctx.fetchFn(
+        GITHUB_WEB + "/" + RELEASE_REPO + "/releases/latest",
+        { headers: { "user-agent": USER_AGENT },
+          signal: AbortSignal.timeout(20000) });
+    } catch (error) {
+      lastError = error;
+    }
   }
-  const location = response.headers.get("location") ?? "";
-  const match = /\/releases\/tag\/(v\d+\.\d+\.\d+)$/u
-    .exec(new URL(location || "https://invalid.example/", GITHUB_WEB).pathname);
-  if (response.status < 300 || response.status >= 400 || !match) {
+  if (!response) {
+    const cause = sanitize(
+      (lastError?.name ?? "Error") + ": " + (lastError?.message ?? "unknown"),
+      ctx.secrets);
+    throw new StepError("release_lookup",
+      "Latest stable GitHub release lookup failed (network error: " +
+      cause + ").", 502);
+  }
+  const tagFrom = (value) => {
+    if (!value) return null;
+    try {
+      return /\/releases\/tag\/(v\d+\.\d+\.\d+)$/u
+        .exec(new URL(value, GITHUB_WEB).pathname);
+    } catch { return null; }
+  };
+  const match = tagFrom(response.url) ??
+    (response.status >= 300 && response.status < 400
+      ? tagFrom(response.headers.get("location"))
+      : null);
+  if (!match) {
     throw new StepError("release_lookup",
       "Latest stable GitHub release lookup failed (HTTP " +
       response.status + ").", 502, response.status);
@@ -437,7 +461,8 @@ async function stepDeploy(ctx) {
   const metadata = {
     main_module: "worker.js",
     compatibility_date: release.manifest?.compatibility_date ?? COMPATIBILITY_DATE,
-    compatibility_flags: release.manifest?.compatibility_flags ?? COMPATIBILITY_FLAGS,
+    compatibility_flags: (release.manifest?.compatibility_flags ??
+      COMPATIBILITY_FLAGS).filter((flag) => flag !== "fetch_redirect_error"),
     bindings,
   };
   const form = new FormData();

@@ -5,6 +5,9 @@ import fs from "node:fs";
 const config = JSON.parse(
   fs.readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8"),
 );
+const deployerConfig = JSON.parse(
+  fs.readFileSync(new URL("../deployer/wrangler.jsonc", import.meta.url), "utf8"),
+);
 
 test("Cloudflare Workers enables Node.js compatibility required by Agents SDK", () => {
   assert.ok(
@@ -16,6 +19,13 @@ test("Cloudflare Workers enables Node.js compatibility required by Agents SDK", 
     config.compatibility_date >= "2024-09-23",
     "nodejs_compat v2 requires a compatibility date on or after 2024-09-23",
   );
+});
+
+test("fetch_redirect_error is absent: it breaks release lookup/downloads", () => {
+  // The flag makes redirect handling throw in Workers; github.com
+  // release discovery and asset downloads must follow redirects.
+  assert.ok(!config.compatibility_flags.includes("fetch_redirect_error"));
+  assert.ok(!deployerConfig.compatibility_flags.includes("fetch_redirect_error"));
 });
 
 test("Worker source maps are uploaded for runtime exception diagnostics", () => {

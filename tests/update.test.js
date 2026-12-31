@@ -38,6 +38,13 @@ function manifestPayload(version = "2.4.0", sha = SHA) {
   };
 }
 
+
+function finalUrlResponse(url, body = "ok", status = 200) {
+  const response = new Response(body, { status });
+  Object.defineProperty(response, "url", { value: url });
+  return response;
+}
+
 // Mock GitHub + Cloudflare. Records every call for payload assertions.
 function mockFetch(calls, { version = "2.4.0", sha = SHA, manifest404 = false, badRedirect = false } = {}) {
   return async (url, init = {}) => {
@@ -48,9 +55,8 @@ function mockFetch(calls, { version = "2.4.0", sha = SHA, manifest404 = false, b
     });
     if (u.endsWith("/releases/latest")) {
       if (badRedirect) return new Response("nope", { status: 403 });
-      return new Response(null, { status: 302, headers: {
-        location: "https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v" + version,
-      } });
+      return finalUrlResponse(
+        "https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v" + version);
     }
     if (new URL(u).hostname === "api.github.com") return json([releasePayload(version)]);
     if (u.endsWith("/manifest.json")) {
@@ -114,7 +120,8 @@ test("fetchLatestRelease uses releases/latest redirect, never the GitHub API", a
   assert.equal(release.version, "2.4.0");
   assert.equal(release.tag, "v2.4.0");
   assert.match(calls[0].init.headers["user-agent"], /telegram-bot-mcp/u);
-  assert.equal(calls[0].init.redirect, "manual");
+  assert.notEqual(calls[0].init.redirect, "manual");
+  assert.notEqual(calls[0].init.redirect, "error");
   assert.ok(!calls.some((c) => new URL(c.url).hostname === "api.github.com"));
   assert.equal(release.assets.worker.browser_download_url,
     "https://github.com/MHDLabs/Telegram-Bot-MCP/releases/download/v2.4.0/worker.js");
@@ -122,6 +129,21 @@ test("fetchLatestRelease uses releases/latest redirect, never the GitHub API", a
   await assert.rejects(
     fetchLatestRelease({}, mockFetch([], { badRedirect: true })),
     /release lookup failed \(HTTP 403\)/u);
+
+  // Retry once on network error; persistent failure includes the cause.
+  let attempts = 0;
+  const inner = mockFetch([]);
+  const flaky = async (url, init) => {
+    if (String(url).endsWith("/releases/latest") && attempts++ === 0) {
+      throw new TypeError("fetch failed");
+    }
+    return inner(url, init);
+  };
+  assert.equal((await fetchLatestRelease({}, flaky)).version, "2.4.0");
+  assert.equal(attempts, 2);
+  await assert.rejects(
+    fetchLatestRelease({}, async () => { throw new TypeError("fetch failed"); }),
+    /network error: TypeError: fetch failed/u);
 
   // Prerelease opt-in still uses the API list and validates assets.
   const bare = async () => new Response(JSON.stringify(
