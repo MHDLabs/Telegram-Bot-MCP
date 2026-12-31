@@ -1,0 +1,235 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { handleRequest, validateConfig } from "../deployer/src/index.js";
+
+const BUNDLE = new TextEncoder().encode("export default { fetch() {} };\n");
+const SHA = createHash("sha256").update(BUNDLE).digest("hex");
+const CONFIG = {
+  cloudflareApiToken: "cf-secret-token-value",
+  cloudflareAccountId: "b".repeat(32),
+  telegramBotToken: "123456789:" + "A".repeat(35),
+  adminId: "424242",
+  webhookSecret: "webhook_secret-123",
+  workerName: "telegram-bot-mcp",
+  databaseName: "telegram-bot-mcp",
+  autoUpdate: true,
+};
+
+function mockFetch(calls, { existing = false, sha = SHA } = {}) {
+  return async (url, init = {}) => {
+    const u = String(url);
+    const method = init.method ?? "GET";
+    calls.push({ url: u, method, init });
+    const json = (body, status = 200) => new Response(JSON.stringify(body), {
+      status, headers: { "content-type": "application/json" },
+    });
+    const cf = (result, status = 200) => json({ success: status < 400, result }, status);
+    if (new URL(u).hostname === "api.github.com") {
+      return json({
+        tag_name: "v2.3.0", draft: false, prerelease: false,
+        html_url: "https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v2.3.0",
+        assets: [
+          { name: "worker.js", browser_download_url: "https://dl.example/worker.js" },
+          { name: "manifest.json", browser_download_url: "https://dl.example/manifest.json" },
+        ],
+      });
+    }
+    if (u.endsWith("/manifest.json")) {
+      return json({
+        name: "telegram-bot-mcp", version: "2.3.0", tag: "v2.3.0",
+        schema_version: 12, compatibility_date: "2026-12-08",
+        compatibility_flags: ["nodejs_compat"],
+        crons: ["*/15 * * * *", "17 3 * * *", "23 */6 * * *"],
+        worker: { file: "worker.js", sha256: sha, size: BUNDLE.byteLength },
+      });
+    }
+    if (u.endsWith("/worker.js")) return new Response(BUNDLE, { status: 200 });
+    if (new URL(u).hostname === "api.telegram.org") {
+      const tgMethod = u.split("/").pop();
+      if (tgMethod === "getMe") {
+        return json({ ok: true, result: { id: 123456789, username: "mcp_bot" } });
+      }
+      if (tgMethod === "setWebhook") return json({ ok: true, result: true });
+      if (tgMethod === "getWebhookInfo") {
+        return json({ ok: true, result: {
+          url: "https://telegram-bot-mcp.example.workers.dev/webhook/telegram",
+          pending_update_count: 0,
+        } });
+      }
+    }
+    if (u.endsWith("/health")) {
+      return json({ ok: true, service: "telegram-bot-mcp",
+        version: "2.3.0", app_version: "2.3.0", schema: 12 });
+    }
+    // Cloudflare
+    if (/\/accounts\/b{32}$/u.test(u)) return cf({ id: "b".repeat(32), name: "Owner" });
+    if (u.includes("/d1/database?")) {
+      return cf(existing ? [{ uuid: "existing-db", name: "telegram-bot-mcp" }] : []);
+    }
+    if (u.endsWith("/d1/database") && method === "POST") {
+      return cf({ uuid: "new-db", name: "telegram-bot-mcp" });
+    }
+    if (u.endsWith("/settings")) {
+      if (!existing) {
+        return json({ success: false, errors: [{ message: "not found" }] }, 404);
+      }
+      return cf({ bindings: [
+        { type: "d1", name: "DB", id: "existing-db" },
+        { type: "secret_text", name: "TELEGRAM_BOT_TOKEN" },
+        { type: "plain_text", name: "APP_VERSION", text: "2.1.0" },
+      ] });
+    }
+    if (u.endsWith("/versions")) return cf({ id: "version-1" });
+    if (u.endsWith("/deployments")) return cf({ id: "deployment-1" });
+    if (u.endsWith("/subdomain") && method === "POST") return cf({ enabled: true });
+    if (u.endsWith("/workers/subdomain")) return cf({ subdomain: "example" });
+    if (u.endsWith("/secrets")) return cf({ name: JSON.parse(init.body).name });
+    if (u.endsWith("/schedules")) return cf([]);
+    return json({ success: false, errors: [{ message: "unexpected " + u }] }, 404);
+  };
+}
+
+async function step(fetchFn, stepName, { mode = "install", config = CONFIG, state = {} } = {}) {
+  const response = await handleRequest(new Request("https://deployer.example/api/step", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ step: stepName, mode, config, state }),
+  }), {}, fetchFn);
+  return { status: response.status, body: await response.json() };
+}
+
+test("health, release and CORS preflight", async () => {
+  const calls = [];
+  const fetchFn = mockFetch(calls);
+  const health = await handleRequest(
+    new Request("https://deployer.example/health"), {}, fetchFn);
+  assert.equal((await health.json()).service, "telegram-bot-mcp-deployer");
+  assert.equal(health.headers.get("access-control-allow-origin"), "*");
+
+  const preflight = await handleRequest(new Request("https://deployer.example/api/step", {
+    method: "OPTIONS",
+  }), {}, fetchFn);
+  assert.equal(preflight.status, 204);
+
+  const release = await handleRequest(
+    new Request("https://deployer.example/api/release"), {}, fetchFn);
+  const body = await release.json();
+  assert.equal(body.version, "2.3.0");
+  assert.equal(body.manifest.schema_version, 12);
+});
+
+test("validation rejects bad config without echoing secrets", async () => {
+  assert.ok(validateConfig({ ...CONFIG, workerName: "Bad_Name" }, "install").length);
+  assert.ok(validateConfig({ ...CONFIG, cloudflareAccountId: "xyz" }, "install").length);
+  assert.equal(validateConfig(CONFIG, "install").length, 0);
+  assert.equal(validateConfig(
+    { ...CONFIG, telegramBotToken: "", webhookSecret: "" }, "adopt").length, 0);
+
+  const { status, body } = await step(mockFetch([]), "validate", {
+    config: { ...CONFIG, workerName: "Bad_Name" },
+  });
+  assert.equal(status, 400);
+  assert.equal(body.ok, false);
+  assert.ok(!JSON.stringify(body).includes(CONFIG.cloudflareApiToken));
+  assert.ok(!JSON.stringify(body).includes(CONFIG.telegramBotToken));
+
+  const unknown = await step(mockFetch([]), "explode");
+  assert.equal(unknown.status, 400);
+  assert.equal(unknown.body.error.code, "unknown_step");
+});
+
+test("full install step sequence with mocked upstreams", async () => {
+  const calls = [];
+  const fetchFn = mockFetch(calls);
+  let state = {};
+  const results = {};
+  for (const stepName of ["validate", "database", "release", "deploy",
+    "secrets", "cron", "webhook", "verify"]) {
+    const { status, body } = await step(fetchFn, stepName, { state });
+    assert.equal(body.ok, true, stepName + ": " + JSON.stringify(body));
+    assert.equal(status, 200);
+    state = body.state;
+    results[stepName] = body.result;
+    assert.ok(!JSON.stringify(body).includes(CONFIG.cloudflareApiToken), stepName);
+    assert.ok(!JSON.stringify(body).includes(CONFIG.telegramBotToken), stepName);
+    assert.ok(!JSON.stringify(body).includes(CONFIG.webhookSecret), stepName);
+  }
+  assert.equal(results.validate.bot.username, "mcp_bot");
+  assert.equal(results.database.databaseId, "new-db");
+  assert.equal(results.database.reused, false);
+  assert.equal(results.deploy.workerUrl,
+    "https://telegram-bot-mcp.example.workers.dev");
+  assert.deepEqual(results.secrets.secretsSet, [
+    "TELEGRAM_BOT_TOKEN", "TELEGRAM_WEBHOOK_SECRET",
+    "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID",
+  ]);
+  assert.deepEqual(results.cron.crons,
+    ["*/15 * * * *", "17 3 * * *", "23 */6 * * *"]);
+  assert.equal(results.verify.health.appVersion, "2.3.0");
+  assert.equal(results.verify.webhook.matches, true);
+
+  const versionCall = calls.find((c) => c.url.endsWith("/versions"));
+  const metadata = JSON.parse(await versionCall.init.body.get("metadata").text());
+  const byName = Object.fromEntries(metadata.bindings.map((b) => [b.name, b]));
+  assert.deepEqual(byName.DB, { type: "d1", name: "DB", id: "new-db" });
+  assert.equal(byName.APP_VERSION.text, "2.3.0");
+  assert.equal(byName.AUTO_UPDATE.text, "1");
+  assert.equal(byName.TELEGRAM_ADMIN_ID.text, "424242");
+
+  const schedules = calls.find((c) => c.url.endsWith("/schedules"));
+  assert.deepEqual(JSON.parse(schedules.init.body), [
+    { cron: "*/15 * * * *" }, { cron: "17 3 * * *" }, { cron: "23 */6 * * *" },
+  ]);
+  const setWebhook = calls.find((c) => c.url.endsWith("/setWebhook"));
+  const webhookBody = JSON.parse(setWebhook.init.body);
+  assert.equal(webhookBody.url,
+    "https://telegram-bot-mcp.example.workers.dev/webhook/telegram");
+  assert.ok(webhookBody.allowed_updates.includes("callback_query"));
+  assert.ok(!webhookBody.allowed_updates.includes("pre_checkout_query"));
+});
+
+test("adopt preserves existing Worker/D1, creates nothing, secrets only when provided", async () => {
+  const calls = [];
+  const fetchFn = mockFetch(calls, { existing: true });
+  const adoptConfig = { ...CONFIG, telegramBotToken: "", webhookSecret: "" };
+  let state = {};
+  for (const stepName of ["validate", "database", "release", "deploy",
+    "secrets", "cron", "webhook", "verify"]) {
+    const { body } = await step(fetchFn, stepName,
+      { mode: "adopt", config: adoptConfig, state });
+    assert.equal(body.ok, true, stepName + ": " + JSON.stringify(body));
+    state = body.state;
+    if (stepName === "database") {
+      assert.equal(body.result.databaseId, "existing-db");
+      assert.equal(body.result.adopted, true);
+    }
+    if (stepName === "secrets") {
+      assert.deepEqual(body.result.secretsSet,
+        ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"]);
+    }
+    if (stepName === "webhook") assert.equal(body.result.skipped, true);
+  }
+  assert.equal(calls.some((c) =>
+    c.method === "POST" && c.url.endsWith("/d1/database")), false);
+  assert.equal(calls.some((c) => c.method === "DELETE"), false);
+  const versionCall = calls.find((c) => c.url.endsWith("/versions"));
+  const metadata = JSON.parse(await versionCall.init.body.get("metadata").text());
+  const byName = Object.fromEntries(metadata.bindings.map((b) => [b.name, b]));
+  assert.deepEqual(byName.DB, { type: "d1", name: "DB", id: "existing-db" });
+  assert.deepEqual(byName.TELEGRAM_BOT_TOKEN,
+    { type: "inherit", name: "TELEGRAM_BOT_TOKEN" });
+  assert.equal(byName.APP_VERSION.text, "2.3.0");
+});
+
+test("adopt of a missing Worker and checksum mismatch fail cleanly", async () => {
+  const missing = await step(mockFetch([]), "validate", { mode: "adopt" });
+  assert.equal(missing.body.ok, false);
+  assert.equal(missing.body.error.code, "adopt_not_found");
+
+  const bad = await step(mockFetch([], { sha: "0".repeat(64) }), "deploy",
+    { state: { databaseId: "new-db" } });
+  assert.equal(bad.body.ok, false);
+  assert.equal(bad.body.error.code, "checksum");
+  assert.ok(!JSON.stringify(bad.body).includes(CONFIG.cloudflareApiToken));
+});

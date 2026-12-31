@@ -111,9 +111,11 @@ jobs:
           test -s dist/worker.js
           node --check dist/worker.js
           sha256sum dist/worker.js > dist/worker.js.sha256
+          node scripts/build-manifest.mjs dist/worker.js dist/manifest.json
+          node -e "const m=require('./dist/manifest.json'); if(m.version!==process.env.TAG_NAME.slice(1)) throw new Error('manifest version mismatch')"
 
           echo "Release bundle:"
-          ls -lh dist/worker.js dist/worker.js.sha256
+          ls -lh dist/worker.js dist/worker.js.sha256 dist/manifest.json
 
       - name: Wait for or create the matching draft release
         run: |
@@ -143,10 +145,10 @@ jobs:
           - OAuth approval and denial through the Telegram admin chat.
           - OAuth-protected MCP endpoint with 40 typed, scoped Telegram tools, including a dedicated telegram:archive scope for the 30-day local message archive.
           - Rich Messages, advanced media, albums, callback routing, bounded file upload/download, message copy/edit, pin and message-specific unpin operations.
-          - D1 schema v11, webhook validation and automated deployment support.
+          - D1 schema v12, webhook validation, self-service installer/Deployer and OTA updates (manifest.json + SHA-256 verified).
 
           ## Deployment
-          The worker.js file is a build artifact, not a complete standalone deployment. Deploy from the full source archive or a Git checkout and follow docs/OPERATIONS.md so the D1 database, migrations, Worker secrets and Telegram webhook are configured correctly. After deployment, send /start to the bot in a private chat and use /menu for administration.
+          Install through the self-service installer (GitHub Pages) or adopt an existing installation; see docs/SELF-SERVICE.md. The worker.js + manifest.json assets are the OTA artifacts consumed by the installer, Deployer and in-Worker updater. After deployment, send /start to the bot in a private chat and use /menu for administration.
 
           ## Security
           The MCP endpoint requires OAuth. The older v1.0.0 release is an unauthenticated prototype and must not be used for public or sensitive access.
@@ -154,5 +156,5 @@ jobs:
           Review the README, verification evidence and documented limitations before publishing this draft."
           fi
 
-          gh release upload "$TAG_NAME" dist/worker.js dist/worker.js.sha256 --clobber
-          echo "Uploaded worker.js and its SHA-256 checksum to release $TAG_NAME."
+          gh release upload "$TAG_NAME" dist/worker.js dist/worker.js.sha256 dist/manifest.json --clobber
+          echo "Uploaded worker.js, its SHA-256 checksum and manifest.json to release $TAG_NAME."

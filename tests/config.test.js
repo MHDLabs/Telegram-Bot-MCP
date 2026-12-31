@@ -32,3 +32,11 @@ test("the production D1 binding and Worker entry point remain configured", () =>
     "the DB D1 binding must remain configured",
   );
 });
+
+test("self-service vars and the 6-hour OTA cron are configured", () => {
+  assert.equal(config.vars.APP_VERSION, "2.3.0");
+  assert.equal(config.vars.WORKER_NAME, "telegram-bot-mcp");
+  assert.ok("AUTO_UPDATE" in config.vars);
+  assert.deepEqual(config.triggers.crons,
+    ["17 3 * * *", "*/15 * * * *", "23 */6 * * *"]);
+});

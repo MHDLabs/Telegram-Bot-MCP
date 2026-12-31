@@ -248,7 +248,8 @@ async function main() {
     const health = await worker.fetch(new Request(ORIGIN + "/health"), env, {});
     const healthBody = await health.json();
     check("1 health shape and schema", health.status === 200 &&
-      healthBody.ok === true && healthBody.schema === 11 &&
+      healthBody.ok === true && healthBody.schema === 12 &&
+      typeof healthBody.app_version === "string" &&
       !("configured" in healthBody));
 
     const root = await worker.fetch(new Request(ORIGIN + "/"), env, {});

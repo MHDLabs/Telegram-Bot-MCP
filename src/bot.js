@@ -7,6 +7,15 @@ import { telegramRequest } from "./telegram.js";
 import { authorizeErrorRedirect, issueAuthorizationCode } from "./oauth-server.js";
 import { SCOPE_DESCRIPTIONS } from "./oauth.js";
 import {
+  checkForUpdate,
+  getUpdateState,
+  installedVersion,
+  isNewerVersion,
+  performUpdate,
+  selfUpdateConfig,
+  setUpdateState,
+} from "./update.js";
+import {
   claimTelegramAdmin,
   getTelegramAdmin,
   createPendingAuthorization,
@@ -158,6 +167,9 @@ function homeKeyboard() {
     [
       { text: "🧾 رویدادهای اخیر", callback_data: "menu:audit" },
       { text: "🧹 پاکسازی", callback_data: "menu:maintenance" },
+    ],
+    [
+      { text: "🔄 آپدیت‌ها", callback_data: "menu:ota" },
     ],
   ]);
 }
@@ -364,6 +376,83 @@ async function showStatus(db, env, message) {
   }
 }
 
+
+function otaKeyboard(state, env) {
+  const rows = [[{ text: "🔍 بررسی آپدیت", callback_data: "ota:check" }]];
+  if (state.latestVersion &&
+      isNewerVersion(state.latestVersion, installedVersion(env))) {
+    rows.push([{ text: "⬆️ نصب آپدیت " + state.latestVersion, callback_data: "ota:install" }]);
+  }
+  rows.push([{
+    text: state.autoUpdate
+      ? "⏸️ غیرفعال‌سازی آپدیت خودکار"
+      : "▶️ فعال‌سازی آپدیت خودکار",
+    callback_data: "ota:toggle",
+  }]);
+  rows.push([{ text: "⬅️ منوی اصلی", callback_data: "menu:home" }]);
+  return keyboard(rows);
+}
+
+async function showOta(db, env, message, note = null) {
+  const state = await getUpdateState(db, env);
+  const configured = Boolean(selfUpdateConfig(env));
+  const lines = [
+    "🔄 <b>مرکز آپدیت</b>",
+    "",
+    "<b>نسخهٔ نصب‌شده:</b> <code>" + escapeHtml(installedVersion(env)) + "</code>",
+    "<b>آخرین نسخهٔ شناخته‌شده:</b> " +
+      (state.latestVersion ? "<code>" + escapeHtml(state.latestVersion) + "</code>" : "هنوز بررسی نشده"),
+    "<b>آپدیت خودکار:</b> " + (state.autoUpdate ? "فعال ✅" : "غیرفعال ⏸️"),
+    "<b>آخرین بررسی:</b> " + (state.lastCheckedAt
+      ? escapeHtml(new Date(state.lastCheckedAt * 1000).toISOString()) : "—"),
+  ];
+  if (state.lastResult) {
+    lines.push("<b>آخرین نتیجه:</b> <code>" + escapeHtml(state.lastResult) + "</code>");
+  }
+  if (state.lastError) {
+    lines.push("<b>آخرین خطا:</b> " + escapeHtml(state.lastError.slice(0, 300)));
+  }
+  if (!configured) {
+    lines.push("", "⚠️ آپدیت خودکار برای این نصب پیکربندی نشده است؛ " +
+      "برای فعال‌سازی، نصب موجود را از طریق Installer به‌روزرسانی (Adopt) کن.");
+  }
+  if (note) lines.push("", note);
+  await editMessage(env, message, lines.join("\n"), otaKeyboard(state, env));
+}
+
+async function handleOtaAction(db, env, callback, action) {
+  const fetchFn = env.__updateFetch ?? fetch;
+  try {
+    if (action === "toggle") {
+      const state = await getUpdateState(db, env);
+      await setUpdateState(db, env, { autoUpdate: !state.autoUpdate });
+      await showOta(db, env, callback.message,
+        !state.autoUpdate ? "✅ آپدیت خودکار فعال شد." : "⏸️ آپدیت خودکار غیرفعال شد.");
+      return;
+    }
+    if (action === "check") {
+      const check = await checkForUpdate(db, env, fetchFn);
+      await showOta(db, env, callback.message, check.available
+        ? "🆕 نسخهٔ جدید <code>" + escapeHtml(check.latest) + "</code> موجود است."
+        : "✅ آخرین نسخه نصب شده است.");
+      return;
+    }
+    if (action === "install") {
+      await editMessage(env, callback.message,
+        "⬆️ <b>در حال نصب آپدیت…</b>\nممکن است پاسخ تأیید از نسخهٔ جدید بیاید؛ " +
+        "نتیجه در پایگاه داده ثبت می‌شود.", backKeyboard());
+      const outcome = await performUpdate(db, env, fetchFn);
+      await showOta(db, env, callback.message, outcome.updated
+        ? "✅ آپدیت به نسخهٔ <code>" + escapeHtml(outcome.latest) + "</code> نصب و منتشر شد."
+        : "✅ آخرین نسخه از قبل نصب بود.");
+      return;
+    }
+  } catch (error) {
+    await showOta(db, env, callback.message,
+      "❌ عملیات ناموفق بود: " + escapeHtml(String(error?.message ?? error).slice(0, 300)));
+  }
+}
+
 async function showMaintenance(db, env, message) {
   const deleteAction = await createMenuAction(db, "delete_observed");
   const clearAction = await createMenuAction(db, "clear_audit");
@@ -506,6 +595,11 @@ async function handleCallback(db, env, callback) {
     await showOAuthRequest(db, env, callback, data.slice(5));
     return;
   }
+  if (data.startsWith("ota:")) {
+    await answerCallback(env, callback, "در حال انجام…");
+    await handleOtaAction(db, env, callback, data.slice(4));
+    return;
+  }
   if (data.startsWith("act:")) {
     await runMenuAction(db, env, callback, data.slice(4));
     return;
@@ -523,6 +617,7 @@ async function handleCallback(db, env, callback) {
     case "updates": await showUpdates(db, env, callback.message); break;
     case "audit": await showAudit(db, env, callback.message); break;
     case "status": await showStatus(db, env, callback.message); break;
+    case "ota": await showOta(db, env, callback.message); break;
     case "maintenance": await showMaintenance(db, env, callback.message); break;
     default: await showHome(db, env, chatId, callback.message); break;
   }
@@ -533,6 +628,12 @@ async function handleStart(db, env, message) {
   const from = message.from;
   if (chat?.type !== "private" || chat.id === undefined || from?.id === undefined) return;
   let admin = await getTelegramAdmin(db);
+  if (!admin && env.TELEGRAM_ADMIN_ID &&
+      String(env.TELEGRAM_ADMIN_ID) !== String(from.id)) {
+    await sendMessage(env, chat.id,
+      "این ربات برای مدیر مشخصی تنظیم شده است و فقط همان حساب می‌تواند آن را فعال کند.");
+    return;
+  }
   if (!admin) {
     admin = await claimTelegramAdmin(db, {
       chatId: String(chat.id),

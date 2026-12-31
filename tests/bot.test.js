@@ -307,3 +307,96 @@ test("group /fileid without a replied-to message explains how to use it", async 
   assert.equal(response.status, 200);
   assert.match(calls[0].body.text, /در پاسخ به همان پیام/u);
 });
+
+test("TELEGRAM_ADMIN_ID restricts who can claim an unclaimed bot", async () => {
+  const env = await testEnv({ TELEGRAM_ADMIN_ID: "777" });
+  const calls = [];
+  env.__telegramFetch = telegramStub(calls);
+  await sendUpdate(env, {
+    update_id: 40,
+    message: {
+      message_id: 1, chat: { id: 12345, type: "private" },
+      from: { id: 12345 }, text: "/start",
+    },
+  });
+  assert.equal(await getTelegramAdmin(env.DB), null);
+  assert.match(calls[0].body.text, /مدیر مشخصی/u);
+
+  calls.length = 0;
+  await sendUpdate(env, {
+    update_id: 41,
+    message: {
+      message_id: 2, chat: { id: 777, type: "private" },
+      from: { id: 777 }, text: "/start",
+    },
+  });
+  assert.equal((await getTelegramAdmin(env.DB)).user_id, "777");
+});
+
+test("Telegram Update Center shows versions and toggles auto-update", async () => {
+  const env = await testEnv({ APP_VERSION: "2.3.0", AUTO_UPDATE: "0" });
+  const calls = [];
+  env.__telegramFetch = telegramStub(calls);
+  env.__updateFetch = async (url) => {
+    assert.match(String(url), /api\.github\.com/u);
+    return new Response(JSON.stringify({
+      tag_name: "v2.4.0", draft: false, prerelease: false,
+      assets: [
+        { name: "worker.js", browser_download_url: "https://dl.example/worker.js" },
+        { name: "manifest.json", browser_download_url: "https://dl.example/manifest.json" },
+      ],
+    }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  await sendUpdate(env, {
+    update_id: 50,
+    message: {
+      message_id: 1, chat: { id: 12345, type: "private" },
+      from: { id: 12345 }, text: "/start",
+    },
+  });
+  const home = calls.find((call) => call.method === "sendMessage");
+  const buttons = home.body.reply_markup.inline_keyboard.flat();
+  assert.ok(buttons.some((b) => b.callback_data === "menu:ota"));
+  assert.ok(buttons.some((b) => b.callback_data === "menu:updates"));
+  calls.length = 0;
+
+  await sendUpdate(env, {
+    update_id: 51,
+    callback_query: {
+      id: "cb-ota", from: { id: 12345 },
+      message: { message_id: 2, chat: { id: 12345, type: "private" } },
+      data: "menu:ota",
+    },
+  });
+  let edit = calls.find((call) => call.method === "editMessageText");
+  assert.match(edit.body.text, /مرکز آپدیت/u);
+  assert.match(edit.body.text, /2\.3\.0/u);
+  calls.length = 0;
+
+  await sendUpdate(env, {
+    update_id: 52,
+    callback_query: {
+      id: "cb-ota-check", from: { id: 12345 },
+      message: { message_id: 2, chat: { id: 12345, type: "private" } },
+      data: "ota:check",
+    },
+  });
+  edit = calls.find((call) => call.method === "editMessageText");
+  assert.match(edit.body.text, /2\.4\.0/u);
+  const otaButtons = edit.body.reply_markup.inline_keyboard.flat();
+  assert.ok(otaButtons.some((b) => b.callback_data === "ota:install"));
+  calls.length = 0;
+
+  await sendUpdate(env, {
+    update_id: 53,
+    callback_query: {
+      id: "cb-ota-toggle", from: { id: 12345 },
+      message: { message_id: 2, chat: { id: 12345, type: "private" } },
+      data: "ota:toggle",
+    },
+  });
+  const row = await env.DB.prepare(
+    "SELECT auto_update, latest_version FROM update_state WHERE id = 1").first();
+  assert.equal(row.auto_update, 1);
+  assert.equal(row.latest_version, "2.4.0");
+});

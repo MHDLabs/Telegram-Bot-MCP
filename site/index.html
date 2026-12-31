@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Telegram Bot MCP — Self-Service Installer</title>
+<meta name="description" content="Deploy your own independent Telegram Bot MCP instance to your Cloudflare account.">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main class="wrap">
+  <header>
+    <h1>Telegram Bot MCP</h1>
+    <p class="sub">Self-service installer — deploy your own independent instance
+    to <strong>your</strong> Cloudflare account (Workers + D1, free tier).</p>
+    <p class="note">Your tokens are sent only to the Deployer for the step being
+    executed. This page stores nothing (no local storage, no cookies), and the
+    Deployer is stateless. Source:
+    <a href="https://github.com/MHDLabs/Telegram-Bot-MCP" rel="noopener">MHDLabs/Telegram-Bot-MCP</a>.</p>
+    <p id="deployerStatus" class="status" aria-live="polite">Checking Deployer…</p>
+  </header>
+
+  <fieldset class="card" id="modeCard">
+    <legend>Mode</legend>
+    <label class="radio">
+      <input type="radio" name="mode" value="install" checked>
+      <span><strong>Install new</strong> — create a new Worker and D1 database.</span>
+    </label>
+    <label class="radio">
+      <input type="radio" name="mode" value="adopt">
+      <span><strong>Adopt existing</strong> — connect an existing Worker and its
+      D1 database. Data, OAuth grants and archives are preserved; nothing is
+      deleted. Telegram token and webhook secret are optional here.</span>
+    </label>
+  </fieldset>
+
+  <section class="card" aria-labelledby="cfTitle">
+    <h2 id="cfTitle">1. Cloudflare connection</h2>
+    <label>Cloudflare API token
+      <span class="field"><input id="cfToken" type="password" autocomplete="off" spellcheck="false" placeholder="API token">
+      <button type="button" class="ghost" data-toggle="cfToken">Show</button></span>
+    </label>
+    <p class="hint">Create a dedicated token at
+      <a href="https://dash.cloudflare.com/profile/api-tokens" rel="noopener">dash.cloudflare.com/profile/api-tokens</a>
+      with <em>Workers Scripts: Edit</em>, <em>D1: Edit</em> and
+      <em>Account Settings: Read</em> for your account. The token is also stored
+      as a secret on your own Worker so it can self-update (OTA).</p>
+    <label>Cloudflare Account ID
+      <input id="cfAccount" type="text" autocomplete="off" spellcheck="false" placeholder="32-character hex id">
+    </label>
+    <details>
+      <summary>Advanced</summary>
+      <label>Deployer URL
+        <input id="deployerUrl" type="url" autocomplete="off" spellcheck="false">
+      </label>
+    </details>
+    <button type="button" id="validateBtn">Validate connection</button>
+    <p id="validateResult" class="status" aria-live="polite"></p>
+  </section>
+
+  <section class="card" aria-labelledby="tgTitle">
+    <h2 id="tgTitle">2. Telegram configuration</h2>
+    <label>Telegram Bot Token <span class="opt" id="botTokenOpt">(from @BotFather)</span>
+      <span class="field"><input id="botToken" type="password" autocomplete="off" spellcheck="false" placeholder="123456789:AA…">
+      <button type="button" class="ghost" data-toggle="botToken">Show</button></span>
+    </label>
+    <label>Admin Telegram user ID <span class="opt">(optional — only this account can claim the bot)</span>
+      <input id="adminId" type="text" inputmode="numeric" autocomplete="off" placeholder="e.g. 123456789">
+    </label>
+    <label>Webhook secret <span class="opt">(optional — generated automatically if empty)</span>
+      <span class="field"><input id="webhookSecret" type="password" autocomplete="off" spellcheck="false" placeholder="A–Z a–z 0–9 _ -">
+      <button type="button" class="ghost" data-toggle="webhookSecret">Show</button></span>
+    </label>
+    <div class="row">
+      <button type="button" id="generateSecretBtn" class="ghost">Generate secret</button>
+      <button type="button" id="copySecretBtn" class="ghost">Copy secret</button>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="deployTitle">
+    <h2 id="deployTitle">3. Deployment configuration</h2>
+    <label>Worker name
+      <input id="workerName" type="text" value="telegram-bot-mcp" autocomplete="off" spellcheck="false">
+    </label>
+    <label>D1 database name
+      <input id="databaseName" type="text" value="telegram-bot-mcp" autocomplete="off" spellcheck="false">
+    </label>
+    <label class="check">
+      <input id="autoUpdate" type="checkbox" checked>
+      <span>Enable automatic updates (checks GitHub Releases every 6 hours;
+      you can change this later in the bot's 🔄 update menu)</span>
+    </label>
+  </section>
+
+  <section class="card" aria-labelledby="installTitle">
+    <h2 id="installTitle">4. Install</h2>
+    <ol id="progress" class="progress" aria-live="polite"></ol>
+    <p id="installError" class="error" role="alert" hidden></p>
+    <div class="row">
+      <button type="button" id="installBtn" class="primary">Deploy</button>
+      <button type="button" id="retryBtn" hidden>Retry from failed step</button>
+    </div>
+  </section>
+
+  <section class="card" id="doneCard" aria-labelledby="doneTitle" hidden>
+    <h2 id="doneTitle">5. Done 🎉</h2>
+    <dl id="doneList"></dl>
+    <p>Next step: open your bot in Telegram and send <code>/start</code> in a
+    private chat to claim admin, then connect your MCP client to the MCP
+    endpoint above (OAuth approval happens in Telegram).</p>
+  </section>
+
+  <footer>
+    <p>One deployment = one owner, one Worker, one bot. Updates come only from
+    official GitHub Releases and are SHA-256 verified before deployment.</p>
+  </footer>
+</main>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
