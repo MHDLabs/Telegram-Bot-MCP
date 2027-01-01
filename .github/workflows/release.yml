@@ -169,39 +169,39 @@ jobs:
 
           if [ "$release_found" != "true" ]; then
             echo "No release exists for $TAG_NAME. Creating a draft release."
-            node --input-type=module <<'NODE'
-            import fs from "node:fs";
-            const version = process.env.TAG_NAME.slice(1);
-            const changelog = fs.readFileSync("CHANGELOG.md", "utf8");
-            const heading = new RegExp(
-              "^## \\[" + version.replaceAll(".", "\\.") +
-              "\\] - (?:Unreleased|\\d{4}-\\d{2}-\\d{2})$", "mu");
-            const match = heading.exec(changelog);
-            if (!match) throw new Error("Changelog section not found for " + version);
-            const rest = changelog.slice(match.index + match[0].length);
-            const next = rest.search(/^## \[/mu);
-            const section = (next === -1 ? rest : rest.slice(0, next)).trim();
-            const notes = [
-              "Telegram Bot MCP " + process.env.TAG_NAME,
-              "",
-              section,
-              "",
-              "## Assets",
-              "- `worker.js` — Cloudflare Worker bundle (OAuth-protected MCP endpoint, 40 typed Telegram tools).",
-              "- `manifest.json` — OTA/installer manifest (version, D1 schema, compatibility, Cron triggers, bundle SHA-256 and size).",
-              "- `worker.js.sha256` — SHA-256 checksum of `worker.js`.",
-              "",
-              "## Deployment",
-              "Install through the self-service installer (GitHub Pages); see docs/SELF-SERVICE.md. Publish this Worker release before deploying a central Deployer that requires its routes. After deployment, send /start to the bot in a private chat and use /menu for administration.",
-              "",
-              "## Security",
-              "The MCP endpoint requires OAuth. The older v1.0.0 release is an unauthenticated prototype and must not be used for public or sensitive access.",
-              "",
-              "Review the README, verification evidence and documented limitations before publishing this draft.",
-              "",
-            ].join("\n");
-            fs.writeFileSync("release-notes.md", notes);
-            NODE
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          const version = process.env.TAG_NAME.slice(1);
+          const changelog = fs.readFileSync("CHANGELOG.md", "utf8");
+          const heading = new RegExp(
+            "^## \\[" + version.replaceAll(".", "\\.") +
+            "\\] - (?:Unreleased|\\d{4}-\\d{2}-\\d{2})$", "mu");
+          const match = heading.exec(changelog);
+          if (!match) throw new Error("Changelog section not found for " + version);
+          const rest = changelog.slice(match.index + match[0].length);
+          const next = rest.search(/^## \[/mu);
+          const section = (next === -1 ? rest : rest.slice(0, next)).trim();
+          const notes = [
+            "Telegram Bot MCP " + process.env.TAG_NAME,
+            "",
+            section,
+            "",
+            "## Assets",
+            "- `worker.js` — Cloudflare Worker bundle (OAuth-protected MCP endpoint, 40 typed Telegram tools).",
+            "- `manifest.json` — OTA/installer manifest (version, D1 schema, compatibility, Cron triggers, bundle SHA-256 and size).",
+            "- `worker.js.sha256` — SHA-256 checksum of `worker.js`.",
+            "",
+            "## Deployment",
+            "Install through the self-service installer (GitHub Pages); see docs/SELF-SERVICE.md. Publish this Worker release before deploying a central Deployer that requires its routes. After deployment, send /start to the bot in a private chat and use /menu for administration.",
+            "",
+            "## Security",
+            "The MCP endpoint requires OAuth. The older v1.0.0 release is an unauthenticated prototype and must not be used for public or sensitive access.",
+            "",
+            "Review the README, verification evidence and documented limitations before publishing this draft.",
+            "",
+          ].join("\n");
+          fs.writeFileSync("release-notes.md", notes);
+          NODE
             gh release create "$TAG_NAME" \
               --verify-tag \
               --draft \
