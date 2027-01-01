@@ -1,6 +1,6 @@
 # Database schema
 
-Cloudflare D1 is the persistent database. Timestamps use integer UTC Unix seconds. Migrations are numbered and append-only. The current v2.2.0 source candidate uses schema version 11. The published v2.1.0 release remains at schema version 5; its immutable release does not include later migrations.
+Cloudflare D1 is the persistent database. Timestamps use integer UTC Unix seconds. Migrations are numbered and append-only. The current stable release v2.3.1 uses application schema version **12**. Earlier immutable releases retain their historical schemas; do not infer a deployed database version from the repository's current source alone.
 
 ## Current tables
 
@@ -26,6 +26,7 @@ Cloudflare D1 is the persistent database. Timestamps use integer UTC Unix second
 | telegram_message_edit_locks | Short-lived per-message edit locks preventing concurrent direct edits. |
 | telegram_message_files | Index of reusable file_id values associated with archived messages. |
 | message_review_upload_chunks | Legacy-only temporary upload chunks from older deployments; current code writes none. |
+| update_state | Single-row OTA state: automatic-update preference, last check, latest known version, notified version and last result/error. |
 
 ## Message archive and legacy review compatibility
 
@@ -58,8 +59,9 @@ Callback rows store the opaque callback-query ID, chat ID, user ID, message ID, 
 | 0009 | 0009_message_file_index.sql | Reusable media file-ID index. |
 | 0010 | 0010_message_review_upload_chunks.sql | Legacy schema for bounded temporary message-review uploads; retained unchanged. |
 | 0011 | 0011_message_review_admin_request_marker.sql | Legacy marker for browser-requested admin decisions; status constraint unchanged. |
+| 0012 | 0012_update_state.sql | OTA update state and automatic-update preference. |
 
-The runtime migration registry reports schema version 11 for the current source candidate. Confirm the exact checked-out ref and remote database identity before applying migrations. The v2.2.0 candidate adds no new SQL migration.
+The runtime migration registry in `src/db.js` reports schema version **12** and mirrors SQL migrations 0001–0012 from `migrations/`. The Worker applies pending migrations when a D1-backed route or scheduled handler calls `applyMigrations`. The public `/health` route reports the source schema constant; it does not itself run migrations or inspect the live `_migrations` table. Confirm the exact Worker and D1 identity before any manual remote operation.
 
 ## Migration policy
 

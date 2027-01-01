@@ -3,75 +3,84 @@
 [![M8ven Score](https://m8ven.ai/badge/mcp/mhdlabs-telegram-bot-mcp-wgzant?v=e0bd30891be0f6bc789d925ffe117a33)](https://m8ven.ai/mcp/mhdlabs-telegram-bot-mcp-wgzant?s=readme)
 [![On MCP Radar](https://mcp.liqiwa.com/badge.svg)](https://mcp.liqiwa.com/s/MHDLabs--Telegram-Bot-MCP.html)
 
-A personal MCP server that turns one Telegram bot into an actionable tool for AI agents. The latest published release, v2.1.0, exposes 33 scoped tools. The current v2.3.0 source candidate expands this to 40 tools, adds a 30-day local message archive with its own OAuth scope, hardens token revocation and release checks, and adds a self-service installation platform with over-the-air updates. Built on Cloudflare Workers + D1.
+A personal, OAuth-protected Telegram Bot API server exposed through the Model Context Protocol (MCP). Connected AI agents can use one Telegram bot to send and manage supported messages, media, polls and callbacks, while the owner approves MCP access and manages the installation in Telegram.
 
-**MIT · Node.js 24.11+ · Cloudflare Workers + D1**
+**Latest stable release: [v2.3.2](https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v2.3.2) · 40 typed MCP tools · D1 schema 12**
+
+**MIT · Node.js 24.11+ for repository tooling · Cloudflare Workers + D1**
 
 > [!IMPORTANT]
-> The immutable v2.1.0 release (D1 schema version 5, 33 tools) remains the latest published release. The current v2.3.0 source candidate uses 40 typed MCP tools and D1 schema version 12, but it is not published or deployed yet: the self-service installer and deployer URLs are still pending, and no live self-service installation or OTA update has been verified. The immutable v2.0.0 release contains 18 tools; v1.0.0 is an unauthenticated prototype and must not be used for public or sensitive access. See [verification evidence](EVIDENCE.md) for ref-specific test and release history and [docs/SELF-SERVICE.md](docs/SELF-SERVICE.md) for the self-service design.
+> The self-service installer and central Deployer are published and deployed. New users can install an independent Worker + D1 in their own Cloudflare account. The owner has confirmed live tests for a fresh Worker/D1 installation, Force Deploy, delete-and-fresh-install and the Telegram Update Center. v2.3.2 adds D1 identity, shared-database, Cron-preservation and migration-verification safety fixes; its Worker release must be published before the updated central Deployer is deployed. See [verification evidence](EVIDENCE.md). The older v1.0.0 release is an unauthenticated prototype and must not be used for public or sensitive access.
 
-## How it works
+## Product model
 
-- 🤖 **Telegram is the only admin interface.** Open the bot and send /start in a private chat. The first private account to start the bot becomes the single admin for that installation. Use /menu to reopen the controls.
-- 🧾 **Message and file ID inspector.** In private chats, send text or media to receive its message/chat/user IDs and available file_id / file_unique_id metadata. In groups, reply to a message with /id or /fileid to inspect it without echoing every group message.
-- 🔐 **OAuth approvals happen in Telegram.** When ChatGPT or another MCP client connects, the browser shows a small waiting page and the bot sends an approval message with Approve and Deny buttons.
-- ✅ **Approve** creates the OAuth authorization code and automatically returns the browser to the client. **Deny** returns the standard access_denied response.
-- 🧭 **The Telegram menu** manages pending requests, clients, active grants, bot status, observed chats, recent updates, event history and stored data.
-- 🧰 **40 typed MCP tools in the current source** expose scoped Telegram operations, including direct messaging, Rich Messages, media, albums, keyboards, callbacks, message copying/editing, pin/unpin, bounded file transfer and the 30-day local archive. Archive-content tools require the dedicated telegram:archive scope; existing clients must reconnect and approve that scope.
-- ✨ **Telegram Rich Messages:** agents can send structured HTML with headings, lists, tables, collapsible sections, quotations, code, math, links and supported rich buttons. The bot API feature does not require the owner's personal Telegram Premium subscription; Premium-only features such as custom emoji remain subject to Telegram's own rules.
-- 🚀 **Latest published release:** v2.1.0. See [GitHub Releases](https://github.com/MHDLabs/Telegram-Bot-MCP/releases).
-- 🛠️ **Self-service installation (v2.3.0 source candidate, not yet published):** a GitHub Pages installer plus a stateless central Deployer Worker create an independent Worker + D1 installation in the user's own Cloudflare account, automatically detecting an existing installation and offering force deploy (data preserved) or confirmed delete-and-reinstall.
-- 🔄 **Over-the-air updates (v2.3.0 source candidate):** the Worker checks GitHub Releases every 6 hours, verifies the release manifest and bundle checksum, and can update itself while preserving bindings, secrets and cron triggers. The Telegram Update Center menu (🔄 آپدیت‌ها) offers check, manual update and an auto-update toggle.
-- 🧹 **Retention cleanup** removes legacy review uploads left by older versions every 15 minutes and runs the broader OAuth/archive retention sweep daily.
+- **One installation = one owner, one Telegram bot, one Worker and one D1 database.** Each user deploys into their own Cloudflare account. The central installer and Deployer do not host user bots or user data.
+- **Telegram is the only owner interface.** The first eligible private account to send `/start` becomes the admin unless `TELEGRAM_ADMIN_ID` restricts bootstrap. Use `/menu` to reopen controls.
+- **MCP access is OAuth-protected.** Authorization uses PKCE S256; the owner approves or denies client access in Telegram. Tools enforce per-client scopes.
+- **40 typed tools** cover supported Telegram reads and writes, including Rich Messages, media, albums, inline keyboards, callbacks, message copy/edit, pin/unpin and bounded file transfer.
+- **30-day local message archive.** Selected messages and immutable pre-edit snapshots are retained for the archive window. Four archive-content tools require the dedicated `telegram:archive` scope; existing clients must reconnect and approve that scope.
+- **Telegram Rich Messages** support structured Telegram Rich HTML, including headings, lists, tables, collapsible sections, quotations, code, math, links and supported buttons. This does not grant unrelated Premium-only features such as custom emoji.
 
-There is no web admin dashboard, owner login, admin password, browser session or web-based consent form. The MCP endpoint requires OAuth and enforces per-tool scopes.
+## Self-service installation
 
-## Runtime requirements
 
-Requires Node.js 24.11 or newer for repository tooling. The Worker runs on Cloudflare Workers with D1 persistence.
+- **Installer:** [mhdlabs.github.io/Telegram-Bot-MCP](https://mhdlabs.github.io/Telegram-Bot-MCP/)
+- **Central Deployer:** [telegram-bot-mcp-deployer.mhdlab.workers.dev](https://telegram-bot-mcp-deployer.mhdlab.workers.dev/)
+- **Deployer health:** [health endpoint](https://telegram-bot-mcp-deployer.mhdlab.workers.dev/health)
 
-## Deploy
+The Persian, right-to-left installer accepts a Cloudflare API Token and Telegram Bot Token, detects the Cloudflare account from the token, and automatically generates a Webhook Secret when one is not supplied. Worker and D1 names are currently fixed to `telegram-bot-mcp`; there is no deployment-settings form.
 
-### Self-service installer (primary path once published)
+The installer performs real backend steps: validate credentials, create or locate D1, discover and verify the latest stable release, deploy the Worker, write secrets, configure Cron Triggers, register the Telegram webhook and verify the result. Since v2.3.2 the Cron step merges existing schedules instead of replacing them, and the Verify step checks the real D1 migration registry through a protected Worker route (`/internal/verify-installation`, not present in the v2.3.1 bundle).
 
-The v2.3.0 source candidate adds a self-service platform: a GitHub Pages installer (`site/`) and a stateless central Deployer Worker (`deployer/`, `telegram-bot-mcp-deployer`) that provisions an independent Worker + D1 installation in your own Cloudflare account. The installer runs one real step per request — validate, database, release, deploy, secrets, cron, webhook, verify — and in-Worker migrations 1–12 create or upgrade the tables automatically, with no Wrangler run needed. Its UI is Persian and right-to-left (dark glass design, terminal-style progress log), with a one-click button that opens Cloudflare's token page with the required permissions prefilled; the user pastes only the token and the account is detected automatically (never displayed, nothing stored in the browser). Deployment settings are hardcoded (Worker and database both named `telegram-bot-mcp`, auto-update on) with no mode toggle or validate button; if that Worker or database already exists, the installer warns before changing anything and offers force deploy, confirmed delete-and-fresh-install, or cancel. The completion card shows the MCP server URL and the bot's `t.me` link, and the bot itself shows the MCP link in `/start` and its main menu.
+### Existing installations
 
-**This path is not live yet.** v2.3.0 is not published or deployed, and the installer and deployer URLs are pending. Until they are published and verified, use the manual/legacy path below. See [docs/SELF-SERVICE.md](docs/SELF-SERVICE.md) for the full workflow, the deployer API, token guidance and the current limitations.
+When a Worker or D1 with the fixed name already exists, the installer pauses before changing anything and offers:
 
-Existing installations are detected automatically: **force deploy** replaces the Worker code while preserving the D1 database, OAuth clients/grants and message archive, and deletion only ever happens after an explicit two-step confirmation in the installer.
+- **Force deploy:** the Deployer resolves the actual D1 UUID bound to the existing Worker and reuses that database, even when its name differs from the fresh-install default; a same-name decoy database is never substituted.
+- **Delete and fresh install:** after a two-step confirmation, the Deployer verifies D1 identity and other Worker references before deletion. Shared or unverifiable databases fail closed. This remains permanently destructive; it is not a migration or backup operation.
+- **Cancel:** stop without making the installation changes.
 
-After installation, updates arrive over the air: the Worker checks GitHub Releases every 6 hours, verifies `manifest.json`, `worker.js` and its SHA-256 checksum, and updates through the Cloudflare Worker Versions and Deployments APIs while preserving bindings, secrets and cron triggers. Use the Telegram Update Center menu (🔄 آپدیت‌ها) to check for updates, update manually, or toggle automatic updates. Note the honest trade-off in this phase: autonomous OTA requires a Cloudflare API token stored as a Worker secret. Use a dedicated token scoped to Workers Scripts Edit, D1 Edit, Account Settings Read and User Details Read (the installer's token button prefills exactly these), and rotate or revoke it if exposure is suspected.
+Use the destructive option only after confirming that the Worker and the named D1 database are exactly the installation you intend to remove. See [self-service limitations](docs/SELF-SERVICE.md#known-limitations-and-remaining-assurance) for important edge cases involving custom D1 names and Cron Triggers.
 
-### Manual / legacy GitHub Actions deployment (current maintainer path)
+## Over-the-air updates
 
-Until the self-service replacement is published and verified, the maintainer's production deployment still runs through GitHub Actions: **a push or merge to `main` currently still triggers the production deployment workflow.** Before deploying, GitHub Actions scans the fetched Git history with Gitleaks, runs npm audit, unit tests and Worker/MCP compatibility checks. The workflow then verifies the configured D1 database, applies numbered migrations, deploys the Worker, configures the Telegram webhook and runs live smoke checks.
+Each installed Worker checks the latest stable GitHub Release every six hours (`23 */6 * * *`). Release discovery avoids the unauthenticated GitHub API rate limit. Before deployment, the Worker verifies `manifest.json` and the SHA-256 digest of `worker.js`, then uses Cloudflare Worker Versions and Deployments APIs.
 
-Configure these GitHub Actions repository secrets:
+The Telegram admin menu includes **🔄 آپدیت‌ها (Update Center)** for checking, manually applying an available update and controlling automatic updates. OTA code deployments retain existing bindings and secrets; Cron Triggers are script-level configuration and are not changed by the version deployment itself.
 
-- CLOUDFLARE_API_TOKEN
-- CLOUDFLARE_ACCOUNT_ID
-- TELEGRAM_BOT_TOKEN
+Autonomous OTA stores the user's Cloudflare API Token as a secret in that user's Worker. This is an intentional, security-deferred trade-off in this release; it is not a least-privilege or independently audited design. Read [security requirements](docs/SECURITY-REQUIREMENTS.md) before deployment.
 
-No separate GitHub secret for TELEGRAM_WEBHOOK_SECRET is required by the deployment workflow. It derives the webhook secret from the bot token, configures it as a Worker secret, registers the Telegram webhook and verifies the result.
+## Runtime and limits
 
-**Important deployment behavior:** main is currently unprotected. A push or merge to main triggers the production deployment workflow; there is no claim here of a separate protected-environment approval gate. Treat merging as a production-affecting operation.
+The Worker runs on Cloudflare Workers with D1 persistence. The project targets Cloudflare Workers and D1 Free plans where possible, but Cloudflare quotas, Telegram API limits and GitHub Release availability still apply. It is not an unlimited hosting service, multi-tenant SaaS, Telegram userbot or complete Telegram-history archive.
 
-After deployment, open your bot in Telegram and send /start in a private chat. That chat becomes the single admin chat (unless `TELEGRAM_ADMIN_ID` restricts who may claim it). Use /menu to open the controls.
+## GitHub Actions and release workflow
 
-This project is designed to work with Cloudflare Workers and D1 Free plans only; Cloudflare usage limits still apply. It does not promise unlimited or unrestricted free operation.
+- Pushes and pull requests run CI on Node.js 24, including syntax checks, unit tests, compatibility checks, Gitleaks history scanning and `npm audit --audit-level=high`.
+- A push to `main` deploys the central Deployer Worker and publishes the GitHub Pages installer.
+- The old direct deployment of the maintainer's primary Worker is **manual-only** through `workflow_dispatch` and requires the exact `confirm_legacy=LEGACY` input. A normal push to `main` does not deploy that user-facing Worker.
+- A `v*` tag runs the release build, validates version metadata, runs test/security gates, builds `worker.js`, `manifest.json` and `worker.js.sha256`, and attaches the artifacts to the matching GitHub Release. Review and publish the release separately.
+- `main` is currently unprotected by owner preference. Do not infer a required status-check or protected-environment approval gate.
+
+## Verification snapshot
+
+For the published main head on 31 December 2026, GitHub Actions reported 194 unit tests and 33 compatibility checks passed. The v2.3.2 fix branch passed [CI run 53001045937](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/53001045937) with **210 unit tests**, **33 compatibility checks**, no Gitleaks findings and **0 npm audit vulnerabilities** before its final release-preparation commits; see [EVIDENCE.md](EVIDENCE.md) for the release-order dependency and what remains unverified live.
+
+These automated results are not a substitute for a security audit or a full production regression matrix. The owner separately confirmed the live installation and Telegram tests listed above. See [EVIDENCE.md](EVIDENCE.md).
 
 ## OAuth connection
 
-Connect an MCP client using the Worker URL and its normal OAuth flow. During authorization, keep the browser page open and approve or deny the request from Telegram. Archive-content tools require the additional telegram:archive scope; existing grants do not receive it automatically.
+Connect an MCP client using the installed Worker URL with `/mcp` as the MCP endpoint. Complete its standard OAuth flow and approve the request in the Telegram admin chat. Archive-content tools require the additional `telegram:archive` scope; existing grants do not receive it automatically.
 
 ## Documentation
 
-- [Self-service platform](docs/SELF-SERVICE.md) · [Architecture](docs/ARCHITECTURE.md) · [Product specification](docs/PRODUCT-SPEC.md)
+- [Self-service installer, Deployer and OTA](docs/SELF-SERVICE.md) · [Architecture](docs/ARCHITECTURE.md) · [Product specification](docs/PRODUCT-SPEC.md)
+- [Operations](docs/OPERATIONS.md) · [Database schema](docs/DATABASE-SCHEMA.md) · [HTTP and MCP API contracts](docs/API-CONTRACTS.md)
 - [OAuth flow](docs/OAUTH-ARCHITECTURE.md) · [Telegram admin](docs/AUTHENTICATION.md)
-- [Operations](docs/OPERATIONS.md) · [Database schema](docs/DATABASE-SCHEMA.md)
-- [MCP tools: complete agent reference](docs/MCP-TOOLS.md) · [Rich Messages](docs/RICH-MESSAGES.md) · [Agent message guide](docs/AGENT-MESSAGE-GUIDE.md) · [Telegram capability limits](docs/TELEGRAM-CAPABILITIES.md)
-- [Testing](docs/TESTING.md) · [Security model](docs/SECURITY-MODEL.md) · [Security requirements](docs/SECURITY-REQUIREMENTS.md)
-- [Roadmap](docs/ROADMAP.md) · [Verification evidence](EVIDENCE.md)
+- [MCP tools](docs/MCP-TOOLS.md) · [Rich Messages](docs/RICH-MESSAGES.md) · [Agent message guide](docs/AGENT-MESSAGE-GUIDE.md) · [Telegram capability limits](docs/TELEGRAM-CAPABILITIES.md)
+- [Testing](docs/TESTING.md) · [Verification evidence](EVIDENCE.md)
+- [Security model](docs/SECURITY-MODEL.md) · [Security requirements](docs/SECURITY-REQUIREMENTS.md)
+- [Roadmap](docs/ROADMAP.md) · [Acceptance criteria](docs/ACCEPTANCE-CRITERIA.md) · [Development handbook](docs/DEVELOPMENT-HANDBOOK.md)
 
 ## License
 

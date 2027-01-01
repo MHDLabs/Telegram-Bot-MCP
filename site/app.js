@@ -38,6 +38,8 @@
   // "force" (overwrite, keep D1) or "delete" (delete, then fresh).
   var existingChoice = null;
   var deleteArmed = false;
+  var deleteAllowed = true;
+  var forceAllowed = true;
 
   function config() {
     return {
@@ -168,7 +170,9 @@
   function setBusy(busy) {
     ["installBtn", "retryBtn", "forceBtn", "deleteBtn",
       "cancelWarnBtn"].forEach(function (id) {
-      $(id).disabled = busy;
+      $(id).disabled = busy ||
+        (id === "deleteBtn" && !deleteAllowed) ||
+        (id === "forceBtn" && !forceAllowed);
     });
     document.querySelectorAll("input, select").forEach(function (input) {
       input.disabled = busy;
@@ -213,20 +217,43 @@
 
   function showWarning(result) {
     var found = [];
+    var database = result.existingDatabase || null;
     if (result.existingWorker) {
-      found.push("Worker با نام «" + WORKER_NAME + "»");
+      found.push("Worker «" + WORKER_NAME + "»");
     }
-    if (result.existingDatabase) {
-      found.push("دیتابیس D1 با نام «" + DATABASE_NAME + "»");
+    if (database) {
+      found.push("D1 «" + database.name + "»" +
+        (database.boundToWorker ? " (متصل به همین Worker)" : " (اتصال آن به این Worker تأیید نشده)"));
     }
-    $("warnText").textContent = "هشدار: روی این اکانت از قبل " +
-      found.join(" و ") + " وجود دارد. هنوز هیچ‌چیز تغییر نکرده است. " +
-      "«فورس دیپلوی» نسخهٔ تازه را روی همان Worker می‌نشاند و دیتابیس " +
-      "و داده‌هایش حفظ می‌شوند؛ «حذف و نصب تازه» هر دو را پاک می‌کند " +
-      "و از صفر نصب می‌کند.";
+    if (result.databaseNameConflict) {
+      found.push("یک D1 هم‌نام دیگر با شناسهٔ " +
+        result.databaseNameConflict.databaseId);
+    }
+    forceAllowed = !result.existingWorker ||
+      Boolean(result.existingWorker.databaseId);
+    deleteAllowed = !(
+      (result.existingWorker && database && !database.boundToWorker) ||
+      result.databaseNameConflict
+    );
+    var warning = "هشدار: در این اکانت " + found.join(" و ") +
+      " وجود دارد. هنوز هیچ‌چیز تغییر نکرده است. فورس دیپلوی از D1 واقعاً متصل به Worker استفاده می‌کند و داده‌های آن را نگه می‌دارد.";
+    if (!forceAllowed) {
+      warning += " این Worker اتصال D1 قابل‌تأییدی ندارد؛ فورس دیپلوی تا زمان اصلاح اتصال غیرفعال است.";
+    }
+    if (!result.existingWorker && database && !database.boundToWorker) {
+      warning += " این D1 فعلاً به Worker هدف متصل نیست؛ پیش از استفاده، Deployer بررسی می‌کند که Worker دیگری از آن استفاده نکند.";
+    }
+    if (deleteAllowed) {
+      warning += " حذف و نصب تازه فقط پس از تأیید دومرحله‌ای انجام می‌شود و در سرور هم بررسی خواهد شد که D1 به Worker دیگری متصل نباشد.";
+    } else {
+      warning += " برای جلوگیری از حذف دیتابیس نامرتبط، گزینهٔ حذف غیرفعال است؛ ابتدا اتصال D1 را در Cloudflare بررسی کنید.";
+    }
+    $("warnText").textContent = warning;
     deleteArmed = false;
     $("deleteBtn").textContent = "حذف و نصب تازه";
     $("deleteBtn").classList.remove("armed");
+    $("deleteBtn").disabled = !deleteAllowed;
+    $("forceBtn").disabled = !forceAllowed;
     $("warnPanel").hidden = false;
     $("warnPanel").scrollIntoView({ behavior: "smooth" });
     logLine("نصب موجود پیدا شد؛ منتظر تصمیم شما (فورس / حذف / لغو)…", true);
@@ -308,9 +335,16 @@
     }
     links.appendChild(botP);
 
+    var databaseVerification = results.verify && results.verify.database
+      ? results.verify.database : null;
+    var databaseStatus = databaseVerification && databaseVerification.verified
+      ? "Migration " + databaseVerification.applied + "/" +
+        databaseVerification.schema + " تأیید شد ✓"
+      : "بررسی D1 انجام نشد ⚠";
     var rows = [
       ["نام Worker", WORKER_NAME, false],
-      ["نام دیتابیس", DATABASE_NAME, false],
+      ["نام دیتابیس", (results.database || {}).databaseName || DATABASE_NAME, false],
+      ["وضعیت D1 و Migration", databaseStatus, false],
       ["نسخهٔ نصب‌شده", version, true],
       ["Webhook تلگرام", webhook, false],
     ];
@@ -319,6 +353,7 @@
     }
     var dl = $("doneList");
     dl.innerHTML = "";
+    rows.push(["شناسهٔ D1", (results.database || {}).databaseId || "", true]);
     rows.forEach(function (row) {
       var dt = document.createElement("dt");
       dt.textContent = row[0];
@@ -369,6 +404,8 @@
     results = {};
     existingChoice = null;
     deleteArmed = false;
+    deleteAllowed = true;
+    forceAllowed = true;
     $("warnPanel").hidden = true;
     $("doneCard").hidden = true;
     clearLog();
@@ -400,6 +437,12 @@
   });
 
   $("deleteBtn").addEventListener("click", function () {
+    if (!deleteAllowed) {
+      $("installError").textContent =
+        "ارتباط دیتابیس با Worker هدف تأیید نشده است؛ برای جلوگیری از حذف اشتباه، عملیات متوقف شد.";
+      $("installError").hidden = false;
+      return;
+    }
     if (!deleteArmed) {
       deleteArmed = true;
       $("deleteBtn").textContent =

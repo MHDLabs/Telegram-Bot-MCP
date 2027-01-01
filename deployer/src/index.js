@@ -18,7 +18,7 @@
 // deploy runs first; each secret PUT creates and deploys a new Worker
 // version server-side, which is harmless because the bundle and bindings
 // are unchanged. Cron triggers are script-level and set afterwards.
-export const DEPLOYER_VERSION = "2.3.0";
+export const DEPLOYER_VERSION = "2.3.2";
 const RELEASE_REPO = "MHDLabs/Telegram-Bot-MCP";
 const GITHUB_WEB = "https://github.com";
 const CLOUDFLARE_API = "https://api.cloudflare.com/client/v4";
@@ -321,21 +321,76 @@ async function existingSettingsOrNull(ctx) {
 async function findDatabase(ctx) {
   const list = await cloudflare(ctx,
     "/d1/database?name=" + encodeURIComponent(ctx.config.databaseName));
-  const match = (Array.isArray(list) ? list : [])
-    .find((db) => db.name === ctx.config.databaseName);
+  const matches = (Array.isArray(list) ? list : [])
+    .filter((db) => db?.name === ctx.config.databaseName);
+  if (matches.length > 1) {
+    throw new StepError("ambiguous_d1_name",
+      "Cloudflare returned multiple D1 databases with the installation name. " +
+      "No resource was changed.", 409);
+  }
+  const match = matches[0] ?? null;
+  if (match && !(match.uuid ?? match.id)) {
+    throw new StepError("database_identity",
+      "Cloudflare returned the named D1 database without a UUID. " +
+      "No resource was changed.", 409);
+  }
   return match
-    ? { name: match.name, databaseId: match.uuid ?? match.id ?? null }
+    ? { name: match.name, databaseId: match.uuid ?? match.id }
     : null;
+}
+
+async function getDatabaseById(ctx, databaseId) {
+  if (!databaseId) return null;
+  const database = await cloudflare(ctx,
+    "/d1/database/" + encodeURIComponent(databaseId));
+  const actualId = database?.uuid ?? database?.id ?? null;
+  if (actualId !== databaseId || typeof database?.name !== "string") {
+    throw new StepError("database_identity",
+      "Cloudflare could not confirm the requested D1 database identity.", 409);
+  }
+  return { name: database.name, databaseId: actualId };
+}
+
+async function getDatabaseByIdOrNull(ctx, databaseId) {
+  if (!databaseId) return null;
+  try {
+    return await getDatabaseById(ctx, databaseId);
+  } catch (error) {
+    if (error.upstreamStatus === 404) return null;
+    throw error;
+  }
 }
 
 function summarizeBindings(settings) {
   const bindings = Array.isArray(settings?.bindings) ? settings.bindings : [];
-  const d1 = bindings.find((b) => b.type === "d1" && b.name === "DB") ??
-    bindings.find((b) => b.type === "d1");
+  const d1Bindings = bindings.filter((b) => b?.type === "d1");
+  const namedDb = d1Bindings.find((b) => b.name === "DB") ?? null;
+  const d1 = namedDb ?? (d1Bindings.length === 1 ? d1Bindings[0] : null);
   return {
     bindings,
     databaseId: d1?.id ?? d1?.database_id ?? null,
+    databaseBindingName: d1?.name ?? null,
+    ambiguousDatabaseBindings: d1Bindings.length > 1 && !namedDb,
     names: bindings.map((b) => b.name),
+  };
+}
+
+async function resolveWorkerDatabase(ctx, settings, { allowMissing = false } = {}) {
+  const summary = summarizeBindings(settings);
+  if (summary.ambiguousDatabaseBindings) {
+    throw new StepError("ambiguous_d1_binding",
+      "The existing Worker has multiple D1 bindings and no unambiguous DB binding. " +
+      "No resource was changed.", 409);
+  }
+  if (!summary.databaseId) return null;
+  const database = allowMissing
+    ? await getDatabaseByIdOrNull(ctx, summary.databaseId)
+    : await getDatabaseById(ctx, summary.databaseId);
+  if (!database) return null;
+  return {
+    ...database,
+    bindingName: summary.databaseBindingName,
+    boundToWorker: true,
   };
 }
 
@@ -349,57 +404,127 @@ async function stepValidate(ctx) {
     const me = await telegram(ctx, "getMe");
     result.bot = { id: me.id, username: me.username ?? null };
   }
-  // Automatic existing-installation detection: the installer warns and
-  // asks (force deploy / delete / cancel) when either resource exists,
-  // before anything is changed. Absence (404) is a fresh install.
+
+  // Resolve the D1 database from the Worker's actual binding first. A
+  // same-name database is only a fallback when no Worker exists; it must
+  // never override a different database already bound to the Worker.
   const settings = await existingSettingsOrNull(ctx);
-  const summary = settings ? summarizeBindings(settings) : null;
+  const namedDatabase = await findDatabase(ctx);
+  let existingDatabase = namedDatabase
+    ? { ...namedDatabase, boundToWorker: false, bindingName: null }
+    : null;
+  let boundDatabase = null;
+
+  if (settings) {
+    boundDatabase = await resolveWorkerDatabase(ctx, settings);
+    if (boundDatabase) {
+      existingDatabase = boundDatabase;
+      if (namedDatabase &&
+          namedDatabase.databaseId !== boundDatabase.databaseId) {
+        result.databaseNameConflict = {
+          name: namedDatabase.name,
+          databaseId: namedDatabase.databaseId,
+        };
+      }
+    } else if (namedDatabase) {
+      result.databaseBindingMissing = true;
+    }
+  }
+
   result.existingWorker = settings ? {
     name: ctx.config.workerName,
-    bindingNames: summary.names,
-    databaseId: summary.databaseId,
+    bindingNames: summarizeBindings(settings).names,
+    databaseId: boundDatabase?.databaseId ?? null,
+    databaseName: boundDatabase?.name ?? null,
+    databaseBindingName: boundDatabase?.bindingName ?? null,
   } : null;
-  result.existingDatabase = await findDatabase(ctx);
+  result.existingDatabase = existingDatabase;
+
   if (ctx.mode === "adopt" && !settings) {
     throw new StepError("adopt_not_found",
       "No existing Worker named " + ctx.config.workerName +
       " was found in this account.", 404);
   }
-  const databaseId = summary?.databaseId ??
-    result.existingDatabase?.databaseId ?? null;
-  return { result, state: databaseId ? { databaseId } : {} };
+  if (ctx.mode === "adopt" && !boundDatabase) {
+    throw new StepError("adopt_database_not_found",
+      "The existing Worker has no verifiable D1 binding; nothing was changed.", 409);
+  }
+
+  const selectedDatabase = boundDatabase ?? namedDatabase;
+  return {
+    result,
+    state: {
+      workerExists: Boolean(settings),
+      databaseId: selectedDatabase?.databaseId ?? null,
+      databaseName: selectedDatabase?.name ?? null,
+      databaseBoundToWorker: Boolean(boundDatabase),
+      databaseBindingName: boundDatabase?.bindingName ?? null,
+    },
+  };
 }
 
 async function stepDatabase(ctx) {
-  if (ctx.mode === "adopt") {
-    // Never create or delete in adopt mode: resolve the bound database.
-    let databaseId = ctx.state.databaseId ?? null;
-    if (!databaseId) {
-      const settings = await existingSettingsOrNull(ctx);
-      databaseId = settings
-        ? summarizeBindings(settings).databaseId : null;
-    }
-    if (!databaseId) {
-      databaseId = (await findDatabase(ctx))?.databaseId ?? null;
-    }
-    if (!databaseId) {
-      throw new StepError("adopt_database_not_found",
-        "Could not resolve the existing D1 database for this Worker; " +
-        "nothing was created.", 404);
+  const settings = await existingSettingsOrNull(ctx);
+  if (settings) {
+    const database = await resolveWorkerDatabase(ctx, settings);
+    if (!database) {
+      throw new StepError("existing_worker_database_binding_missing",
+        "The existing Worker has no verifiable D1 binding. " +
+        "Refusing to create or attach another database during Force Deploy.", 409);
     }
     return {
-      result: { databaseId, databaseName: ctx.config.databaseName, adopted: true },
-      state: { databaseId },
+      result: {
+        databaseId: database.databaseId,
+        databaseName: database.name,
+        reused: true,
+        adopted: ctx.mode === "adopt",
+        boundToWorker: true,
+      },
+      state: {
+        databaseId: database.databaseId,
+        databaseName: database.name,
+        databaseBoundToWorker: true,
+        databaseBindingName: database.bindingName,
+        workerExists: true,
+      },
     };
   }
+
+  if (ctx.mode === "adopt") {
+    throw new StepError("adopt_not_found",
+      "No existing Worker named " + ctx.config.workerName +
+      " was found in this account.", 404);
+  }
+
   const match = await findDatabase(ctx);
   if (match?.databaseId) {
-    const databaseId = match.databaseId;
+    // A same-name D1 may already belong to another Worker. Confirm its
+    // identity by UUID first, then do not attach it to a new Worker unless
+    // the account-wide reference check proves it is currently unbound. The
+    // check fails closed on errors or large accounts.
+    const confirmed = await getDatabaseById(ctx, match.databaseId);
+    if (confirmed.name !== ctx.config.databaseName) {
+      throw new StepError("database_identity",
+        "The same-name D1 database identity could not be confirmed. " +
+        "No resource was changed.", 409);
+    }
+    await findOtherWorkersUsingDatabase(ctx, match.databaseId);
     return {
-      result: { databaseId, databaseName: ctx.config.databaseName, reused: true },
-      state: { databaseId },
+      result: {
+        databaseId: match.databaseId,
+        databaseName: match.name,
+        reused: true,
+        boundToWorker: false,
+      },
+      state: {
+        databaseId: match.databaseId,
+        databaseName: match.name,
+        databaseBoundToWorker: false,
+        workerExists: false,
+      },
     };
   }
+
   const created = await cloudflare(ctx, "/d1/database", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -411,8 +536,18 @@ async function stepDatabase(ctx) {
       "Cloudflare did not return a D1 database id.", 502);
   }
   return {
-    result: { databaseId, databaseName: ctx.config.databaseName, reused: false },
-    state: { databaseId },
+    result: {
+      databaseId,
+      databaseName: created?.name ?? ctx.config.databaseName,
+      reused: false,
+      boundToWorker: false,
+    },
+    state: {
+      databaseId,
+      databaseName: created?.name ?? ctx.config.databaseName,
+      databaseBoundToWorker: false,
+      workerExists: false,
+    },
   };
 }
 
@@ -460,10 +595,17 @@ async function stepDeploy(ctx) {
   const existing = await existingSettingsOrNull(ctx);
   if (existing) {
     const summary = summarizeBindings(existing);
+    if (!summary.databaseId || summary.databaseId !== databaseId) {
+      throw new StepError("database_binding_changed", "The existing Worker's D1 binding changed after validation. " + "Refusing to deploy against a different database.", 409);
+    }
     bindings = [];
     const seen = new Set();
     for (const binding of summary.bindings) {
-      if (!binding?.name || !binding?.type) continue;
+      if (!binding?.name || !binding?.type) {
+        throw new StepError("binding_preservation",
+          "The existing Worker has a binding that cannot be identified " +
+          "safely. Refusing to deploy and risk dropping it.", 409);
+      }
       seen.add(binding.name);
       if (binding.type === "secret_text") {
         bindings.push({ type: "inherit", name: binding.name });
@@ -591,12 +733,36 @@ async function stepSecrets(ctx) {
 }
 
 async function stepCron(ctx) {
+  // Cloudflare's schedules PUT replaces the entire schedule list. Read the
+  // current list first and merge the project's required schedules so custom
+  // Cron Triggers are not silently removed by Force Deploy.
+  const current = await cloudflare(ctx, scriptPath(ctx.config) + "/schedules");
+  if (!current || !Array.isArray(current.schedules)) {
+    throw new StepError("cron_read",
+      "Cloudflare did not return the current Cron Trigger list; refusing to replace it.", 502);
+  }
+  if (current.schedules.some((schedule) =>
+    typeof schedule?.cron !== "string" || schedule.cron.length === 0)) {
+    throw new StepError("cron_read",
+      "Cloudflare returned a Cron Trigger entry without a schedule; " +
+      "refusing to replace the list and risk dropping it.", 502);
+  }
+  const currentCrons = [...new Set(current.schedules
+    .map((schedule) => schedule.cron))];
+  const mergedCrons = [...new Set([...currentCrons, ...CRONS])];
   await cloudflare(ctx, scriptPath(ctx.config) + "/schedules", {
     method: "PUT",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify(CRONS.map((cron) => ({ cron }))),
+    body: JSON.stringify(mergedCrons.map((cron) => ({ cron }))),
   });
-  return { result: { crons: CRONS }, state: {} };
+  return {
+    result: {
+      crons: mergedCrons,
+      addedCrons: CRONS.filter((cron) => !currentCrons.includes(cron)),
+      preservedCustomCrons: currentCrons.filter((cron) => !CRONS.includes(cron)),
+    },
+    state: {},
+  };
 }
 
 async function resolveWorkerUrl(ctx) {
@@ -653,6 +819,44 @@ async function stepVerify(ctx) {
       "Worker /health did not report a healthy telegram-bot-mcp service " +
       "(HTTP " + response.status + ").", 502, response.status);
   }
+
+  let database = {
+    verified: false,
+    skipped: true,
+    reason: "A webhook verification secret was not provided.",
+  };
+  if (ctx.config.webhookSecret) {
+    const migrationCheck = await callJson(
+      ctx.fetchFn,
+      workerUrl + "/internal/verify-installation",
+      {
+        method: "POST",
+        headers: { "x-telegram-setup-secret": ctx.config.webhookSecret },
+      },
+      ctx.secrets,
+    );
+    if (!migrationCheck.response.ok ||
+        migrationCheck.body?.ok !== true ||
+        migrationCheck.body?.pending !== 0 ||
+        !Number.isInteger(migrationCheck.body?.schema) ||
+        migrationCheck.body.schema !== body.schema ||
+        migrationCheck.body.applied !== migrationCheck.body.schema) {
+      throw new StepError("verify_database",
+        "Worker D1 migration verification failed (HTTP " +
+        migrationCheck.response.status + ").", 502,
+        migrationCheck.response.status);
+    }
+    database = {
+      verified: true,
+      schema: migrationCheck.body.schema,
+      applied: migrationCheck.body.applied,
+      pending: migrationCheck.body.pending,
+    };
+  } else if (ctx.mode !== "adopt") {
+    throw new StepError("verify_secret_missing",
+      "A Webhook Secret is required to verify the installed D1 migrations.", 400);
+  }
+
   const result = {
     workerUrl,
     health: {
@@ -661,6 +865,7 @@ async function stepVerify(ctx) {
       appVersion: body.app_version ?? null,
       schema: body.schema ?? null,
     },
+    database,
     webhook: null,
   };
   if (ctx.config.telegramBotToken) {
@@ -670,30 +875,203 @@ async function stepVerify(ctx) {
       matches: info?.url === workerUrl + "/webhook/telegram",
       pendingUpdateCount: info?.pending_update_count ?? 0,
     };
+    if (!result.webhook.matches) {
+      throw new StepError("verify_webhook",
+        "Telegram webhook URL does not match the deployed Worker.", 502);
+    }
   }
   return { result, state: { workerUrl, version: body.app_version ?? ctx.state.version ?? null } };
+}
+
+async function findOtherWorkersUsingDatabase(ctx, databaseId) {
+  // The central Deployer targets Workers Free (50 external subrequests per
+  // invocation). Leave headroom for validation, D1 lookups and the DELETEs.
+  const perPage = 100;
+  const maxPages = 1;
+  const maxOtherWorkers = 40;
+  const scripts = [];
+  let totalPages = 1;
+
+  for (let page = 1; page <= totalPages; page += 1) {
+    const { response, body } = await cloudflareRaw(ctx,
+      "/workers/scripts-search?per_page=" + perPage + "&page=" + page);
+    if (!response.ok || body?.success === false || !Array.isArray(body?.result)) {
+      const detail = body?.errors?.[0]?.message;
+      throw new StepError("database_reference_check",
+        sanitize("Could not verify D1 references across Workers (HTTP " +
+          response.status + "): " +
+          (typeof detail === "string" ? detail : "request rejected"), ctx.secrets),
+        502, response.status);
+    }
+    scripts.push(...body.result);
+    if (page === 1) {
+      const reportedPages = Number(body.result_info?.total_pages);
+      const totalCount = Number(body.result_info?.total_count);
+      if (!Number.isInteger(reportedPages) || reportedPages < 0 ||
+          !Number.isInteger(totalCount) || totalCount < 0) {
+        throw new StepError("database_reference_check",
+          "Cloudflare did not provide valid Worker-list metadata; refusing to assume the D1 is unshared.", 502);
+      }
+      const targetListed = body.result.some((script) =>
+        script?.script_name === ctx.config.workerName);
+      const otherWorkerCount = Math.max(0, totalCount - (targetListed ? 1 : 0));
+      if (otherWorkerCount > maxOtherWorkers) {
+        throw new StepError("database_reference_check",
+          "This account has more than " + maxOtherWorkers +
+          " other Workers. The D1 sharing check exceeds the safe Free-plan request budget; no resources were deleted.", 409);
+      }
+      if (body.result.length !== totalCount) {
+        throw new StepError("database_reference_check",
+          "Cloudflare returned an incomplete Worker list; refusing to " +
+          "assume the D1 is unshared.", 502);
+      }
+      totalPages = Math.max(1, reportedPages);
+      if (totalPages > maxPages) {
+        throw new StepError("database_reference_check",
+          "Cloudflare returned multiple Worker-list pages; refusing deletion to stay within the Free-plan request budget.", 409);
+      }
+    }
+  }
+
+  // The legacy script-settings endpoint only exposes the default script
+  // settings. Cloudflare lists non-default environments separately; until
+  // their bindings can be verified through a supported endpoint, refuse the
+  // operation rather than risk deleting/reusing a D1 attached to staging.
+  const hasUninspectableEnvironment = scripts.some((script) =>
+    script?.environment_is_default === false ||
+    (typeof script?.environment_name === "string" &&
+      script.environment_name.length > 0 &&
+      script.environment_name !== "production"));
+  if (hasUninspectableEnvironment) {
+    throw new StepError("database_reference_check",
+      "Cloudflare reports a non-default Worker environment whose D1 bindings cannot be verified safely. " +
+      "No resources were changed.", 409);
+  }
+
+  if (scripts.some((script) =>
+    typeof script?.script_name !== "string" ||
+    script.script_name.length === 0)) {
+    throw new StepError("database_reference_check",
+      "Cloudflare returned a Worker entry that cannot be inspected; " +
+      "refusing to assume the D1 is unshared.", 502);
+  }
+  const names = [...new Set(scripts
+    .map((script) => script.script_name)
+    .filter((name) => name !== ctx.config.workerName))];
+  if (names.length > maxOtherWorkers) {
+    throw new StepError("database_reference_check",
+      "The account has too many distinct Workers for a safe D1 sharing check; no resources were deleted.", 409);
+  }
+  for (let offset = 0; offset < names.length; offset += 8) {
+    const batch = names.slice(offset, offset + 8);
+    const checks = await Promise.all(batch.map(async (name) => {
+      let settings;
+      try {
+        settings = await cloudflare(ctx,
+          "/workers/scripts/" + encodeURIComponent(name) + "/settings");
+      } catch {
+        // A listed Worker whose bindings cannot be read (including a 404
+        // race) is ambiguous, not proof that the D1 is unshared. Retrying
+        // after the account state settles re-runs the whole check.
+        throw new StepError("database_reference_check",
+          "Could not inspect every Worker's D1 bindings; refusing to " +
+          "assume the D1 is unshared. No resources were changed.", 502);
+      }
+      if (!Array.isArray(settings?.bindings)) {
+        throw new StepError("database_reference_check",
+          "Cloudflare returned Worker settings without a binding list; " +
+          "refusing to assume the D1 is unshared.", 502);
+      }
+      return settings.bindings.some((binding) =>
+        binding?.type === "d1" &&
+        (binding.id ?? binding.database_id) === databaseId);
+    }));
+    if (checks.some(Boolean)) {
+      throw new StepError("database_in_use",
+        "The selected D1 database is also bound to another Worker. " +
+        "No Worker or database was deleted.", 409);
+    }
+  }
 }
 
 // Explicit replacement only: the installer calls this after the user
 // confirms deleting the existing Worker and D1 database. 404s are
 // tolerated so a partially-deleted installation can be retried.
 async function stepDelete(ctx) {
-  const worker = await cloudflareRaw(ctx, scriptPath(ctx.config),
-    { method: "DELETE" });
-  if (!worker.response.ok && worker.response.status !== 404) {
-    const detail = worker.body?.errors?.[0]?.message;
-    throw new StepError("cloudflare",
-      sanitize("Deleting the existing Worker failed (HTTP " +
-        worker.response.status + "): " +
-        (typeof detail === "string" ? detail : "request rejected"),
-        ctx.secrets),
-      502, worker.response.status);
+  const settings = await existingSettingsOrNull(ctx);
+  const namedDatabase = await findDatabase(ctx);
+  let targetDatabaseId = null;
+  let targetDatabaseName = null;
+
+  if (settings) {
+    const boundDatabase = await resolveWorkerDatabase(ctx, settings, { allowMissing: true });
+    if (boundDatabase) {
+      // A same-name D1 that is not the Worker's actual binding is not the
+      // installation database. Refuse before deleting either resource.
+      if (namedDatabase &&
+          namedDatabase.databaseId !== boundDatabase.databaseId) {
+        throw new StepError("delete_database_mismatch",
+          "A same-name D1 database is different from the database bound to this Worker. " +
+          "No resources were deleted.", 409);
+      }
+      targetDatabaseId = boundDatabase.databaseId;
+      targetDatabaseName = boundDatabase.name;
+    } else if (namedDatabase) {
+      throw new StepError("delete_database_unbound",
+        "The existing Worker does not bind the same-name D1 database. " +
+        "Refusing to delete an unverified database or the Worker.", 409);
+    }
+  } else if (ctx.state.databaseId) {
+    // Supports retry when the Worker was already deleted but D1 deletion
+    // failed during the previous attempt. The ID is re-resolved with
+    // Cloudflare before it is used.
+    targetDatabaseId = ctx.state.databaseId;
+    const database = await getDatabaseByIdOrNull(ctx, targetDatabaseId);
+    if (database) {
+      targetDatabaseName = database.name;
+      if (ctx.state.databaseName &&
+          ctx.state.databaseName !== targetDatabaseName) {
+        throw new StepError("delete_database_mismatch",
+          "The D1 database no longer matches the validated installation state.", 409);
+      }
+    } else {
+      targetDatabaseId = null;
+    }
+  } else {
+    targetDatabaseId = namedDatabase?.databaseId ?? null;
+    targetDatabaseName = namedDatabase?.name ?? null;
   }
-  const database = await findDatabase(ctx);
+
+  if (targetDatabaseId) {
+    const confirmedDatabase = await getDatabaseById(ctx, targetDatabaseId);
+    if (confirmedDatabase.name !== targetDatabaseName) {
+      throw new StepError("delete_database_mismatch",
+        "The D1 database identity changed during deletion validation.", 409);
+    }
+    await findOtherWorkersUsingDatabase(ctx, targetDatabaseId);
+  }
+
+  // All identity and shared-binding checks complete before the first DELETE.
+  let deletedWorker = false;
+  if (settings) {
+    const worker = await cloudflareRaw(ctx, scriptPath(ctx.config),
+      { method: "DELETE" });
+    if (!worker.response.ok && worker.response.status !== 404) {
+      const detail = worker.body?.errors?.[0]?.message;
+      throw new StepError("cloudflare",
+        sanitize("Deleting the existing Worker failed (HTTP " +
+          worker.response.status + "): " +
+          (typeof detail === "string" ? detail : "request rejected"),
+          ctx.secrets),
+        502, worker.response.status);
+    }
+    deletedWorker = worker.response.ok;
+  }
+
   let deletedDatabase = false;
-  if (database?.databaseId) {
+  if (targetDatabaseId) {
     const gone = await cloudflareRaw(ctx,
-      "/d1/database/" + encodeURIComponent(database.databaseId),
+      "/d1/database/" + encodeURIComponent(targetDatabaseId),
       { method: "DELETE" });
     if (!gone.response.ok && gone.response.status !== 404) {
       const detail = gone.body?.errors?.[0]?.message;
@@ -708,12 +1086,21 @@ async function stepDelete(ctx) {
   }
   return {
     result: {
-      deletedWorker: worker.response.ok,
+      deletedWorker,
       deletedDatabase,
       workerName: ctx.config.workerName,
-      databaseName: ctx.config.databaseName,
+      databaseName: targetDatabaseName ?? ctx.config.databaseName,
+      databaseId: targetDatabaseId,
     },
-    state: { databaseId: null, workerUrl: null, versionId: null },
+    state: {
+      databaseId: null,
+      databaseName: null,
+      databaseBoundToWorker: false,
+      databaseBindingName: null,
+      workerExists: false,
+      workerUrl: null,
+      versionId: null,
+    },
   };
 }
 
@@ -739,7 +1126,8 @@ export async function handleRequest(request, env = {}, fetchFn = null) {
   }
   if (url.pathname === "/health" && request.method === "GET") {
     return json({
-      ok: true, service: "telegram-bot-mcp-deployer", version: DEPLOYER_VERSION,
+      ok: true, service: "telegram-bot-mcp-deployer",
+      version: env.SERVICE_VERSION ?? DEPLOYER_VERSION,
     });
   }
   if (url.pathname === "/api/release" && request.method === "GET") {

@@ -69,9 +69,23 @@ jobs:
             throw new Error(`wrangler.jsonc APP_VERSION does not match release version ${version}.`);
           }
 
+          const deployerSource = fs.readFileSync("deployer/src/index.js", "utf8");
+          const deployerVersion = /DEPLOYER_VERSION = "([^"]+)"/u.exec(deployerSource)?.[1];
+          const deployerWrangler = JSON.parse(
+            fs.readFileSync("deployer/wrangler.jsonc", "utf8"));
+          if (deployerVersion !== version ||
+              deployerWrangler.vars?.SERVICE_VERSION !== version) {
+            throw new Error(
+              "Deployer DEPLOYER_VERSION/SERVICE_VERSION must match the release tag.");
+          }
+
           const changelog = fs.readFileSync("CHANGELOG.md", "utf8");
-          if (!changelog.includes(`## [${version}] - Unreleased`)) {
-            throw new Error(`CHANGELOG.md must contain a [${version}] - Unreleased section.`);
+          const changelogHeading = new RegExp(
+            "^## \\[" + version.replaceAll(".", "\\.") +
+            "\\] - (?:Unreleased|\\d{4}-\\d{2}-\\d{2})$", "mu");
+          if (!changelogHeading.test(changelog)) {
+            throw new Error(
+              `CHANGELOG.md must contain a dated or Unreleased [${version}] section.`);
           }
 
           console.log(`Validated Telegram Bot MCP ${tag}`);
@@ -112,7 +126,30 @@ jobs:
           node --check dist/worker.js
           sha256sum dist/worker.js > dist/worker.js.sha256
           node scripts/build-manifest.mjs dist/worker.js dist/manifest.json
-          node -e "const m=require('./dist/manifest.json'); if(m.version!==process.env.TAG_NAME.slice(1)) throw new Error('manifest version mismatch')"
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          import { createHash } from "node:crypto";
+          const manifest = JSON.parse(fs.readFileSync("dist/manifest.json", "utf8"));
+          const bundle = fs.readFileSync("dist/worker.js");
+          const sha256 = createHash("sha256").update(bundle).digest("hex");
+          if (manifest.version !== process.env.TAG_NAME.slice(1)) {
+            throw new Error("manifest version mismatch");
+          }
+          if (!Number.isInteger(manifest.schema_version) ||
+              !manifest.compatibility_date ||
+              !Array.isArray(manifest.crons) || manifest.crons.length === 0) {
+            throw new Error("manifest is missing schema/compatibility/cron metadata");
+          }
+          if (manifest.worker?.sha256 !== sha256 ||
+              manifest.worker?.size !== bundle.byteLength) {
+            throw new Error("manifest bundle checksum/size mismatch");
+          }
+          if (!bundle.includes("/internal/verify-installation")) {
+            throw new Error("Worker bundle is missing /internal/verify-installation");
+          }
+          console.log("Validated manifest for " + process.env.TAG_NAME +
+            " (schema " + manifest.schema_version + ", sha256 " + sha256 + ")");
+          NODE
 
           echo "Release bundle:"
           ls -lh dist/worker.js dist/worker.js.sha256 dist/manifest.json
@@ -132,28 +169,44 @@ jobs:
 
           if [ "$release_found" != "true" ]; then
             echo "No release exists for $TAG_NAME. Creating a draft release."
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          const version = process.env.TAG_NAME.slice(1);
+          const changelog = fs.readFileSync("CHANGELOG.md", "utf8");
+          const heading = new RegExp(
+            "^## \\[" + version.replaceAll(".", "\\.") +
+            "\\] - (?:Unreleased|\\d{4}-\\d{2}-\\d{2})$", "mu");
+          const match = heading.exec(changelog);
+          if (!match) throw new Error("Changelog section not found for " + version);
+          const rest = changelog.slice(match.index + match[0].length);
+          const next = rest.search(/^## \[/mu);
+          const section = (next === -1 ? rest : rest.slice(0, next)).trim();
+          const notes = [
+            "Telegram Bot MCP " + process.env.TAG_NAME,
+            "",
+            section,
+            "",
+            "## Assets",
+            "- `worker.js` — Cloudflare Worker bundle (OAuth-protected MCP endpoint, 40 typed Telegram tools).",
+            "- `manifest.json` — OTA/installer manifest (version, D1 schema, compatibility, Cron triggers, bundle SHA-256 and size).",
+            "- `worker.js.sha256` — SHA-256 checksum of `worker.js`.",
+            "",
+            "## Deployment",
+            "Install through the self-service installer (GitHub Pages); see docs/SELF-SERVICE.md. Publish this Worker release before deploying a central Deployer that requires its routes. After deployment, send /start to the bot in a private chat and use /menu for administration.",
+            "",
+            "## Security",
+            "The MCP endpoint requires OAuth. The older v1.0.0 release is an unauthenticated prototype and must not be used for public or sensitive access.",
+            "",
+            "Review the README, verification evidence and documented limitations before publishing this draft.",
+            "",
+          ].join("\n");
+          fs.writeFileSync("release-notes.md", notes);
+          NODE
             gh release create "$TAG_NAME" \
               --verify-tag \
               --draft \
               --title "Telegram Bot MCP $TAG_NAME" \
-              --notes "Telegram Bot MCP $TAG_NAME
-
-          This release contains the Worker bundle and its SHA-256 checksum.
-
-          ## Features
-          - Telegram-only administration for one owner and one bot.
-          - OAuth approval and denial through the Telegram admin chat.
-          - OAuth-protected MCP endpoint with 40 typed, scoped Telegram tools, including a dedicated telegram:archive scope for the 30-day local message archive.
-          - Rich Messages, advanced media, albums, callback routing, bounded file upload/download, message copy/edit, pin and message-specific unpin operations.
-          - D1 schema v12, webhook validation, self-service installer/Deployer and OTA updates (manifest.json + SHA-256 verified).
-
-          ## Deployment
-          Install through the self-service installer (GitHub Pages) or adopt an existing installation; see docs/SELF-SERVICE.md. The worker.js + manifest.json assets are the OTA artifacts consumed by the installer, Deployer and in-Worker updater. After deployment, send /start to the bot in a private chat and use /menu for administration.
-
-          ## Security
-          The MCP endpoint requires OAuth. The older v1.0.0 release is an unauthenticated prototype and must not be used for public or sensitive access.
-
-          Review the README, verification evidence and documented limitations before publishing this draft."
+              --notes-file release-notes.md
           fi
 
           gh release upload "$TAG_NAME" dist/worker.js dist/worker.js.sha256 dist/manifest.json --clobber

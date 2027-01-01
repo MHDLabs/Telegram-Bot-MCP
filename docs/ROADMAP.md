@@ -1,52 +1,67 @@
 # Roadmap
 
-## Release and source status
+## Release and deployment status
 
-- **Latest published release:** [v2.1.0](https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v2.1.0), published 20 December 2026. It contains 33 tools and D1 schema version 5.
-- **Current source candidate:** v2.3.0 on `feat/self-service-platform` contains 40 typed tools and D1 schema version 12. It includes the v2.2.0 candidate work (separate telegram:archive permission, OAuth revocation hardening, structured send/archive-failure reporting and security-gated release workflows — see the Unreleased [2.2.0] changelog section) and adds the self-service platform: GitHub Pages installer, stateless central Deployer Worker, adopt mode for existing installations, OTA updates with a Telegram Update Center, and in-Worker migrations 1–12. **v2.3.0 is not published or deployed; installer/deployer URLs are pending.** See [SELF-SERVICE.md](SELF-SERVICE.md).
-- **Previous release:** [v2.0.0](https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v2.0.0), published 14 December 2026 with 18 tools.
-- **Legacy release:** v1.0.0 is an unauthenticated prototype and must not be used for public or sensitive access.
+- **Latest stable release:** [v2.3.1](https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v2.3.1), published 31 December 2026.
+- **Current application surface:** 40 typed MCP tools, D1 schema version 12, including the 30-day archive and the dedicated `telegram:archive` OAuth scope.
+- **Self-service platform:** published and deployed. [Installer](https://mhdlabs.github.io/Telegram-Bot-MCP/), [Deployer](https://telegram-bot-mcp-deployer.mhdlab.workers.dev/).
+- **Latest main head reviewed:** `542c39b1a2dd620ca7a4c2fd7f3c4a57bb58c154`.
+- **Unreleased fix branch:** `fix/deployer-d1-cron-verify-20261231`, code commit `193d3cdf47bb3613705c9e8be0f54ac3a3756971`. Its CI passed, but the fixes are not part of v2.3.1 and are not deployed.
+- **Previous releases:** [v2.3.0](https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v2.3.0), [v2.1.0](https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v2.1.0), [v2.0.0](https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v2.0.0).
+- **Legacy v1.0.0:** unauthenticated prototype; do not deploy for public or sensitive access.
 
 ## Implemented capabilities
 
 | Area | Status |
 | --- | --- |
 | Telegram-only single-owner administration | Implemented |
-| OAuth Authorization Code + PKCE S256, Telegram consent, client registration and refresh-token rotation | Implemented |
-| Typed, scoped Telegram MCP tools | 40 tools in current source |
+| OAuth Authorization Code + PKCE S256, Telegram consent, client registration, refresh-token rotation and client-bound revocation | Implemented |
+| Typed, scoped Telegram MCP tools | 40 tools in v2.3.1 |
 | Rich Messages, media, albums, keyboards, callbacks and bounded file transfer | Implemented |
 | Direct message sends and confirmed message edits | Implemented |
-| 30-day local message archive with immutable pre-edit snapshots | Implemented; archive tools require telegram:archive |
-| OAuth client-bound token revocation and refresh-grant access-token invalidation | Implemented in v2.2.0 candidate |
-| Gitleaks and npm audit before CI/deploy/release gates | Implemented in candidate workflows |
-| Self-service installer (GitHub Pages, `site/`) + stateless Deployer Worker (`deployer/`) | Implemented in v2.3.0 source; deployment/publication pending |
-| Adopt mode for existing installations (preserves Worker/D1/OAuth/archive, never deletes) | Implemented in v2.3.0 source; live adoption unverified |
-| OTA updates from GitHub Releases (6-hour check, manifest + SHA-256 verification, Versions/Deployments APIs) | Implemented in v2.3.0 source; live update unverified |
-| Telegram Update Center (🔄 آپدیت‌ها): check, manual update, auto-update toggle | Implemented in v2.3.0 source; live use unverified |
-| In-Worker migrations 1–12 (fresh and existing databases, no Wrangler needed) | Implemented in v2.3.0 source; live migration unverified |
-| D1 schema version | 12 in v2.3.0 source (migration 0012 `update_state`); 5 in published v2.1.0 |
+| 30-day local archive with immutable pre-edit snapshots | Implemented; archive-content tools require `telegram:archive` |
+| D1 schema and append-only migrations | Schema version 12; migration 0012 adds OTA state |
+| Gitleaks, npm audit and Node.js 24 CI gates | Implemented |
+| GitHub Pages installer and stateless central Deployer | Published and deployed |
+| Fresh Worker + D1 installation | Owner-reported live test passed |
+| Force Deploy over an existing installation | Owner-reported live test passed |
+| Delete-and-fresh-install | Owner-reported live test passed |
+| Telegram Update Center interaction | Owner-reported live interaction passed |
+| OTA release discovery and SHA-256 validation | Implemented |
+| Scheduled auto-update and rollback matrix | Further non-production verification remains |
 
-## Remaining work
+## Unreleased Deployer safety fixes
 
-1. **Release-candidate readiness:** finish documentation and PR review, inspect the complete diff and ensure the final branch-head CI passes.
-2. **Self-service publication (pending):** make the workflow changes through the GitHub website in a browser (individually, as their own commits), publish the v2.3.0 release assets (`manifest.json` via `scripts/build-manifest.mjs`, `worker.js`, SHA-256), deploy the Deployer Worker, publish the GitHub Pages installer, and only then record the real installer/deployer URLs. Each step needs separate approval.
-3. **Live self-service verification:** with a dedicated test account/bot, verify fresh install, adoption of an existing installation, the 6-hour OTA check, manual and automatic updates via the Update Center, and in-Worker migrations on fresh and existing databases.
-4. **Live interoperability:** after a separately approved merge and deployment, test OAuth, archive-scope consent and all 40 tools through a supported MCP client and dedicated Telegram test chat.
-5. **Independent security review:** assess OAuth/CIMD, MCP scopes, webhook boundaries, archive retention, file handling, CI/CD permissions and the deferred broad-Cloudflare-token OTA design beyond automated scans. Narrowing the stored token's power is explicitly deferred, not solved.
-6. **Operational continuity:** design safe owner transfer/recovery, credential rotation and operation-specific retry behavior. Avoid duplicate non-idempotent messages after ambiguous outcomes. Decide separately if/when the legacy push-to-`main` production deployment is retired, only after the self-service replacement is verified.
+The fix branch contains CI-tested changes that are not yet shipped:
 
-## Verification boundaries
+- Force Deploy selects the D1 UUID from the existing Worker's actual binding and reuses that exact database. A same-name decoy cannot replace it.
+- A fresh install does not reuse a same-name D1 that is already bound to another Worker.
+- Delete verifies the exact D1 identity and checks other Worker bindings before the first DELETE. Ambiguous/shared/unverifiable databases fail closed.
+- The D1 sharing scan checks at most 40 other Workers to stay within the Workers Free external-subrequest budget. Larger accounts refuse the affected reuse/delete operation rather than making an incomplete safety decision. Reuse/deletion also stops if a non-default Worker environment is reported but its D1 binding cannot be inspected.
+- Cron updates read the current schedules, merge the three project schedules, deduplicate and preserve custom schedules.
+- Installer Verify calls a protected Worker route that runs migrations and reads the actual D1 `_migrations` registry.
+- Deployer version reporting is aligned with `SERVICE_VERSION`.
 
-For the v2.2.0 candidate, the final CI run 52942309571 passed on commit 9d598f9547daed892bdcd15cc625f88b1759172b on 31 December 2026: 165 unit tests, 33 compatibility checks, Gitleaks with no findings and npm audit with no high-severity findings. The preceding pre-cleanup commit 0984457920649ff8600faf4cc285bfe61f293dc5 passed 180 tests before the approved recovery test suite was removed. These tests use fixtures, SQLite-backed D1 and Telegram stubs. They do not prove live Telegram integration, real D1 behavior, production deployment or an independent security audit.
+**Release sequencing:** the new Deployer Verify step needs `POST /internal/verify-installation` in the user Worker bundle. The published v2.3.1 bundle does not have this endpoint. Publish a compatible Worker release first, then deploy the updated Deployer. Do not deploy the Deployer fix against the current v2.3.1 Worker bundle.
 
-For the v2.3.0 self-service candidate, no live deployment exists yet: the installer, deployer and OTA path have not been verified against a real Cloudflare account, real D1, the live Telegram Bot API or published GitHub Release assets. Do not describe self-service installation, adoption or OTA updates as available until the publication and live-verification steps above are done.
+## Remaining work and assurance
 
-main is currently unprotected. A merge to main currently still triggers the legacy production deployment workflow. Merge/deployment and release publication are separate approval gates and must not be inferred from branch-level CI success.
+1. **Release sequencing:** publish the Worker bundle containing `/internal/verify-installation` before deploying the matching Deployer update.
+2. **Independent security review:** assess OAuth/CIMD, MCP scopes, webhook validation, public Deployer behavior, credential handling, archive retention, CI/CD permissions and the broad Cloudflare API token stored for OTA. Automated scans are not an independent audit.
+3. **OTA and rollback drills:** exercise scheduled auto-update, manual update, failure handling and code rollback on a dedicated non-production installation. Verify schema compatibility explicitly; rolling code back does not automatically roll D1 schema back.
+4. **D1 verification and recovery:** the fix branch checks migration registry state; separate data-integrity, export/restore and restored-Worker drills remain open. The removed backup/restore CLI is not part of the product.
+5. **Live regression of new safety guards:** after the correct release/deploy order, test D1 identity, shared-resource rejection, Cron merge and migration verification against a dedicated test account.
+6. **Operational continuity:** design safe owner transfer/recovery, credential rotation and incident runbooks.
+7. **Live interoperability:** broaden live tests of all 40 tools and supported third-party MCP clients with a dedicated test bot and exact approved destinations.
+
+## Verification snapshot
+
+Main-head CI passed 194 unit tests and 33 compatibility checks. The unreleased fix branch CI run [53001045937](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/53001045937) passed **210 unit tests**, **33 compatibility checks**, Gitleaks and npm audit with zero vulnerabilities. The fix-branch tests are automated and do not prove deployment or live Cloudflare/D1 behavior. See [Testing](TESTING.md) and [Verification evidence](../EVIDENCE.md).
 
 ## Scope boundaries
 
-- One installation, one owner and one Telegram bot. The central installer/deployer never host user bots or user data; every installation is independent in the user's own account.
-- Cloudflare Workers and D1 free tier only; add another Cloudflare service only for a demonstrated need and owner approval.
-- No unrestricted Telegram Bot API proxy or Telegram userbot behavior.
-- No claim of complete Telegram history, global contact discovery or access to updates Telegram does not deliver.
-- Published release tags and assets are immutable project history; never rewrite them.
+- One installation, one owner, one Telegram bot, one Worker and one D1 database.
+- Central installer/Deployer components do not host user bots or user data.
+- Cloudflare Workers and D1 are the target runtime; free-tier quotas still apply.
+- No unrestricted Telegram Bot API proxy, Telegram userbot behavior, complete Telegram history or multi-tenant hosting.
+- Published release tags and assets are immutable; never rewrite them.

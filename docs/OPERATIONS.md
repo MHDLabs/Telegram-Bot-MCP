@@ -1,101 +1,154 @@
 # Operations
 
-This project runs one personal Telegram bot behind one Cloudflare Worker and one D1 database. All owner administration happens in the Telegram bot.
+Telegram Bot MCP runs one bot for one owner, with one Cloudflare Worker and one D1 database per installation. Owner administration happens in the Telegram bot. The self-service installation platform is live.
 
-> Status: the latest published release is v2.1.0 (D1 schema version 5, 33 tools). The v2.3.0 source candidate (40 tools, schema version 12) adds the self-service installer/deployer and OTA updates described below; it is not published or deployed yet, installer/deployer URLs are pending, and no live self-service install or OTA update has been verified. See [SELF-SERVICE.md](SELF-SERVICE.md).
+> **Current release:** [v2.3.2](https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v2.3.2), 40 typed MCP tools, D1 schema version 12. Installer: [mhdlabs.github.io/Telegram-Bot-MCP](https://mhdlabs.github.io/Telegram-Bot-MCP/). Deployer: [telegram-bot-mcp-deployer.mhdlab.workers.dev](https://telegram-bot-mcp-deployer.mhdlab.workers.dev/).
 
 ## Requirements
 
 - Node.js 24.11 or newer for repository tooling.
-- Cloudflare Workers and D1.
+- Cloudflare Workers and D1 in the user's account.
 - A Telegram bot token from BotFather.
+- A Cloudflare API Token with the permissions needed by the installer and OTA workflow.
 
 ## Local development
 
-Install dependencies with npm ci, copy .dev.vars.example to .dev.vars, and set TELEGRAM_BOT_TOKEN and TELEGRAM_WEBHOOK_SECRET there. Run npm run dev for local development. Repository checks are npm run check and npm run compat.
+For contributor development, install dependencies with `npm ci`, copy `.dev.vars.example` to `.dev.vars`, and provide the required development-only Worker secrets. `npm run dev` starts the local Wrangler development server. Repository checks are `npm run check` and `npm run compat`.
 
-## Deploy
+For work on the repository owner's machine, follow the repository-specific authorization rules: do not install, download, execute or test anything on that private machine without explicit permission. Project builds and tests for owner-directed work run through GitHub Actions.
 
-### Self-service installer (primary path once published; v2.3.0 candidate)
+## Deployment paths
 
-Once published, new users install through the GitHub Pages installer (`site/`) backed by the stateless central Deployer Worker (`deployer/`, `telegram-bot-mcp-deployer`): one real step per `POST /api/step` call — `validate`, `database`, `release`, `deploy`, `secrets`, `cron`, `webhook`, `verify` — into the user's own Cloudflare account (Workers + D1 free tier only). Existing installations use adopt mode, which preserves the Worker, D1 database, OAuth state and archive, never deletes anything, and writes secrets only when provided. In-Worker migrations 1–12 run automatically; no Wrangler run is needed for tables. This path is not live yet: v2.3.0 is unpublished and installer/deployer URLs are pending. Full procedure, deployer API and token guidance: [SELF-SERVICE.md](SELF-SERVICE.md).
+### Self-service installer (normal path)
 
-### Legacy GitHub Actions deployment (current maintainer production path)
+Use the [GitHub Pages installer](https://mhdlabs.github.io/Telegram-Bot-MCP/). It deploys an independent Worker + D1 into the user's own Cloudflare account. No fork, local Wrangler installation or GitHub Actions access is required for an end user.
 
-GitHub Actions deploys automatically on every push to main. Before any production deployment it runs Gitleaks against fetched Git history, npm audit --audit-level=high, syntax/unit checks and Worker/MCP compatibility checks. It then verifies the configured D1 database, applies numbered migrations, deploys the Worker, configures the Telegram webhook and checks the live routes.
+The installer accepts a Cloudflare API Token and Telegram Bot Token, detects the accessible Cloudflare account(s), generates a Webhook Secret when omitted, and runs the real Deployer steps in order:
 
-main is currently unprotected. A push or merge to main triggers production deployment; this repository does not currently rely on a required status-check branch-protection rule or a confirmed protected GitHub Environment approval gate. Treat a merge to main as a production-affecting action.
+1. `validate` — validate Cloudflare and Telegram credentials and detect the standard-name resources.
+2. `database` — find or create D1 named `telegram-bot-mcp`.
+3. `release` — discover the latest stable GitHub Release and verify its manifest/checksum.
+4. `deploy` — deploy the verified Worker bundle and configure its D1 binding/variables.
+5. `secrets` — write Telegram and Cloudflare secrets to the user Worker.
+6. `cron` — configure the project's three Cron Triggers.
+7. `webhook` — register and verify the Telegram webhook.
+8. `verify` — check Worker `/health` and the Telegram webhook URL, and call `/internal/verify-installation` to apply and inspect the real D1 migration registry; this requires a Worker release containing that route (v2.3.2 or later).
 
-Required GitHub Actions secrets:
+Each step is a real request to the stateless Deployer. Failed steps are reported and can be retried; earlier successful steps are not rolled back automatically. See [Self-Service](SELF-SERVICE.md) for the API contract and recovery behavior.
 
-- CLOUDFLARE_API_TOKEN
-- CLOUDFLARE_ACCOUNT_ID
-- TELEGRAM_BOT_TOKEN
+### Existing installation choices
 
-No separate webhook secret is needed in GitHub. During deployment, the workflow derives TELEGRAM_WEBHOOK_SECRET from the bot token, passes it to the Worker, calls Telegram setWebhook and verifies the registered URL and allowed update types with getWebhookInfo. Existing allowed_updates are preserved; message and callback_query are always retained.
+When the installer finds a Worker or D1 with the fixed name, it pauses before writing and offers:
 
-For a manual deployment, configure the same Worker secrets and register the webhook through the repository's supported deployment scripts. Do not run manual production deployment without explicit owner authorization.
+- **Force Deploy:** the Deployer resolves the D1 database from the existing Worker's actual D1 binding, verifies its UUID and uses that identity for the new Worker Version. This avoids switching to a same-name decoy and supports an existing differently named D1 when the binding is unambiguous.
+- **Delete and fresh install:** after a two-step confirmation, deletes the Worker named `telegram-bot-mcp` and the D1 database found under the same fixed name, then begins a new installation. This permanently deletes that D1 database and its data.
+- **Cancel:** exits without making the installation changes.
 
-This legacy path remains the maintainer's production deployment until the self-service replacement is published and verified; do not assume it has been retired.
+The owner confirmed live tests of a fresh install, Force Deploy, delete-and-fresh-install, and Telegram Update Center interaction. The v2.3.2 D1 identity, shared-database guards, non-default environment refusal and migration verification are CI-tested; live evidence for each guard is recorded in [EVIDENCE.md](../EVIDENCE.md) and must not be assumed. The UI still fixes the target Worker name and fresh-install D1 name, but Force Deploy can preserve the actual bound D1 name.
+
+### Maintainer GitHub Actions
+
+The current workflow behavior is:
+
+- Push or pull request: CI runs.
+- Push to `main`: deploys the central Deployer Worker and publishes GitHub Pages.
+- Push of a `v*` tag: builds the release bundle and attaches `worker.js`, `manifest.json` and `worker.js.sha256` to the matching release.
+- Legacy direct deployment of the maintainer's primary Worker: manual-only via `workflow_dispatch` and requires `confirm_legacy=LEGACY`.
+
+A normal push or merge to `main` does **not** deploy the maintainer's primary Telegram Bot MCP Worker. `main` is unprotected by owner preference; no required status checks or protected-environment approval gate are claimed.
+
+The legacy deployment workflow, when explicitly dispatched with the confirmation input, uses these repository secrets:
+
+- `CLOUDFLARE_API_TOKEN`
+- `CLOUDFLARE_ACCOUNT_ID`
+- `TELEGRAM_BOT_TOKEN`
+
+It derives the webhook secret from the bot token, applies SQL migrations, deploys the primary Worker, configures Telegram webhook and runs its selected smoke checks. Do not dispatch this workflow unless the exact production target and operation have been approved.
 
 ## Connect the Telegram bot
 
-After deployment (installer `verify` step or the legacy Deploy workflow), open the bot in Telegram and send /start in a private chat. The first private account to start the bot is registered as the single admin, unless the optional `TELEGRAM_ADMIN_ID` variable restricts who may claim that role. Use /menu any time to reopen the controls.
+After the installer reports success, open the bot in Telegram and send `/start` in a private chat. The first eligible private account is registered as the single admin, unless `TELEGRAM_ADMIN_ID` restricts who may claim that role. Use `/menu` to reopen the controls.
 
-## Telegram menu
+## Telegram menu and Update Center
 
-The menu includes pending OAuth requests, OAuth clients and grants, bot identity and webhook status, observed chats, recent updates, audit events and maintenance controls. In the v2.3.0 candidate it also includes the Update Center (🔄 آپدیت‌ها): check for updates, apply an update manually, and toggle automatic OTA updates. The admin is notified once per newly available version.
+The menu includes pending OAuth requests, OAuth clients and grants, bot identity and webhook status, observed chats, recent updates, audit events and maintenance controls. The **🔄 آپدیت‌ها** Update Center lets the admin check for a new release, apply an available update manually and enable/disable automatic updates. The owner confirmed the Update Center interaction in a live Telegram bot; that confirmation is not a complete scheduled OTA/rollback test.
 
-## OAuth approval
+## OAuth approval and archive permission
 
-When an MCP client starts OAuth, the Worker validates the request and sends its details to the admin chat. The browser displays a waiting page and polls request state. Approval issues the authorization code and redirects to the registered callback. Denial returns access_denied. Pending requests expire after five minutes.
+When an MCP client starts OAuth, the Worker validates the request and sends its details to the registered admin chat. The browser displays a waiting page and polls request state. Approval issues an authorization code and redirects to the registered callback. Denial returns `access_denied`. Pending approvals expire after five minutes.
 
-The four archive-content tools require telegram:archive, separate from telegram:read. Existing clients must reconnect and approve that permission. Callback-query identifiers are retained for at most 24 hours; only mcp:-prefixed callback routing data is kept in that telemetry path, with a maximum of 64 UTF-8 bytes. Do not put secrets in callback data. Document uploads are capped at 8 MiB and downloads at 4 MiB.
+The four archive-content tools require `telegram:archive`, separate from `telegram:read`. Existing clients must reconnect and explicitly approve that permission. Callback-query identifiers are retained for at most 24 hours; only `mcp:`-prefixed callback routing data is kept in that telemetry path, with a maximum of 64 UTF-8 bytes. Do not put secrets in callback data. Document uploads are capped at 8 MiB and downloads at 4 MiB.
 
 ## Scheduled maintenance
 
-Cloudflare Cron Triggers run the scheduled tasks (times UTC):
+Cloudflare Cron Triggers run in UTC:
 
-- `*/15` — every 15 minutes, the Worker expires and removes legacy message-review requests and upload chunks left by older versions. Current code creates no new records in these tables.
-- `17 3` — daily at 03:17, the Worker removes expired OAuth records, stale rate-limit rows, old audit/update records, expired menu actions and observed chats/contacts beyond their retention window.
-- `23 */6 * * *` — every 6 hours (v2.3.0 candidate), the Worker checks GitHub Releases of `MHDLabs/Telegram-Bot-MCP` for a newer version, records the result in `update_state`, notifies the admin once per version, and applies the update automatically if auto-update is enabled. Applying verifies `manifest.json`, `worker.js` and its SHA-256 checksum, then updates through the Cloudflare Worker Versions and Deployments APIs preserving bindings, secrets and cron triggers.
+- `*/15 * * * *` — every 15 minutes, remove legacy message-review requests and upload chunks left by older versions. Current code creates no new records in those tables.
+- `17 3 * * *` — daily at 03:17, expire OAuth/archive data, stale rate-limit rows, old audit/update records, menu actions and observed chat/contact rows beyond their retention window.
+- `23 */6 * * *` — every six hours, check GitHub Releases for a newer stable version, record state in `update_state`, notify the admin once per version and automatically apply the update when enabled.
 
-The 15-minute task is backward-compatibility cleanup. Keep it enabled while older deployments may have left legacy rows. Archived message history follows its own 30-day retention period. The scheduled handler does not require Queues, Durable Objects, KV or R2.
+The install/Force Deploy Cron step reads the existing schedule list, merges the three project schedules, deduplicates them and writes the combined result so custom Cron Triggers are retained. (The v2.3.1 Deployer wrote the project schedules as a set.) OTA Worker Version/Deployment operations do not modify script-level Cron Triggers.
 
 ## Database migrations
 
-The v2.3.0 source candidate uses D1 schema version 12. Migrations 0001–0005 establish OAuth, Telegram admin, webhook and callback state. Migration 0006 adds the bounded message archive and pre-edit snapshots. Migrations 0007 and 0010 created legacy message-review/request-upload tables; migration 0011 adds the legacy admin_requested_at marker. Migration 0008 provides per-message edit locks and 0009 indexes reusable media file IDs. Migration 0012 adds the `update_state` table for OTA state.
+The current application uses D1 schema version **12**. Migrations 0001–0012 are numbered, append-only and mirrored between `migrations/` and `src/migrations.js`.
 
-Migrations are append-only. Never edit or delete an applied migration. The published v2.1.0 release remains at schema version 5; do not infer a production database's version from source documentation alone.
+- 0001–0005 establish the base OAuth, Telegram admin, webhook and callback state.
+- 0006 adds the bounded message archive and pre-edit snapshots.
+- 0007 and 0010 retain legacy message-review and temporary-upload tables for compatibility.
+- 0008 adds per-message edit locks.
+- 0009 indexes reusable media file IDs.
+- 0011 adds the legacy admin-request marker.
+- 0012 adds the `update_state` table for OTA state.
 
-In the self-service flow, in-Worker migrations 1–12 run automatically for fresh and existing databases, so no Wrangler run is needed to create or upgrade tables. For the legacy/manual path, create the D1 database and apply the numbered migrations using the Wrangler configuration for the intended environment. Verify the database identity before any remote migration. Do not switch or create production databases implicitly.
+The Worker executes pending migrations when a D1-backed route or scheduled handler calls `applyMigrations`. Since v2.3.2 a secret-protected `/internal/verify-installation` route is used by the Deployer Verify step: it applies migrations and reads the actual `_migrations` table. The public `/health` route still reports the source schema constant only. Publish the compatible Worker release before deploying the updated Deployer. A migration-registry check is not a D1 export/restore or data-integrity drill.
 
-## Environment and token handling (v2.3.0 candidate)
+Never edit or delete an applied migration. Add a new numbered migration and update the runtime registry. The old direct GitHub Actions deployment is manual-only and applies migrations through Wrangler when explicitly dispatched.
 
-User-Worker plain variables: `APP_VERSION`, `SERVICE_VERSION`, `WORKER_NAME`, `AUTO_UPDATE` and optional `TELEGRAM_ADMIN_ID`. User-Worker secrets: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+## Worker variables and secrets
 
-Security-deferred, honestly: autonomous OTA in this phase stores a broad Cloudflare API token as a Worker secret by design. Use a dedicated token scoped to Workers Scripts Edit, D1 Edit and Account Settings Read. Tokens are sent per request to the deployer and are not stored or logged by the deployer or the installer page. If exposure is suspected, create a replacement token, re-run the installer in adopt mode (or update the Worker secret), then revoke the old token; revoking first disables OTA/installer operations until a new token is provided, while the bot keeps running. See [SELF-SERVICE.md](SELF-SERVICE.md) for full guidance.
+Plain variables:
+
+- `APP_VERSION`
+- `SERVICE_VERSION`
+- `WORKER_NAME`
+- `AUTO_UPDATE`
+- optional `TELEGRAM_ADMIN_ID`
+
+Worker secrets:
+
+- `TELEGRAM_BOT_TOKEN`
+- `TELEGRAM_WEBHOOK_SECRET`
+- `CLOUDFLARE_API_TOKEN`
+- `CLOUDFLARE_ACCOUNT_ID`
+
+Autonomous OTA requires the Cloudflare API Token to be stored as a Worker secret in the user's account. This is a known security-deferred trade-off. The installer sends the token to the Deployer per request; the Deployer is stateless and does not maintain a user credential database. If a token may have been exposed, create and install a replacement token first, then revoke the old token. Revoking first disables OTA until a replacement is configured, while the bot itself may continue to run. See [Self-Service](SELF-SERVICE.md) and [Security requirements](SECURITY-REQUIREMENTS.md).
 
 ## Routes
 
-- / — short service information.
-- /health — service version and database schema version.
-- /webhook/telegram — Telegram updates and bot menu callbacks.
-- /oauth/authorize — request Telegram approval.
-- /oauth/poll/{id} — browser waiting-page status.
-- /oauth/token, /oauth/revoke, /oauth/register — OAuth endpoints.
-- /mcp — protected MCP endpoint.
-- /.well-known/oauth-authorization-server and /.well-known/oauth-protected-resource — OAuth discovery.
+- `/` — short service information.
+- `/health` — service version, app version and source schema version.
+- `/webhook/telegram` — Telegram updates and bot-menu callbacks.
+- `/oauth/authorize` — request Telegram approval.
+- `/oauth/poll/{id}` — browser waiting-page status.
+- `/oauth/token`, `/oauth/revoke`, `/oauth/register` — OAuth endpoints.
+- `/mcp` — protected MCP endpoint.
+- `/.well-known/oauth-authorization-server` and `/.well-known/oauth-protected-resource` — OAuth discovery.
 
-There are no /setup, /login, /dashboard or /recover routes.
+There are no web owner-dashboard, password-login, or browser-based consent routes.
 
 ## Troubleshooting
 
-- **Bot does not respond:** verify TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET and the configured webhook URL.
-- **Approval message is not delivered:** send /start to the bot in a private chat and check the bot status menu.
-- **Browser keeps waiting:** check that the Telegram webhook is active and the approval callback reached the Worker.
+- **Bot does not respond:** verify `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` and the webhook URL. Check `getWebhookInfo` from the admin menu.
+- **Approval message is not delivered:** send `/start` to the bot in a private chat and check the registered admin chat.
+- **Browser keeps waiting:** check that the Telegram webhook is active and that the approval callback reached the Worker.
 - **MCP returns 401:** repeat OAuth authorization; the token may be missing, expired or revoked.
-- **Archive tools return insufficient scope:** reconnect the MCP client and approve telegram:archive.
-- **Installer step fails:** fix the reported cause (commonly an under-scoped Cloudflare token) and retry the same step; earlier steps are not rolled back, and re-running in adopt mode reconciles an existing installation without deleting data.
-- **No OTA update offered:** check the Update Center (🔄 آپدیت‌ها) manually, confirm the `23 */6 * * *` cron trigger exists, and confirm a newer release with `manifest.json`/`worker.js` is actually published — v2.3.0 itself is not published yet.
-- **OTA update fails:** verify `CLOUDFLARE_API_TOKEN`/`CLOUDFLARE_ACCOUNT_ID` secrets and token scopes (Workers Scripts Edit, D1 Edit, Account Settings Read). A bundle whose SHA-256 does not match the manifest is refused by design; do not bypass checksum verification.
+- **Archive tools return insufficient scope:** reconnect the MCP client and approve `telegram:archive`.
+- **Installer account detection fails:** confirm that the Cloudflare token can list the intended account and has the permissions required by the installer.
+- **Installer step fails:** read the failed step and sanitized upstream status, correct the cause and retry that step. Earlier successful steps are not rolled back automatically.
+- **D1 appears healthy but first MCP/OAuth request fails:** `/health` alone does not apply migrations. In the updated platform, the installer Verify step calls `/internal/verify-installation` to apply and inspect the migration registry; this requires the compatible new Worker release. Inspect the D1 binding and migration errors.
+- **Custom Cron Triggers disappear after Force Deploy:** since v2.3.2 the Cron step merges current schedules with the required project Cron Triggers and refuses to replace a list it cannot fully read. On the v2.3.1 Deployer, record custom schedules before replacing an existing Worker.
+- **No OTA update appears:** check the Update Center manually, confirm the `23 */6 * * *` schedule is configured, and confirm a newer stable release exists.
+- **OTA update fails:** verify `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and the token scopes. A bundle whose SHA-256 does not match the manifest is rejected; do not bypass checksum verification.
+
+For the exact installer API, D1 identity checks, the 40-other-Worker Free-plan scan cap and release sequencing requirement, see [Self-Service](SELF-SERVICE.md).
