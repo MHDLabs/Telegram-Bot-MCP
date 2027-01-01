@@ -36,6 +36,10 @@ function mockFetch(calls, options = {}) {
     migrationPending = 0, migrationSchema = 12,
     scriptSearchMissingPagination = false,
     databaseDeleteFailOnce = false,
+    otherWorkerSettingsStatus = 200,
+    otherWorkerBindingsMissing = false,
+    duplicateNamedDatabase = false,
+    malformedSchedule = false,
   } = options;
   let versions404Pending = versions404Once;
   let databaseDeleted = Boolean(options.databaseAlreadyMissing);
@@ -105,8 +109,11 @@ function mockFetch(calls, options = {}) {
       return json(body);
     }
     if (u.includes("/d1/database?")) {
-      return cf(!databaseDeleted && namedDatabaseId
-        ? [{ uuid: namedDatabaseId, name: namedDatabaseName }] : []);
+      if (databaseDeleted || !namedDatabaseId) return cf([]);
+      const named = { uuid: namedDatabaseId, name: namedDatabaseName };
+      return cf(duplicateNamedDatabase
+        ? [named, { uuid: "duplicate-db", name: namedDatabaseName }]
+        : [named]);
     }
     if (u.endsWith("/d1/database") && method === "POST") {
       return cf({ uuid: "new-db", name: "telegram-bot-mcp" });
@@ -130,6 +137,11 @@ function mockFetch(calls, options = {}) {
       }
       const otherIndex = otherWorkers.indexOf(name);
       if (otherIndex >= 0) {
+        if (otherWorkerSettingsStatus !== 200) {
+          return json({ success: false, errors: [{ message: "settings unavailable" }] },
+            otherWorkerSettingsStatus);
+        }
+        if (otherWorkerBindingsMissing) return cf({});
         const otherId = otherWorkerDatabaseIds[otherIndex];
         return cf({ bindings: otherId ? [{ type: "d1", name: "DB", id: otherId }] : [] });
       }
@@ -162,7 +174,10 @@ function mockFetch(calls, options = {}) {
     if (u.endsWith("/workers/subdomain")) return cf({ subdomain: "example" });
     if (u.endsWith("/secrets")) return cf({ name: JSON.parse(init.body).name });
     if (u.endsWith("/schedules")) {
-      if (method === "GET") return cf({ schedules: existingSchedules.map((cron) => ({ cron })) });
+      if (method === "GET") return cf({ schedules: [
+        ...existingSchedules.map((cron) => ({ cron })),
+        ...(malformedSchedule ? [{ created_on: "2026-12-31" }] : []),
+      ] });
       if (method === "PUT") return cf({ schedules: JSON.parse(init.body) });
     }
     return json({ success: false, errors: [{ message: "unexpected " + u }] }, 404);
@@ -185,7 +200,7 @@ test("health, release and CORS preflight", async () => {
     new Request("https://deployer.example/health"), {}, fetchFn);
   const healthBody = await health.json();
   assert.equal(healthBody.service, "telegram-bot-mcp-deployer");
-  assert.equal(healthBody.version, "2.3.1");
+  assert.equal(healthBody.version, "2.3.2");
   assert.equal(health.headers.get("access-control-allow-origin"), "*");
 
   const preflight = await handleRequest(new Request("https://deployer.example/api/step", {
@@ -729,4 +744,54 @@ test("delete step removes Worker and D1, tolerating 404s", async () => {
   assert.equal(fresh.body.ok, true, JSON.stringify(fresh.body));
   assert.equal(fresh.body.result.deletedWorker, false);
   assert.equal(fresh.body.result.deletedDatabase, false);
+});
+
+test("Cron update refuses to replace a schedule list it cannot fully read", async () => {
+  const calls = [];
+  const fetchFn = mockFetch(calls, {
+    existingSchedules: ["0 12 * * *"],
+    malformedSchedule: true,
+  });
+  const { body } = await step(fetchFn, "cron");
+  assert.equal(body.ok, false);
+  assert.equal(body.error.code, "cron_read");
+  assert.equal(calls.some((call) =>
+    call.url.endsWith("/schedules") && call.method === "PUT"), false);
+});
+
+test("Delete fails closed when another Worker's bindings cannot be inspected", async () => {
+  for (const options of [
+    { otherWorkerSettingsStatus: 404 },
+    { otherWorkerSettingsStatus: 500 },
+    { otherWorkerBindingsMissing: true },
+  ]) {
+    const calls = [];
+    const fetchFn = mockFetch(calls, {
+      existing: true,
+      otherWorkers: ["another-worker"],
+      otherWorkerDatabaseIds: [null],
+      ...options,
+    });
+    const validation = await step(fetchFn, "validate");
+    const deletion = await step(fetchFn, "delete", { state: validation.body.state });
+    assert.equal(deletion.body.ok, false, JSON.stringify(options));
+    assert.equal(deletion.body.error.code, "database_reference_check");
+    assert.equal(calls.some((call) => call.method === "DELETE"), false);
+  }
+});
+
+test("Ambiguous same-name D1 results stop validation without changes", async () => {
+  const calls = [];
+  const fetchFn = mockFetch(calls, {
+    existing: false,
+    namedDatabaseId: "named-db",
+    namedDatabaseName: "telegram-bot-mcp",
+    duplicateNamedDatabase: true,
+  });
+  const validation = await step(fetchFn, "validate");
+  assert.equal(validation.body.ok, false);
+  assert.equal(validation.body.error.code, "ambiguous_d1_name");
+  assert.equal(calls.some((call) => call.method === "DELETE"), false);
+  assert.equal(calls.some((call) =>
+    call.method === "POST" && call.url.endsWith("/d1/database")), false);
 });

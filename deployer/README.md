@@ -4,9 +4,9 @@ The central Deployer is a stateless Cloudflare Worker behind the GitHub Pages in
 
 - **Installer:** https://mhdlabs.github.io/Telegram-Bot-MCP/
 - **Deployer:** https://telegram-bot-mcp-deployer.mhdlab.workers.dev/
-- **Latest stable Worker release:** v2.3.1 (40 MCP tools, D1 schema 12)
+- **Latest stable Worker release:** v2.3.2 (40 MCP tools, D1 schema 12)
 
-> **Branch status:** The safety/verification behavior described below is implemented on `fix/deployer-d1-cron-verify-20261231`, CI-tested, but not yet deployed. The currently live Deployer still runs the previous implementation. The updated Deployer requires a Worker release containing `/internal/verify-installation`; publish that Worker bundle before deploying this Deployer update.
+> **Release status:** The safety/verification behavior described below ships in v2.3.2. The updated Deployer requires a Worker release containing `/internal/verify-installation`; the v2.3.2 Worker release must be published before this Deployer update is deployed.
 
 ## Endpoints
 
@@ -60,13 +60,13 @@ The Deployer currently returns wildcard CORS headers for browser access. CORS is
 
 ## Verification and release compatibility
 
-The fix branch adds `POST /internal/verify-installation` to the user Worker. It requires `x-telegram-setup-secret` to match `TELEGRAM_WEBHOOK_SECRET`, runs pending migrations, reads the actual `_migrations` table and checks that the expected migration versions exist without unknown versions. The public `/health` endpoint still reports only the source schema constant.
+Since v2.3.2 the user Worker exposes `POST /internal/verify-installation`. It requires `x-telegram-setup-secret` to match `TELEGRAM_WEBHOOK_SECRET`, runs pending migrations, reads the actual `_migrations` table and checks that the expected migration versions exist without unknown versions. The public `/health` endpoint still reports only the source schema constant.
 
-**Release order is mandatory.** The published v2.3.1 Worker bundle does not contain `/internal/verify-installation`. Publish a compatible Worker release containing that endpoint **before** deploying the updated central Deployer. If the new Deployer is deployed while the latest stable Worker release is still v2.3.1, the final installer Verify step will fail.
+**Release order is mandatory.** The published v2.3.1 Worker bundle does not contain `/internal/verify-installation`. Publish a compatible Worker release (v2.3.2 or later) containing that endpoint **before** deploying the updated central Deployer. If the new Deployer is deployed while the latest stable Worker release is still v2.3.1, the final installer Verify step will fail.
 
 ## Version reporting
 
-The fix branch sets `DEPLOYER_VERSION = "2.3.1"` and reports `env.SERVICE_VERSION` when available. The currently deployed Deployer remains unchanged until the fix branch is deployed.
+`DEPLOYER_VERSION` and `SERVICE_VERSION` in `deployer/wrangler.jsonc` are kept equal to the Worker release version (2.3.2); `/health` reports `env.SERVICE_VERSION` when available and falls back to the code constant. A regression test asserts that package, lockfile, Worker and Deployer version metadata stay synchronized.
 
 ## Deploy (maintainer)
 

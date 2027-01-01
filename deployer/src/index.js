@@ -18,7 +18,7 @@
 // deploy runs first; each secret PUT creates and deploys a new Worker
 // version server-side, which is harmless because the bundle and bindings
 // are unchanged. Cron triggers are script-level and set afterwards.
-export const DEPLOYER_VERSION = "2.3.1";
+export const DEPLOYER_VERSION = "2.3.2";
 const RELEASE_REPO = "MHDLabs/Telegram-Bot-MCP";
 const GITHUB_WEB = "https://github.com";
 const CLOUDFLARE_API = "https://api.cloudflare.com/client/v4";
@@ -321,10 +321,21 @@ async function existingSettingsOrNull(ctx) {
 async function findDatabase(ctx) {
   const list = await cloudflare(ctx,
     "/d1/database?name=" + encodeURIComponent(ctx.config.databaseName));
-  const match = (Array.isArray(list) ? list : [])
-    .find((db) => db.name === ctx.config.databaseName);
+  const matches = (Array.isArray(list) ? list : [])
+    .filter((db) => db?.name === ctx.config.databaseName);
+  if (matches.length > 1) {
+    throw new StepError("ambiguous_d1_name",
+      "Cloudflare returned multiple D1 databases with the installation name. " +
+      "No resource was changed.", 409);
+  }
+  const match = matches[0] ?? null;
+  if (match && !(match.uuid ?? match.id)) {
+    throw new StepError("database_identity",
+      "Cloudflare returned the named D1 database without a UUID. " +
+      "No resource was changed.", 409);
+  }
   return match
-    ? { name: match.name, databaseId: match.uuid ?? match.id ?? null }
+    ? { name: match.name, databaseId: match.uuid ?? match.id }
     : null;
 }
 
@@ -487,9 +498,16 @@ async function stepDatabase(ctx) {
 
   const match = await findDatabase(ctx);
   if (match?.databaseId) {
-    // A same-name D1 may already belong to another Worker. Do not attach it
-    // to a new Worker unless the account-wide reference check proves it is
-    // currently unbound. The check fails closed on errors or large accounts.
+    // A same-name D1 may already belong to another Worker. Confirm its
+    // identity by UUID first, then do not attach it to a new Worker unless
+    // the account-wide reference check proves it is currently unbound. The
+    // check fails closed on errors or large accounts.
+    const confirmed = await getDatabaseById(ctx, match.databaseId);
+    if (confirmed.name !== ctx.config.databaseName) {
+      throw new StepError("database_identity",
+        "The same-name D1 database identity could not be confirmed. " +
+        "No resource was changed.", 409);
+    }
     await findOtherWorkersUsingDatabase(ctx, match.databaseId);
     return {
       result: {
@@ -583,7 +601,11 @@ async function stepDeploy(ctx) {
     bindings = [];
     const seen = new Set();
     for (const binding of summary.bindings) {
-      if (!binding?.name || !binding?.type) continue;
+      if (!binding?.name || !binding?.type) {
+        throw new StepError("binding_preservation",
+          "The existing Worker has a binding that cannot be identified " +
+          "safely. Refusing to deploy and risk dropping it.", 409);
+      }
       seen.add(binding.name);
       if (binding.type === "secret_text") {
         bindings.push({ type: "inherit", name: binding.name });
@@ -719,9 +741,14 @@ async function stepCron(ctx) {
     throw new StepError("cron_read",
       "Cloudflare did not return the current Cron Trigger list; refusing to replace it.", 502);
   }
+  if (current.schedules.some((schedule) =>
+    typeof schedule?.cron !== "string" || schedule.cron.length === 0)) {
+    throw new StepError("cron_read",
+      "Cloudflare returned a Cron Trigger entry without a schedule; " +
+      "refusing to replace the list and risk dropping it.", 502);
+  }
   const currentCrons = [...new Set(current.schedules
-    .map((schedule) => schedule?.cron)
-    .filter((cron) => typeof cron === "string" && cron.length > 0))];
+    .map((schedule) => schedule.cron))];
   const mergedCrons = [...new Set([...currentCrons, ...CRONS])];
   await cloudflare(ctx, scriptPath(ctx.config) + "/schedules", {
     method: "PUT",
@@ -893,6 +920,11 @@ async function findOtherWorkersUsingDatabase(ctx, databaseId) {
           "This account has more than " + maxOtherWorkers +
           " other Workers. The D1 sharing check exceeds the safe Free-plan request budget; no resources were deleted.", 409);
       }
+      if (body.result.length !== totalCount) {
+        throw new StepError("database_reference_check",
+          "Cloudflare returned an incomplete Worker list; refusing to " +
+          "assume the D1 is unshared.", 502);
+      }
       totalPages = Math.max(1, reportedPages);
       if (totalPages > maxPages) {
         throw new StepError("database_reference_check",
@@ -916,10 +948,16 @@ async function findOtherWorkersUsingDatabase(ctx, databaseId) {
       "No resources were changed.", 409);
   }
 
+  if (scripts.some((script) =>
+    typeof script?.script_name !== "string" ||
+    script.script_name.length === 0)) {
+    throw new StepError("database_reference_check",
+      "Cloudflare returned a Worker entry that cannot be inspected; " +
+      "refusing to assume the D1 is unshared.", 502);
+  }
   const names = [...new Set(scripts
-    .map((script) => script?.script_name)
-    .filter((name) => typeof name === "string" && name.length > 0 &&
-      name !== ctx.config.workerName))];
+    .map((script) => script.script_name)
+    .filter((name) => name !== ctx.config.workerName))];
   if (names.length > maxOtherWorkers) {
     throw new StepError("database_reference_check",
       "The account has too many distinct Workers for a safe D1 sharing check; no resources were deleted.", 409);
@@ -927,10 +965,24 @@ async function findOtherWorkersUsingDatabase(ctx, databaseId) {
   for (let offset = 0; offset < names.length; offset += 8) {
     const batch = names.slice(offset, offset + 8);
     const checks = await Promise.all(batch.map(async (name) => {
-      const settings = await cloudflareOrNull(ctx,
-        "/workers/scripts/" + encodeURIComponent(name) + "/settings");
-      const bindings = Array.isArray(settings?.bindings) ? settings.bindings : [];
-      return bindings.some((binding) =>
+      let settings;
+      try {
+        settings = await cloudflare(ctx,
+          "/workers/scripts/" + encodeURIComponent(name) + "/settings");
+      } catch {
+        // A listed Worker whose bindings cannot be read (including a 404
+        // race) is ambiguous, not proof that the D1 is unshared. Retrying
+        // after the account state settles re-runs the whole check.
+        throw new StepError("database_reference_check",
+          "Could not inspect every Worker's D1 bindings; refusing to " +
+          "assume the D1 is unshared. No resources were changed.", 502);
+      }
+      if (!Array.isArray(settings?.bindings)) {
+        throw new StepError("database_reference_check",
+          "Cloudflare returned Worker settings without a binding list; " +
+          "refusing to assume the D1 is unshared.", 502);
+      }
+      return settings.bindings.some((binding) =>
         binding?.type === "d1" &&
         (binding.id ?? binding.database_id) === databaseId);
     }));

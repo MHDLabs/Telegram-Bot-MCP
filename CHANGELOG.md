@@ -4,17 +4,24 @@ All notable public changes to this project are documented here. Published releas
 
 ## [Unreleased]
 
-### Fixed (unreleased fix branch; not deployed)
-- Resolve an existing Worker's D1 UUID from its actual binding before Force Deploy; reject same-name decoys and ambiguous bindings.
+## [2.3.2] - 2027-01-01
+
+### Fixed
+- Resolve an existing Worker's D1 UUID from its actual binding before Force Deploy; reject same-name decoys and ambiguous bindings, and preserve the actual existing D1 binding during the Worker Version upload.
 - Refuse to reuse a same-name D1 already bound to another Worker; verify D1 identity and other Worker references before destructive deletion.
-- Preserve custom Cron Triggers by merging the current schedule list with the project's required schedules.
-- Add a secret-protected `/internal/verify-installation` route that applies pending migrations and checks the live D1 `_migrations` registry.
+- Preserve custom Cron Triggers by merging the current schedule list with the project's required schedules and deduplicating the result.
+- Add a secret-protected `/internal/verify-installation` route that applies pending migrations and checks the live D1 `_migrations` registry, rejecting missing or unknown future migrations. The installer Verify step reports the verified migration count and checks the Telegram webhook URL.
 - Bound D1 reference scanning to 40 other Workers for the Cloudflare Workers Free subrequest budget; larger/incompletely paginated accounts and non-default environments whose D1 bindings cannot be inspected fail closed.
-- Align the Deployer version constant with `SERVICE_VERSION` and preserve retryability after a partially completed delete.
+- Fail closed instead of guessing when safety data cannot be read completely: another Worker's unreadable settings or binding list, an incomplete Worker list, a Cron Trigger entry without a schedule, an unidentifiable existing binding, or multiple same-name D1 databases now stop the affected step without changes.
+- Align Worker/Deployer version reporting (`package.json`, `package-lock.json`, `APP_VERSION`, `DEPLOYER_VERSION`, `SERVICE_VERSION`) at 2.3.2 and preserve retryability after a partially completed delete.
+
+### Compatibility
+- D1 schema version remains 12; this release adds no database migration.
+- **Release order is mandatory:** the published v2.3.1 Worker bundle does not contain `/internal/verify-installation`. Publish the v2.3.2 Worker release before deploying the updated central Deployer, or the installer Verify step will fail against a v2.3.1 bundle.
 
 ### Verification
-- Fix branch CI run [53001045937](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/53001045937) passed 210 unit tests and 33 compatibility checks; Gitleaks reported no leaks and npm audit found zero vulnerabilities.
-- These changes are not part of the published v2.3.1 Worker bundle or the deployed Deployer. Publish a compatible Worker release before deploying the updated Deployer.
+- The fix branch passed GitHub Actions CI run [53001045937](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/53001045937) with 210 unit tests and 33 compatibility checks; Gitleaks reported no leaks and npm audit found zero vulnerabilities. The v2.3.2 release commit adds regression tests for the fail-closed cases above and is verified by the pull request CI and the release build before publication.
+- These changes were not part of the published v2.3.1 Worker bundle or the previously deployed Deployer.
 
 ## [2.3.1] - 2026-12-31
 

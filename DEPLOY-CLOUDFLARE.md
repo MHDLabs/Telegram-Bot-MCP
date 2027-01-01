@@ -3,7 +3,7 @@
 > [!CAUTION]
 > This guide applies only to the historical **v1.0.0** `worker.js` release artifact. That artifact exposes an unauthenticated MCP endpoint. Anyone who can reach it may use the configured bot to send messages. Do not deploy it for public, shared or sensitive use.
 
-**Do not use this page to install the current product.** The current stable release is v2.3.1 and the supported user-facing installation path is the [self-service installer](https://mhdlabs.github.io/Telegram-Bot-MCP/). It provisions an OAuth-protected Worker and D1 in the user's own Cloudflare account. See [Self-Service](docs/SELF-SERVICE.md) and [Operations](docs/OPERATIONS.md).
+**Do not use this page to install the current product.** The current stable release is v2.3.2 and the supported user-facing installation path is the [self-service installer](https://mhdlabs.github.io/Telegram-Bot-MCP/). It provisions an OAuth-protected Worker and D1 in the user's own Cloudflare account. See [Self-Service](docs/SELF-SERVICE.md) and [Operations](docs/OPERATIONS.md).
 
 The maintainer's direct deployment of the primary Worker is a separate legacy workflow and is manual-only. It requires GitHub Actions `workflow_dispatch` with the exact `confirm_legacy=LEGACY` input. A normal push to `main` deploys the central Deployer and GitHub Pages, not the primary Worker.
 

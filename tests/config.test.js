@@ -8,6 +8,15 @@ const config = JSON.parse(
 const deployerConfig = JSON.parse(
   fs.readFileSync(new URL("../deployer/wrangler.jsonc", import.meta.url), "utf8"),
 );
+const packageJson = JSON.parse(
+  fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+);
+const packageLock = JSON.parse(
+  fs.readFileSync(new URL("../package-lock.json", import.meta.url), "utf8"),
+);
+const deployerSource = fs.readFileSync(
+  new URL("../deployer/src/index.js", import.meta.url), "utf8",
+);
 
 test("Cloudflare Workers enables Node.js compatibility required by Agents SDK", () => {
   assert.ok(
@@ -44,9 +53,19 @@ test("the production D1 binding and Worker entry point remain configured", () =>
 });
 
 test("self-service vars and the 6-hour OTA cron are configured", () => {
-  assert.equal(config.vars.APP_VERSION, "2.3.1");
+  assert.match(packageJson.version, /^\d+\.\d+\.\d+$/u);
+  assert.equal(config.vars.APP_VERSION, packageJson.version);
   assert.equal(config.vars.WORKER_NAME, "telegram-bot-mcp");
   assert.ok("AUTO_UPDATE" in config.vars);
   assert.deepEqual(config.triggers.crons,
     ["17 3 * * *", "*/15 * * * *", "23 */6 * * *"]);
+});
+
+test("release version metadata stays synchronized across Worker and Deployer", () => {
+  assert.equal(packageLock.version, packageJson.version);
+  assert.equal(packageLock.packages[""].version, packageJson.version);
+  assert.equal(deployerConfig.vars.SERVICE_VERSION, packageJson.version);
+  const deployerVersion = /DEPLOYER_VERSION = "([^"]+)"/u.exec(deployerSource);
+  assert.ok(deployerVersion, "DEPLOYER_VERSION must be declared");
+  assert.equal(deployerVersion[1], packageJson.version);
 });

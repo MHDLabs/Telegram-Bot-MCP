@@ -5,12 +5,12 @@
 
 A personal, OAuth-protected Telegram Bot API server exposed through the Model Context Protocol (MCP). Connected AI agents can use one Telegram bot to send and manage supported messages, media, polls and callbacks, while the owner approves MCP access and manages the installation in Telegram.
 
-**Latest stable release: [v2.3.1](https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v2.3.1) · 40 typed MCP tools · D1 schema 12**
+**Latest stable release: [v2.3.2](https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v2.3.2) · 40 typed MCP tools · D1 schema 12**
 
 **MIT · Node.js 24.11+ for repository tooling · Cloudflare Workers + D1**
 
 > [!IMPORTANT]
-> The self-service installer and central Deployer are published and deployed. New users can install an independent Worker + D1 in their own Cloudflare account. The owner has confirmed live tests for a fresh Worker/D1 installation, Force Deploy, delete-and-fresh-install and the Telegram Update Center. Additional D1 identity, shared-database, Cron-preservation and migration-verification fixes are CI-tested on an unmerged branch, not yet deployed. The new Deployer requires a compatible Worker release before rollout. See [verification evidence](EVIDENCE.md). The older v1.0.0 release is an unauthenticated prototype and must not be used for public or sensitive access.
+> The self-service installer and central Deployer are published and deployed. New users can install an independent Worker + D1 in their own Cloudflare account. The owner has confirmed live tests for a fresh Worker/D1 installation, Force Deploy, delete-and-fresh-install and the Telegram Update Center. v2.3.2 adds D1 identity, shared-database, Cron-preservation and migration-verification safety fixes; its Worker release must be published before the updated central Deployer is deployed. See [verification evidence](EVIDENCE.md). The older v1.0.0 release is an unauthenticated prototype and must not be used for public or sensitive access.
 
 ## Product model
 
@@ -30,14 +30,14 @@ A personal, OAuth-protected Telegram Bot API server exposed through the Model Co
 
 The Persian, right-to-left installer accepts a Cloudflare API Token and Telegram Bot Token, detects the Cloudflare account from the token, and automatically generates a Webhook Secret when one is not supplied. Worker and D1 names are currently fixed to `telegram-bot-mcp`; there is no deployment-settings form.
 
-The installer performs real backend steps: validate credentials, create or locate D1, discover and verify the latest stable release, deploy the Worker, write secrets, configure Cron Triggers, register the Telegram webhook and verify the result. The fix branch additionally merges existing Cron schedules and checks the real D1 migration registry through a protected Worker route; that route requires a new Worker release and is not yet in v2.3.1.
+The installer performs real backend steps: validate credentials, create or locate D1, discover and verify the latest stable release, deploy the Worker, write secrets, configure Cron Triggers, register the Telegram webhook and verify the result. Since v2.3.2 the Cron step merges existing schedules instead of replacing them, and the Verify step checks the real D1 migration registry through a protected Worker route (`/internal/verify-installation`, not present in the v2.3.1 bundle).
 
 ### Existing installations
 
 When a Worker or D1 with the fixed name already exists, the installer pauses before changing anything and offers:
 
-- **Force deploy:** the fix branch resolves the actual D1 UUID bound to the existing Worker and reuses that database, even when its name differs from the fresh-install default. The fix has CI coverage but is not in the deployed v2.3.1 Deployer yet.
-- **Delete and fresh install:** after a two-step confirmation, the fix branch verifies D1 identity and other Worker references before deletion. Shared or unverifiable databases fail closed. This remains permanently destructive; it is not a migration or backup operation.
+- **Force deploy:** the Deployer resolves the actual D1 UUID bound to the existing Worker and reuses that database, even when its name differs from the fresh-install default; a same-name decoy database is never substituted.
+- **Delete and fresh install:** after a two-step confirmation, the Deployer verifies D1 identity and other Worker references before deletion. Shared or unverifiable databases fail closed. This remains permanently destructive; it is not a migration or backup operation.
 - **Cancel:** stop without making the installation changes.
 
 Use the destructive option only after confirming that the Worker and the named D1 database are exactly the installation you intend to remove. See [self-service limitations](docs/SELF-SERVICE.md#known-limitations-and-remaining-assurance) for important edge cases involving custom D1 names and Cron Triggers.
@@ -64,7 +64,7 @@ The Worker runs on Cloudflare Workers with D1 persistence. The project targets C
 
 ## Verification snapshot
 
-For the published main head on 31 December 2026, GitHub Actions reported 194 unit tests and 33 compatibility checks passed. The unreleased fix branch later passed [CI run 53001045937](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/53001045937) with **210 unit tests**, **33 compatibility checks**, no Gitleaks findings and **0 npm audit vulnerabilities**. The fix branch is not deployed; see [EVIDENCE.md](EVIDENCE.md) for its release-order dependency.
+For the published main head on 31 December 2026, GitHub Actions reported 194 unit tests and 33 compatibility checks passed. The v2.3.2 fix branch passed [CI run 53001045937](https://github.com/MHDLabs/Telegram-Bot-MCP/actions/runs/53001045937) with **210 unit tests**, **33 compatibility checks**, no Gitleaks findings and **0 npm audit vulnerabilities** before its final release-preparation commits; see [EVIDENCE.md](EVIDENCE.md) for the release-order dependency and what remains unverified live.
 
 These automated results are not a substitute for a security audit or a full production regression matrix. The owner separately confirmed the live installation and Telegram tests listed above. See [EVIDENCE.md](EVIDENCE.md).
 

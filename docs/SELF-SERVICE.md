@@ -1,9 +1,9 @@
 # Self-Service Platform
 
-This document describes the deployed self-service platform and the additional safety/verification fixes prepared on the `fix/deployer-d1-cron-verify-20261231` branch.
+This document describes the deployed self-service platform, including the D1 safety, Cron-preservation and installation-verification behavior shipped in v2.3.2.
 
 > [!IMPORTANT]
-> The latest stable release remains [v2.3.1](https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v2.3.1) (40 typed MCP tools, D1 schema version 12). The live endpoints are [the installer](https://mhdlabs.github.io/Telegram-Bot-MCP/) and [the Deployer](https://telegram-bot-mcp-deployer.mhdlab.workers.dev/). The owner has confirmed live tests for fresh Worker/D1 installation, Force Deploy, delete-and-fresh-install, and Telegram Update Center interaction. New D1 identity, Cron-preservation and migration-verification fixes are implemented and CI-tested on a separate branch, but are **not deployed or included in v2.3.1**. They require a new Worker release containing `/internal/verify-installation` before the updated central Deployer is deployed. See [EVIDENCE.md](../EVIDENCE.md).
+> The latest stable release is [v2.3.2](https://github.com/MHDLabs/Telegram-Bot-MCP/releases/tag/v2.3.2) (40 typed MCP tools, D1 schema version 12). The live endpoints are [the installer](https://mhdlabs.github.io/Telegram-Bot-MCP/) and [the Deployer](https://telegram-bot-mcp-deployer.mhdlab.workers.dev/). The owner has confirmed live tests for fresh Worker/D1 installation, Force Deploy, delete-and-fresh-install, and Telegram Update Center interaction on the earlier platform. v2.3.2 adds D1 identity, shared-database, Cron-preservation and migration-verification fixes; the v2.3.2 Worker release must be published before the updated central Deployer is deployed, because the v2.3.1 bundle does not contain `/internal/verify-installation`. See [EVIDENCE.md](../EVIDENCE.md).
 
 ## Goals and constraints
 
@@ -97,25 +97,25 @@ The installer performs the installation as a sequence of discrete steps. Each st
 | 5 | `secrets` | Writes the Worker secrets (Telegram bot token, webhook secret, Cloudflare API token and account ID). |
 | 6 | `cron` | Configures the Worker's cron triggers: `*/15` legacy cleanup, `17 3` daily retention cleanup and `23 */6 * * *` OTA update check. |
 | 7 | `webhook` | Registers the Telegram webhook for the deployed Worker URL with its webhook secret. |
-| 8 | `verify` | Checks Worker health and the Telegram webhook URL. In the fix branch, it also calls the protected `/internal/verify-installation` route, which applies pending migrations and reads the actual D1 `_migrations` table. This new step requires a Worker release that includes that route. |
+| 8 | `verify` | Checks Worker health and the Telegram webhook URL, and calls the protected `/internal/verify-installation` route, which applies pending migrations and reads the actual D1 `_migrations` table. This requires a Worker release that includes that route (v2.3.2 or later). |
 
 After `verify`, the completion card shows the MCP URL and the bot's `t.me` link; the user opens the bot in Telegram and sends `/start` in a private chat. The bot also shows the MCP server URL in its `/start` reply and under the main menu's 🔗 لینک MCP button, derived from the registered webhook URL (or an explicit `WORKER_URL` variable when set). The first private account to start the bot becomes the single admin, unless the optional `TELEGRAM_ADMIN_ID` variable restricts who may claim that role.
 
-**Migration timing:** normal application migrations run when a D1-backed route or scheduled handler calls `applyMigrations`. The public `/health` endpoint reports the source schema constant only. The fix branch adds a separate secret-protected `/internal/verify-installation` endpoint: it runs migrations, reads `_migrations` and verifies that versions 1 through `SCHEMA_VERSION` are present with no unknown versions. This endpoint is part of the new Worker bundle and is not present in the already-published v2.3.1 bundle.
+**Migration timing:** normal application migrations run when a D1-backed route or scheduled handler calls `applyMigrations`. The public `/health` endpoint reports the source schema constant only. Since v2.3.2 a separate secret-protected `/internal/verify-installation` endpoint runs migrations, reads `_migrations` and verifies that versions 1 through `SCHEMA_VERSION` are present with no unknown versions. This endpoint is not present in the published v2.3.1 bundle.
 
 ### Automatic existing-installation handling
 
 The installer currently hardcodes both the Worker name and D1 database name to `telegram-bot-mcp`. During `validate`, it checks for resources with those names. If either exists, it pauses before any write and offers three choices:
 
-- **Force deploy (replace Worker, keep D1)** — the fix branch resolves the D1 UUID from the existing Worker's actual binding, fetches that D1 by UUID, and uses the same identity for the deploy metadata. It does not substitute a same-name D1 decoy. Existing bindings and secrets are preserved/inherited during the version upload; the following `secrets` step refreshes the supplied Telegram/Cloudflare secrets and webhook. This supports a differently named D1 when the Worker has one unambiguous database binding. The code fix is not in v2.3.1 yet.
-- **Delete and fresh install** — after the UI's two-step confirmation, the fix branch resolves the Worker's bound D1 UUID, verifies the database identity, lists other Workers and checks whether any also bind that D1 before the first deletion. A shared, mismatched or unverifiable D1 causes the operation to stop without deleting either resource. Because the Deployer runs on Workers Free, the reference scan is limited to 40 other Workers; larger accounts fail closed. D1 deletion remains permanent.
+- **Force deploy (replace Worker, keep D1)** — the Deployer resolves the D1 UUID from the existing Worker's actual binding, fetches that D1 by UUID, and uses the same identity for the deploy metadata. It does not substitute a same-name D1 decoy. Existing bindings and secrets are preserved/inherited during the version upload; the following `secrets` step refreshes the supplied Telegram/Cloudflare secrets and webhook. This supports a differently named D1 when the Worker has one unambiguous database binding.
+- **Delete and fresh install** — after the UI's two-step confirmation, the Deployer resolves the Worker's bound D1 UUID, verifies the database identity, lists other Workers and checks whether any also bind that D1 before the first deletion. A shared, mismatched or unverifiable D1 causes the operation to stop without deleting either resource. Because the Deployer runs on Workers Free, the reference scan is limited to 40 other Workers; larger accounts fail closed. D1 deletion remains permanent.
 - **Cancel** — leaves the existing resources untouched.
 
 When neither resource exists, installation proceeds as a fresh install. A missing Worker (settings endpoint returning 404) is expected and is handled by creating the script before creating its first Worker Version.
 
 The Deployer still accepts an `adopt` API mode for compatibility with existing integrations. The current public installer UI does **not** expose an Install/Adopt mode toggle; its existing-installation choices are Force Deploy, Delete and fresh install, or Cancel.
 
-**Existing-installation edge cases:** the UI still fixes the target Worker name to `telegram-bot-mcp` and the default fresh-install D1 name to `telegram-bot-mcp`. The fix branch uses the actual D1 binding for Force Deploy even when that bound database has a different name. When no Worker exists but a same-name D1 does, it checks that another Worker is not already using the database before reusing it. A same-name decoy, an ambiguous binding, a shared D1 or an API lookup failure stops the affected operation. The reference check also fails closed if Cloudflare reports a non-default Worker environment whose D1 binding cannot be inspected through the available settings endpoint. The Delete UI is disabled when validation detects a direct name/identity conflict; the server repeats the safety checks regardless of the UI.
+**Existing-installation edge cases:** the UI still fixes the target Worker name to `telegram-bot-mcp` and the default fresh-install D1 name to `telegram-bot-mcp`. The Deployer uses the actual D1 binding for Force Deploy even when that bound database has a different name. When no Worker exists but a same-name D1 does, it checks that another Worker is not already using the database before reusing it. A same-name decoy, an ambiguous binding, a shared D1 or an API lookup failure stops the affected operation. The reference check also fails closed if Cloudflare reports a non-default Worker environment whose D1 binding cannot be inspected through the available settings endpoint. The Delete UI is disabled when validation detects a direct name/identity conflict; the server repeats the safety checks regardless of the UI.
 
 ## Deployer API
 
@@ -187,7 +187,7 @@ OTA state is persisted in the `update_state` table added by migration 0012: the 
 
 ## Migration lifecycle
 
-- Migrations are **append-only** and numbered 0001–0012 in v2.3.1. Never edit or delete an applied migration.
+- Migrations are **append-only** and numbered 0001–0012 as of v2.3.2 (schema version 12; v2.3.2 adds no migration). Never edit or delete an applied migration.
 - The runtime migration registry is in `src/migrations.js`; the corresponding SQL files are in `migrations/`. The application runs pending migrations when a D1-backed route or scheduled handler invokes `applyMigrations`.
 - Fresh Worker deployment creates/attaches the D1 binding, but the installer's public `/health` verification does not itself run migrations. The first D1-backed operation (for example OAuth, webhook, MCP or scheduled maintenance) applies pending migrations.
 - Migration 0012 adds the `update_state` table for OTA state and raises the application schema constant to **12**.
@@ -248,15 +248,15 @@ Create a **dedicated** Cloudflare API token for this installation — do not reu
 
 ## Known limitations and remaining assurance
 
-The core installer and Update Center have owner-reported live tests. The additional code fixes below are automated-CI-tested on the separate fix branch but are not yet deployed:
+The core installer and Update Center have owner-reported live tests. The v2.3.2 safety/verification behavior below is automated-CI-tested; live disposable-account integration evidence is recorded separately in [EVIDENCE.md](../EVIDENCE.md) and must not be assumed from CI alone:
 
-- **Release ordering:** the new Deployer Verify step calls the Worker's protected `/internal/verify-installation` endpoint. That route is added to the Worker source in the fix branch; the published v2.3.1 Worker bundle does not contain it. Publish a new Worker release containing the route **before** deploying the updated central Deployer. Otherwise the new Deployer would reject a v2.3.1 installation at its final Verify step.
-- **D1 verification:** the fix branch's internal endpoint authenticates with `TELEGRAM_WEBHOOK_SECRET`, applies migrations and verifies the actual `_migrations` registry. It is a migration-state check, not a data-integrity audit or backup/restore test. The public `/health` endpoint itself still reports the source schema constant only.
+- **Release ordering:** the Deployer Verify step calls the Worker's protected `/internal/verify-installation` endpoint, added in v2.3.2; the published v2.3.1 Worker bundle does not contain it. Publish the compatible Worker release **before** deploying the updated central Deployer. Otherwise the new Deployer would reject a v2.3.1 installation at its final Verify step.
+- **D1 verification:** the internal endpoint authenticates with `TELEGRAM_WEBHOOK_SECRET`, applies migrations and verifies the actual `_migrations` registry. It is a migration-state check, not a data-integrity audit or backup/restore test. The public `/health` endpoint itself still reports the source schema constant only.
 - **D1 identity and sharing:** Force Deploy resolves the database from the existing Worker's D1 binding, not solely by name. Fresh install refuses to reuse a same-name D1 already bound to another Worker. Delete verifies the bound UUID and scans other Workers before the first DELETE. The Deployer fails closed if Cloudflare's reference listing is incomplete, ambiguous or exceeds the safe scan limit.
 - **Free-plan scan limit:** the deletion/reuse reference check inspects at most 40 other Workers to remain within the Workers Free external-subrequest budget. Accounts with more than 40 other Workers, incomplete pagination, or a non-default Worker environment whose D1 binding cannot be verified cannot use the affected reuse/delete operation through this guard; no resource is reused or deleted when the check refuses.
-- **Cron preservation:** the fix branch reads existing Cron Triggers, merges the three project schedules, deduplicates them and writes the combined list. The already-deployed Deployer does not yet have this fix.
+- **Cron preservation:** the Cron step reads existing Cron Triggers, merges the three project schedules, deduplicates them and writes the combined list; a schedule entry it cannot read stops the step instead of being dropped.
 - **Fixed UI names:** the public UI still fixes the target Worker name and fresh-install D1 name to `telegram-bot-mcp`. Force Deploy can preserve a differently named D1 bound to that Worker when its binding is unambiguous; the UI is not a general Worker renaming or arbitrary multi-binding migration tool.
-- **Deployer version:** the fix branch aligns the code constant with `SERVICE_VERSION=2.3.1`; the deployed Deployer remains unchanged until the branch is released/deployed in the correct order.
+- **Deployer version:** `DEPLOYER_VERSION`, `SERVICE_VERSION`, `APP_VERSION` and the package/lockfile versions are kept synchronized (2.3.2) and asserted by a regression test.
 - **OTA assurance:** the owner confirmed live Update Center interaction. A complete scheduled auto-update, Cloudflare failure/retry, rollback and schema-compatibility drill is not claimed here.
 - **Security:** autonomous OTA stores the user's Cloudflare API token as a Worker secret. This is a known security-deferred trade-off, not a least-privilege design or independent audit.
 - **Recovery and ownership:** there is no built-in owner transfer/recovery workflow and the old D1 backup/restore CLI was intentionally removed. Plan recovery separately before relying on the service for irreplaceable data.
@@ -264,13 +264,13 @@ The core installer and Update Center have owner-reported live tests. The additio
 
 ## Maintainer release/deploy checklist (current status)
 
-The initial self-service publication sequence is complete. The follow-up code fixes are CI-tested on `fix/deployer-d1-cron-verify-20261231` but are not yet part of the deployed platform.
+The initial self-service publication sequence is complete. For v2.3.2 and any later release that changes the Deployer/Worker contract, keep this order:
 
-1. **Worker release first:** publish a new stable Worker release from a commit that includes `/internal/verify-installation`, the D1 identity guards and updated migration verification. The current v2.3.1 asset does not have the new internal endpoint.
+1. **Worker release first:** publish the stable Worker release from the tested commit that includes `/internal/verify-installation`, the D1 identity guards and updated migration verification. The v2.3.1 asset does not have the internal endpoint.
 2. **Deployer deployment second:** only after the compatible Worker release exists, merge/deploy the Deployer update. A push to `main` deploys the Deployer and Pages; do not let the new Deployer become active while its required Worker route is absent from the latest release.
 3. **Release artifacts:** each supported release publishes `worker.js`, `manifest.json` and `worker.js.sha256`.
 4. **Installer and Deployer:** the live endpoints remain [the installer](https://mhdlabs.github.io/Telegram-Bot-MCP/) and [the Deployer](https://telegram-bot-mcp-deployer.mhdlab.workers.dev/).
-5. **Owner-reported live verification:** fresh Worker/D1 installation, Force Deploy, delete-and-fresh-install and Telegram Update Center interaction have been tested by the owner. The new safety/verification code has not been live-tested or deployed.
+5. **Owner-reported live verification:** fresh Worker/D1 installation, Force Deploy, delete-and-fresh-install and Telegram Update Center interaction have been tested by the owner on the earlier platform. Do not treat that as live evidence for every v2.3.2 guard; see [EVIDENCE.md](../EVIDENCE.md).
 6. **Legacy deployment:** the old direct deployment of the maintainer's primary Worker is manual-only via `workflow_dispatch` with `confirm_legacy=LEGACY`.
 7. **Remaining assurance:** independent security review, scheduled OTA/rollback drills, D1 recovery and full live tool/interoperability coverage remain separate work.
 
